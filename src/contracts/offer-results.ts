@@ -1,6 +1,12 @@
 /** Money entries are signed cents. Switches and ordinary churn after service
  * affect the next invoice. Price reviews occur before this week's service. */
+export interface CancellationReasons {
+  price: number; service: number; limits: number; quality: number; trust: number; turnover: number;
+}
+
 export interface OfferMovement {
+  /** Estimated shares of post-service cancellations, excluding pre-bill price exits. */
+  reasons?: CancellationReasons;
   week: number; gained: number; lost: number; upgraded: number; downgraded: number;
   priceExits: number; priceDowngrades: number; expired: number;
   net: number; extras: number; credits: number;

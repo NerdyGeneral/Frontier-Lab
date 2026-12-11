@@ -44,9 +44,11 @@ export function validateOfferAccess(state: Readonly<GameState>, command: GameCom
   } else if (change.invite === 'starter') {
     return { code: 'INVALID_COMMAND', message: 'Open Starter before inviting current customers.' };
   }
+  if (change.autoInvite && !change.starter) return { code: 'INVALID_COMMAND', message: 'Open Starter to schedule Pro invitations.' };
   if (change.invite === 'pro' && offer.kind !== 'basic-chat') return { code: 'INVALID_COMMAND', message: 'Only Basic Chat has paid plans.' };
   if (state.queuedCommands.some(item => item.id !== command.id && item.payload.kind === change.kind && item.payload.productId === offer.id)
     || (!change.invite && (offer.trialLimit ?? null) === change.trialLimit && canonicalEqual(offer.starter ?? null, change.starter)
+      && (change.autoInvite === undefined || change.autoInvite === (offer.proInviteStart !== undefined))
       && (change.tierPolicy === undefined || canonicalEqual(offer.tierPolicy ?? null, change.tierPolicy))))
     return { code: 'ALREADY_ACTIVE', message: 'These access settings already apply or another access change is queued.' };
 }
@@ -58,8 +60,20 @@ export function applyOfferAccess(offer: ProductOffer, change: Extract<GameComman
   else offer.trialLimit = change.trialLimit;
   if (change.starter === null) delete offer.starter;
   else offer.starter = change.starter;
+  if (!offer.starter || change.autoInvite === false) delete offer.proInviteStart;
+  else if (change.autoInvite) offer.proInviteStart ??= week;
   if (change.invite) offer.planInvitation = { target: change.invite, week };
   else delete offer.planInvitation;
+}
+
+export function nextProInvite(start: number, from: number) {
+  return start + 4 * Math.max(0, Math.ceil((from - start) / 4));
+}
+
+export function planInvitation(offer: ProductOffer, week: number, serviceBps: number) {
+  if (offer.planInvitation?.week === week) return offer.planInvitation.target;
+  if (offer.proInviteStart !== undefined && offer.status === 'active' && offer.starter && serviceBps >= 9500
+    && nextProInvite(offer.proInviteStart, week) === week) return 'pro';
 }
 
 export function newStarterTerms(offer: ProductOffer, segmentId: string): StarterTerms | undefined {

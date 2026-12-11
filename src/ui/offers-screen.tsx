@@ -16,6 +16,7 @@ import { getProductView } from '../modules/products';
 import { formatWorkPoints } from '../modules/workforce-points';
 import { ActionControl, Metric, Metrics } from './components';
 import { AssuredApiPanel } from './assured-api-panel';
+import { nextProInvite } from '../modules/offer-access';
 import { OfferAccessControls } from './offer-access-controls';
 import { OfferComparison } from './offer-comparison';
 import { BatchInferencePanel } from './batch-inference-panel';
@@ -166,15 +167,28 @@ function GrowthFix({ limit, onTab, onOpenPanel }: { limit: GrowthLimit; onTab: (
 function OfferActivity({ game, offer }: { game: GameState; offer: ProductOffer }) {
   const activity = game.slices.markets.movements?.[offer.id];
   const review = game.slices.markets.reviews?.findLast(r => r.offerId === offer.id && (r.through > r.start || game.queuedCommands.some(c => c.id === r.commandId)));
+  const chat = offer.kind === 'basic-chat';
   const bridge = activity?.bridge;
   const previous = !bridge && activity ? game.slices.products.invoices.find(row => row.productId === offer.id && row.week === activity.week - 1) : null;
   const priorBill = bridge?.previous ?? previous?.amountCents;
   const signed = (n: number) => (n > 0 ? '+' : '') + formatMoney(n);
   return <>
     {activity && <section className="offer-movement" aria-label="Subscriber changes">
-      <div><strong>Week {activity.week}</strong> <span>+{count(activity.gained)} new</span><span>{count(activity.upgraded)} upgraded</span>
-        <span>{count(activity.downgraded)} downgraded</span><span>{count(activity.lost)} left</span><span>{count(activity.expired)} trials expired</span></div>
-      {!!(activity.priceExits || activity.priceDowngrades) && <p className="small-note">Before the new price took effect, {count(activity.priceExits)} left and {count(activity.priceDowngrades)} moved to Starter. Both are counted above.</p>}
+      <div><strong>Week {activity.week}</strong> <span>+{count(activity.gained)} new</span>{chat && <><span>{count(activity.upgraded)} upgraded</span>
+        <span>{count(activity.downgraded)} downgraded</span></>}<span>{count(activity.lost)} left</span><span>{count(activity.expired)} trials expired</span></div>
+      {!!(activity.priceExits || activity.priceDowngrades) && <p className="small-note">{chat
+        ? <>Before the new price took effect, {count(activity.priceExits)} left and {count(activity.priceDowngrades)} moved to Starter. Both are counted above.</>
+        : <>{count(activity.priceExits)} declined the rate before billing. These exits are counted above.</>}</p>}
+      {activity.reasons && <details className="offer-more">
+        <summary>Why customers left · {count(activity.lost - activity.priceExits)} after service</summary>
+        <p className="small-note">Estimated from this week’s cancellation rates. Excludes customers who declined a price before service.</p>
+        <dl className="offer-bridge">
+          {([
+            ['Price', activity.reasons.price], ['Service shortfall', activity.reasons.service], ['Request limits', activity.reasons.limits],
+            ['Answer quality', activity.reasons.quality], ['Low trust', activity.reasons.trust], ['Ordinary turnover and competition', activity.reasons.turnover],
+          ] as const).filter(([, value]) => value).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{count(value)}</dd></div>)}
+        </dl>
+      </details>}
       {priorBill !== undefined && <details className="offer-more">
         <summary>Why revenue changed · {signed(activity.net - priorBill)}</summary>
         <dl className="offer-bridge">
@@ -219,6 +233,7 @@ function OverviewPart({ game, row, onTab, onOpenPanel, canAct, onQueue }: OfferP
       <Metric label={plans ? "Lowest plan fulfillment" : "Requests completed"}>{usage ? percent(weakestServiceBps(usage)) : 'None yet'}</Metric>
     </Metrics>
     <OfferActivity game={game} offer={offer} />
+    {offer.proInviteStart !== undefined && <p className="small-note">Automatic Pro invitations · Next check in Week {nextProInvite(offer.proInviteStart, game.week + 1)}</p>}
     {plans && <section className="tier-results">
       <table className="compact-table"><caption>Paid service by plan · Week {usage!.week}</caption>
         <thead><tr><th scope="col">Plan</th><th scope="col">Model</th><th scope="col">Accounts</th><th scope="col">{plans.service ? "Served / allowed" : "Served / requested"}</th><th scope="col">{plans.service ? "Included filled" : "Fulfilled"}</th><th scope="col">Credits</th><th scope="col">Revenue</th></tr></thead>
@@ -285,7 +300,7 @@ function PlansPart(props: OfferPartProps) {
       <TermsForm key={[offer.id, details.contract.weeklyPriceCents, details.contract.allowance].join(':')} {...props} kind={offer.kind as PlayerProductKind} current={details} />
     </section>
     {offer.status === 'deploying' ? <p className="small-note">Signup controls open after deployment.</p>
-      : <OfferAccessControls key={JSON.stringify([offer.id, offer.trialLimit, offer.starter, offer.tierPolicy, offer.planInvitation])} game={game} offer={offer} canAct={canAct} onQueue={onQueue} />}
+      : <OfferAccessControls key={JSON.stringify([offer.id, offer.trialLimit, offer.starter, offer.tierPolicy, offer.proInviteStart, offer.planInvitation])} game={game} offer={offer} canAct={canAct} onQueue={onQueue} />}
   </div>;
 }
 

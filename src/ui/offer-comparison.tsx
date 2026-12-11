@@ -3,6 +3,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CommandPayload, ProductOffer } from '../contracts/types';
 import { formatMoney, formatUnits } from '../core/math';
+import { CONTENT } from '../content/catalog';
+import { getProductView } from '../modules/products';
+import { CommercialPricePreview } from './commercial-price-preview';
 import { forecastTotals } from '../modules/offer-results';
 import { compareOfferChange, servingComparisonChange, type Horizon } from '../modules/offer-comparison';
 import { SimulationClient } from '../persistence/simulation-client';
@@ -76,7 +79,7 @@ export function OfferComparison({ game, offer, canAct, onQueue, draft, title }: 
     </select></label>
     {mode === 'signups' && <label className="line-control">New trials per week<input type="number" min={0} max={5000} value={trialCap} onChange={event => { setTrialCap(event.target.value); setStatus(undefined); }} /></label>}
     {mode === 'terms' && <>
-      <label className="line-control">Price ($)<input type="number" min={1} step={.01} value={price} onChange={event => { setPrice(event.target.value); setStatus(undefined); }} /></label>
+      <label className="line-control">{offer.kind === 'developer-api' ? 'Reference bill per 600 requests ($)' : 'Price ($)'}<input type="number" min={1} step={.01} value={price} onChange={event => { setPrice(event.target.value); setStatus(undefined); }} /></label>
       <label className="line-control">Requests per account per week<input type="number" min={25} value={allowance} onChange={event => { setAllowance(event.target.value); setStatus(undefined); }} /></label>
     </>}
     {mode === 'model' && <label className="line-control">Replacement model<select value={modelId} onChange={event => { setModelId(event.target.value); setStatus(undefined); }}><option value="">Choose a tested model</option>
@@ -87,9 +90,11 @@ export function OfferComparison({ game, offer, canAct, onQueue, draft, title }: 
       <button type="button" key={n} aria-pressed={weeks === n} onClick={() => setWeeks(n)}>{n} weeks</button>)}</div>
     <button type="button" disabled={!change || !!visibleStatus?.pending} onClick={run}>Preview {duration}</button>
     </div>
+    {mode === 'terms' && offer.kind === 'developer-api' && change?.kind === 'set_product_terms' &&
+      <CommercialPricePreview kind="developer-api" current={getProductView(game, offer.id, CONTENT)} cents={change.priceCents} limit={change.allowance} />}
     {visibleStatus && <p role="status" className="small-note">{visibleStatus.text}</p>}
     {result && <>
-      <ForecastTable comparison={result} week={game.week} />
+      <ForecastTable comparison={result} week={game.week} chat={offer.kind === 'basic-chat'} />
       <ActionControl game={game} canAct={canAct} onQueue={onQueue} review={{
         offerId: offer.id, weeks, projected: forecastTotals(result.alternative),
       }} payload={change} label="Schedule compared change" compact />
@@ -98,7 +103,7 @@ export function OfferComparison({ game, offer, canAct, onQueue, draft, title }: 
   </details>;
 }
 
-function ForecastTable({ comparison, week }: { comparison: Comparison; week: number }) {
+function ForecastTable({ comparison, week, chat }: { comparison: Comparison; week: number; chat: boolean }) {
   const { current, alternative, weeks, breakEvenWeek, unchangedProfit } = comparison;
   type Row = Comparison['current'];
   type Display = (value: number) => string;
@@ -120,7 +125,7 @@ function ForecastTable({ comparison, week }: { comparison: Comparison; week: num
     ['Lowest Pro fulfillment', row => row.pro, pct, points],
     ['Lowest paid answer accuracy', row => row.quality, pct, points],
     ['Left before price increase', row => row.exitCount, String],
-    ['Switched to Starter at renewal', row => row.downgrades, String],
+    ['Switched to Starter at renewal', row => chat ? row.downgrades : null, String],
     ['Offer revenue after credits', row => row.bills, formatMoney],
     ['Cumulative operating profit', row => row.profit, formatMoney],
     ['Average weekly cash change', row => Math.round(row.cash / weeks), formatMoney],
@@ -128,8 +133,8 @@ function ForecastTable({ comparison, week }: { comparison: Comparison; week: num
     ['Serving at end', row => row.serving, cu],
     ['Spare trial slots at end', row => row.slots, n => String(n) + (n >= 5000 ? '+' : '')],
     ['Work per 1,000 paid requests at end', row => row.workPerThousand, work],
-    ['Weeks on fallback', row => row.fallbackWeeks, String],
-    ['Work saved with compact models', row => row.workSaved, work],
+    ['Weeks on fallback', row => chat ? row.fallbackWeeks : null, String],
+    ['Work saved with compact models', row => chat ? row.workSaved : null, work],
     ['Research at end', row => row.research, cu],
     ['Research work', row => row.researchWork, work],
     ['Training at end', row => row.training, cu],

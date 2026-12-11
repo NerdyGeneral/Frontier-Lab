@@ -1,5 +1,7 @@
 import { rememberFor } from '../core/canonical';
 import { CONTENT } from '../content/catalog';
+import { meteredBill, tokenRates } from './commercial-pricing';
+export { meteredBill } from './commercial-pricing';
 import { applyOfferAccess, validateOfferAccess } from './offer-access';
 import { servingModelBinding } from './serving-model-binding';
 import { basicChatOpeningBlocker, newBasicChatOpening } from './basic-chat-opening';
@@ -86,10 +88,6 @@ export function trialAtMeter(trial: TrialBatch, workPerAccount: number): TrialBa
   const previous = trial.workPerAccount ?? 5_000_000;
   return { ...trial, workPerAccount, requiredWork: trial.count * workPerAccount,
     workCompleted: previous === workPerAccount ? trial.workCompleted : mulDiv(trial.workCompleted, workPerAccount, previous) };
-}
-export function meteredBill(inputTokens: number, outputTokens: number, internalTokens: number, inputPrice: number, outputPrice: number, carry = 0) {
-  const numerator = BigInt(inputTokens) * BigInt(inputPrice) + BigInt(outputTokens + internalTokens) * BigInt(outputPrice) + BigInt(carry);
-  return { cents: Number(numerator / BigInt(1_000_000)), remainder: Number(numerator % BigInt(1_000_000)) };
 }
 /** Withholding changes emitted behavior, never the model's attempted technical error rate. */
 export function productBehaviorMeter(model: ModelVersion, technicalErrorBps: number, evidence?: EvidenceCheckUsage, guardrail?: RuntimeGuardrailUsage, sensitiveShareBps = 0) {
@@ -217,7 +215,8 @@ export function standardServingRequests(state: Readonly<GameState>, content: Gam
 }
 export function getProductView(state: GameState, productId: string, content: GameContent) {
   const p = state.slices.products.offers[productId], demand = productDemand(state, p, content, state.week + 1);
-  return { product: p, ...demand, usage: state.slices.products.lastUsage[productId] ?? null, billing: p.kind === 'developer-api' ? 'Executed tokens' : 'Weekly subscription', inputPriceCentsPerMillion: mulDiv(demand.contract.weeklyPriceCents, 5, 3), outputPriceCentsPerMillion: mulDiv(demand.contract.weeklyPriceCents, 25, 3), forecastWork: demand.paidWork + demand.trialWork };
+  const { inputPrice, outputPrice } = tokenRates(demand.contract.weeklyPriceCents);
+  return { product: p, ...demand, usage: state.slices.products.lastUsage[productId] ?? null, billing: p.kind === 'developer-api' ? 'Executed tokens' : 'Weekly subscription', inputPriceCentsPerMillion: inputPrice, outputPriceCentsPerMillion: outputPrice, forecastWork: demand.paidWork + demand.trialWork };
 }
 export function createProductsModule(content: GameContent): DomainModule {
   const termsError = (price: number, allowance: number, kind: ProductKind) => !Number.isSafeInteger(price) || price < 100 || price > (kind === 'basic-chat' ? 10000 : 100000) || !Number.isSafeInteger(allowance) || allowance < 25 || allowance > (kind === 'basic-chat' ? 500 : 5000);
@@ -328,6 +327,7 @@ export function createProductsModule(content: GameContent): DomainModule {
           + (p.tierPolicy?.starterOnCompact ? ' Route Starter to the smaller model.' : '')
           + (p.tierPolicy?.fallback ? ' Fall back under load.' : '')
           + (p.tierPolicy?.throttlePercent ? ' Reduce Starter limits by ' + p.tierPolicy.throttlePercent + '% in a shortage.' : '')
+          + (p.autoInvite ? ' Invite eligible Starter subscribers to Pro every four weeks when both plans deliver at least 95%.' : p.autoInvite === false && _state.slices.products.offers[p.productId]?.proInviteStart !== undefined ? ' Stop automatic invitations.' : '')
           + (p.invite === 'starter' ? ' Invite casual customers to Starter. Customers switch if the rate per usable request falls.' : p.invite === 'pro' ? ' Invite Starter subscribers to Pro. Customers switch if they gain requests at a comparable price per request.' : '') };
       if (p.kind === 'set_product_strategy') return quoteProductStrategy(_state, command);
       if (p.kind === 'configure_product_offer') return { upfrontCostCents: 0, weeklyCostDeltaCents: 0, summary: `Name this offer ${p.name.trim()} and serve ${PRODUCT_WORKLOADS[p.workload].name.toLowerCase()} from next week. ${PRODUCT_WORKLOADS[p.workload].promise} Compute and memory costs remain fully metered.` };
@@ -454,7 +454,7 @@ export function createProductsModule(content: GameContent): DomainModule {
           const granted = grant?.hardwareEffectiveCUw ?? 0, paidExecutedWork = Math.min(granted, demand.paidWork), trialExecutedWork = Math.min(Math.max(0, granted - paidExecutedWork), demand.trialWork);
           const fulfillmentBps = demand.paidWork > 0 ? mulDiv(paidExecutedWork, 10000, demand.paidWork) : active ? 10000 : 0;
           const inputTokens = mulDiv(paidExecutedWork, demand.paidMeter.inputTokens, demand.paidMeter.work), outputTokens = mulDiv(paidExecutedWork, demand.paidMeter.outputTokens, demand.paidMeter.work), internalTokens = mulDiv(paidExecutedWork, demand.paidMeter.internalTokens, demand.paidMeter.work);
-          const inputPrice = mulDiv(demand.contract.weeklyPriceCents, 5, 3), outputPrice = mulDiv(demand.contract.weeklyPriceCents, 25, 3);
+          const { inputPrice, outputPrice } = tokenRates(demand.contract.weeklyPriceCents);
           const billCarryIn = p.kind === 'developer-api' ? demand.contract.tokenBillRemainder ?? 0 : 0;
           const tokenBill = meteredBill(inputTokens, outputTokens, internalTokens, inputPrice, outputPrice, billCarryIn);
           if (p.kind === 'developer-api') products.contracts[p.contractId].tokenBillRemainder = tokenBill.remainder;

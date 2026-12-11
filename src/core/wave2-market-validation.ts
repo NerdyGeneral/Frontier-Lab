@@ -62,6 +62,11 @@ export function assertWave2MarketState(state: GameState, content: GameContent): 
     check(products.offers[id]?.companyId === state.playerCompanyId && row.week === state.week, 'Stale customer movement.');
     for (const n of [row.gained, row.lost, row.upgraded, row.downgraded, row.expired, row.priceExits, row.priceDowngrades,
       row.nextCancellations, row.net, row.extras, row.credits]) checkedInteger(n);
+    if (row.reasons !== undefined) {
+      check(row.reasons && Object.keys(row.reasons).sort().join() === 'limits,price,quality,service,trust,turnover'
+        && Object.values(row.reasons).reduce((n, value) => n + checkedInteger(value), 0) + row.priceExits === row.lost,
+        'Cancellation counts do not reconcile.');
+    }
     checkedInteger(row.nextSwitches, 'plan change', false);
     if (row.bridge) {
       const b = row.bridge;
@@ -94,6 +99,9 @@ export function assertWave2MarketState(state: GameState, content: GameContent): 
       const model = policy.compactModelId && state.slices.models.versions[policy.compactModelId];
       check(!policy.compactModelId || (model && model.companyId === product.companyId && model.status === 'released'), 'Unknown compact serving model.');
     }
+    if (product.proInviteStart !== undefined) check(product.kind === 'basic-chat' && product.starter
+      && Number.isSafeInteger(product.proInviteStart) && product.proInviteStart >= product.createdWeek
+      && product.proInviteStart <= state.week, 'Invalid Pro invitation schedule.');
     const invite = product.planInvitation;
     if (invite !== undefined) check(invite && product.kind === 'basic-chat' && Object.keys(invite).sort().join() === 'target,week'
       && (invite.target === 'pro' || (invite.target === 'starter' && product.starter))

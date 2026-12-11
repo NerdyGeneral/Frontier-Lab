@@ -42,7 +42,7 @@ export interface SegmentDemand {
   ineligibleReason: string | null;
   /** The conversion factors in the order the market applies them; they multiply out to `conversionBps`. */
   factors: { id: string; label: string; bps: number }[];
-  /** Trial-to-paid conversion the market uses for this offer and segment (after its 5–80% bounds). */
+  /** Trial-to-paid conversion the market uses for this offer and segment after price resistance and the conversion ceiling. */
   conversionBps: number;
   /** Shoppers looking this week, from people outside every offer. */
   shoppers: number;

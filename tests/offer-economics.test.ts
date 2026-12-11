@@ -9,6 +9,7 @@ import { selectStudioResults } from '../src/core/studio-results';
 import { forecastPaths, servingComparisonChange } from '../src/modules/offer-comparison';
 import { forecastTotals, withOfferReview } from '../src/modules/offer-results';
 import { switchRate } from '../src/modules/consumer-pricing';
+import { planInvitation } from '../src/modules/offer-access';
 
 function queue(s: GameState, payload: CommandPayload, id?: string) {
   const r = submitCommand(s, payload, CONTENT, id);
@@ -115,4 +116,44 @@ test('research stoppage, a saved forecast and a completed Results review agree a
   const tampered = structuredClone(live);
   tampered.slices.markets.reviews![0].through++;
   assert.ok(validateState(tampered).length);
+});
+
+test('scheduled Pro invitations follow manual invitations every four weeks, survive reload and stop on closure', () => {
+  let s = launch();
+  const productId = offer(s).id;
+  const access = { kind: 'set_offer_access', productId, trialLimit: null, starter: { weeklyPriceCents: 400, allowance: 15 } } as const;
+  assert.equal(submitCommand(s, { ...access, starter: null, autoInvite: true }).accepted, false);
+  s = tick(queue(s, access));
+  for (let i = 0; i < 5; i++) s = tick(s);
+  let manual = s;
+  let upgrades = 0;
+  const start = s.week + 1;
+  for (let i = 0; i < 9; i++) {
+    if (i === 0) s = queue(s, { ...access, autoInvite: true });
+    if (i === 2) {
+      s = queue(s, { ...access, trialLimit: 12 });
+      manual = queue(manual, { ...access, trialLimit: 12 });
+    }
+    if (i % 4 === 0) manual = queue(manual, { ...access, trialLimit: i >= 2 ? 12 : null, invite: 'pro' });
+    manual = tick(manual);
+    s = tick(i === 3 ? reload(s) : s);
+    assert.equal(offer(s).proInviteStart, start);
+    assert.deepEqual(s.slices.markets.movements, manual.slices.markets.movements);
+    assert.deepEqual(s.slices.markets.cohorts, manual.slices.markets.cohorts);
+    upgrades += s.slices.markets.movements![productId].upgraded;
+  }
+  assert.ok(upgrades > 0);
+  assert.equal(offer(tick(queue(s, { ...access, trialLimit: 12, autoInvite: false }))).proInviteStart, undefined);
+  assert.equal(offer(tick(queue(s, { ...access, starter: null }))).proInviteStart, undefined);
+  offer(s).proInviteStart = s.week + 1;
+  assert.ok(validateState(s).length);
+});
+
+test('automatic Pro invitations skip shortages and paused offers, and respect a manual choice', () => {
+  const p = { ...offer(launch()), proInviteStart: 12, starter: { weeklyPriceCents: 500, allowance: 20 } };
+  assert.equal(planInvitation(p, 16, 9500), 'pro');
+  assert.equal(planInvitation(p, 16, 9499), undefined);
+  assert.equal(planInvitation(p, 17, 10000), undefined);
+  assert.equal(planInvitation({ ...p, status: 'paused' }, 16, 10000), undefined);
+  assert.equal(planInvitation({ ...p, planInvitation: { week: 16, target: 'starter' } }, 16, 10000), 'starter');
 });

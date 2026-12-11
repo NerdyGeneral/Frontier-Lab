@@ -361,6 +361,7 @@ export function assertCommandShape(payload: CommandPayload, saved = false): void
         if (policy.compactModelId !== null) id(policy.compactModelId);
         if (!validTierPolicy(policy)) throw new Error('Choose an eligible model and a valid overload policy.');
       }
+      if (payload.autoInvite !== undefined && typeof payload.autoInvite !== 'boolean') throw new Error('Invalid invitation schedule.');
       if (payload.invite !== undefined && payload.invite !== 'starter' && payload.invite !== 'pro') throw new Error('Choose a plan to invite existing customers to.');
       break;
     case 'accept_pilot_follow_on': id(payload.productId); break;

@@ -388,3 +388,21 @@ test('a newly created offer opens in place, and a later explicit choice is kept'
   game = step(game);
   assert.equal(screenTabs(render()).open, 'new', 'a tab chosen after the launch stays open');
 });
+
+test('desktop Plans shows scheduled invitations and token-aware rates without changing signed terms', () => {
+  let game = fixture('wave27-appliance-published.json');
+  const chat = ownOffer(game, 'basic-chat'), api = ownOffer(game, 'developer-api');
+  game = step(submit(game, { kind: 'set_offer_access', productId: chat.id, trialLimit: null,
+    starter: { weeklyPriceCents: 400, allowance: 15 }, autoInvite: true }));
+  const plans = (id: string) => text(renderToStaticMarkup(<screen.OfferSettingsPart tab="plans" game={game}
+    view={getGameView(game)} canAct onQueue={noAction} offerId={id} onOpenPanel={noAction} />));
+  const chatPlan = plans(chat.id);
+  assert.ok(chatPlan.includes('Invite Starter subscribers to Pro every four weeks'));
+  assert.ok(chatPlan.includes('Next check in Week ' + (game.week + 4)));
+  const apiPlan = plans(api.id);
+  assert.ok(apiPlan.includes('599 completed requests'));
+  assert.ok(apiPlan.includes('$149.77'));
+  assert.ok(!apiPlan.includes('Invite Starter subscribers'));
+  game = step(submit(game, { kind: 'set_product_terms', productId: api.id, priceCents: 100000, allowance: 25 }));
+  assert.ok(plans(api.id).includes('No buyers at this rate'));
+});

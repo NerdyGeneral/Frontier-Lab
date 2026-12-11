@@ -3,6 +3,7 @@ import type { PriceReview } from '../contracts/offer-results';
 import type { StarterTerms } from '../contracts/wave1';
 import { DEFAULT_FEATURES, SEGMENT_BY_ID } from '../content/wave2-market';
 import { mulDiv } from '../core/math';
+import { commercialPressure } from './commercial-pricing';
 import { taskScore } from './product-models';
 import { effectiveTerms } from './tier-rules';
 
@@ -64,14 +65,31 @@ function portion(c: CustomerCohort, count: number, starter?: StarterTerms): Cust
 
 /** Resolve each price change once, after all commands and before serving work
  * is reserved. New conversions also have the chance to decline the new price. */
-export function reviewRenewals(state: Readonly<GameState>, week: number) {
+export function reviewRenewals(state: Readonly<GameState>, week: number,
+  demand: (offer: ProductOffer) => Parameters<typeof commercialPressure>[2]) {
+  const commercial: Record<string, number> = {};
   const changes: Record<string, PriceReview> = {};
   const products = state.slices.products;
   for (const p of Object.values(products.offers)) {
     const terms = products.contracts[p.contractId], prior = products.lastUsage[p.id];
-    if (p.kind !== 'basic-chat' || terms.effectiveWeek !== week || prior?.week !== week - 1) continue;
-    const previous = prior.meter?.weeklyPriceCents ?? (prior.canary ? products.canaryReleases?.[prior.canary.canaryId]?.priceCents : undefined);
-    if (!previous || terms.weeklyPriceCents <= previous) continue;
+    if (p.retiredWeek !== undefined) continue;
+    const lastPrice = prior?.week === week - 1
+      ? prior.meter?.weeklyPriceCents ?? (prior.canary ? products.canaryReleases?.[prior.canary.canaryId]?.priceCents : undefined)
+      : undefined;
+    // Old saves may lack a usage meter. Never invent a price increase, but
+    // still reject a commercial rate beyond every buyer's budget.
+    const previous = lastPrice ?? terms.weeklyPriceCents;
+    const raised = terms.effectiveWeek === week && terms.weeklyPriceCents > previous;
+    if (p.kind !== 'basic-chat') {
+      const segment = SEGMENT_BY_ID[p.kind === 'developer-api' ? 'developers' : 'business'];
+      if (!raised && terms.weeklyPriceCents <= segment.referencePriceCents) continue;
+      const current = demand(p);
+      const pressure = commercialPressure(terms.weeklyPriceCents, segment, current);
+      // Expensive legacy saves also respect the hard ceiling. For smaller
+      // increases, charge only the incremental resistance to this change.
+      if (!raised && pressure < 10000) continue;
+      commercial[p.id] = pressure === 10000 ? pressure : Math.max(0, pressure - commercialPressure(previous, segment, current));
+    } else if (!raised) continue;
     changes[p.id] = { previous, newAccounts: 0, exits: {}, downgrades: 0 };
   }
   if (!Object.keys(changes).length) return;
@@ -82,10 +100,10 @@ export function reviewRenewals(state: Readonly<GameState>, week: number) {
     const offer = products.offers[c.productId], price = products.contracts[c.contractId].weeklyPriceCents;
     const segment = SEGMENT_BY_ID[c.segmentId ?? 'regular'];
     const model = state.slices.models.versions[products.deployments[offer.deploymentId].modelId];
-    const value = consumerValue(offer, model, segment);
-    const shock = Math.max(0, mulDiv(price - review.previous, 10000, review.previous) - 1000);
-    const pressure = Math.max(0, mulDiv(price, 10000, value) - 12500);
-    const decline = clamp(Math.floor(shock / 5) + Math.floor(pressure / 2));
+    const value = offer.kind === 'basic-chat' ? consumerValue(offer, model, segment) : segment.referencePriceCents;
+    const shock = Math.max(0, mulDiv(Math.max(0, price - review.previous), 10000, review.previous) - 1000);
+    const pressure = commercial[offer.id] ?? Math.floor(Math.max(0, mulDiv(price, 10000, value) - 12500) / 2);
+    const decline = clamp(Math.floor(shock / 5) + pressure);
     const leaving = mulDiv(c.count, decline, 10000, 'nearest');
     if (!leaving) return [c];
     const alternative = segment.id === 'casual' && offer.starter ? effectiveTerms(offer.starter) : null;

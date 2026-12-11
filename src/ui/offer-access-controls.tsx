@@ -5,6 +5,7 @@ import type { CommandPayload, ProductOffer } from '../contracts/types';
 import type { TierPolicy } from '../contracts/wave1';
 import { formatMoney } from '../core/math';
 import { compactModelReason } from '../modules/tier-routing';
+import { nextProInvite } from '../modules/offer-access';
 import { effectiveTerms } from '../modules/tier-rules';
 import { ActionControl } from './components';
 import { OfferComparison } from './offer-comparison';
@@ -20,6 +21,8 @@ export function OfferAccessControls({ game, offer, canAct, onQueue }: Pick<Panel
   const [price, setPrice] = useState(String((offer.starter?.weeklyPriceCents ?? Math.max(100, Math.floor(contract.weeklyPriceCents * .4))) / 100));
   const [allowance, setAllowance] = useState(String(offer.starter?.allowance ?? Math.min(30, contract.allowance - 1)));
   const [overage, setOverage] = useState(String(offer.starter?.overageCents ?? 0));
+  const [autoInvite, setAutoInvite] = useState(offer.proInviteStart !== undefined);
+  const nextInvite = nextProInvite(offer.proInviteStart ?? game.week + 1, game.week + 1);
   const [invite, setInvite] = useState<'' | 'starter' | 'pro'>('');
   const [protectPro, setProtectPro] = useState(!!policy?.protectPro);
   const [throttle, setThrottle] = useState<TierPolicy['throttlePercent']>(policy?.throttlePercent ?? 0);
@@ -40,8 +43,10 @@ export function OfferAccessControls({ game, offer, canAct, onQueue }: Pick<Panel
   const compactModelId = modelId && (starterOnCompact || fallback) ? modelId : null;
   const tierPolicy = protectPro || throttle || compactModelId ? { compactModelId, protectPro, throttlePercent: throttle,
     starterOnCompact: !!compactModelId && starterOnCompact, fallback: !!compactModelId && fallback } : null;
+  const schedule = autoInvite || offer.proInviteStart !== undefined ? { autoInvite: starter && autoInvite } : {};
   const payload: CommandPayload | null = invalid ? null : { kind: 'set_offer_access', productId: offer.id, trialLimit,
-    starter: terms, ...(chat ? { tierPolicy } : {}), ...(invite === 'pro' || (starter && invite === 'starter') ? { invite } : {}) };
+    starter: terms, ...(chat ? { tierPolicy, ...schedule } : {}),
+    ...(invite === 'pro' || (starter && invite === 'starter') ? { invite } : {}) };
   const unavailable = modelId && compactModelReason(game, offer, modelId);
   return <div className="plan-editor">
     <div className="plan-columns">
@@ -64,10 +69,12 @@ export function OfferAccessControls({ game, offer, canAct, onQueue }: Pick<Panel
             <p className="small-note">{max && terms && max.allowance > terms.allowance
               ? 'Up to ' + (max.allowance - terms.allowance) + ' delivered extras per account. Maximum weekly bill ' + formatMoney(max.weeklyPriceCents) + '.'
               : 'A zero rate stops requests at the limit. Extras require room in the $8 casual budget.'}</p>
+            <label className="plan-check"><input type="checkbox" checked={autoInvite} disabled={!canAct} onChange={event => setAutoInvite(event.target.checked)} /> Invite Starter subscribers to Pro every four weeks</label>
+            {autoInvite && <p className="small-note">Next check in Week {nextInvite}. Skip if paused or either plan delivers less than 95%. A one-time invitation takes priority.</p>}
           </>}
-          {(starter || tracked > 0) && <><h4>Offer a plan switch</h4>
+          {(starter || tracked > 0) && <><h4>{starter && autoInvite ? 'One-time invitation' : 'Offer a plan switch'}</h4>
             <div className="offer-choice-row" role="group" aria-label="Offer a plan switch">
-              <button type="button" disabled={!canAct} aria-pressed={!invite || (!starter && invite === 'starter')} onClick={() => setInvite('')}>No invitation</button>
+              <button type="button" disabled={!canAct} aria-pressed={!invite || (!starter && invite === 'starter')} onClick={() => setInvite('')}>{starter && autoInvite ? 'Use schedule' : 'No invitation'}</button>
               {starter && <button type="button" disabled={!canAct} aria-pressed={invite === 'starter'} onClick={() => setInvite('starter')}>Invite to Starter</button>}
               {tracked > 0 && <button type="button" disabled={!canAct} aria-pressed={invite === 'pro'} onClick={() => setInvite('pro')}>Invite to Pro</button>}
             </div></>}

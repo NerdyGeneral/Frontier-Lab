@@ -1,5 +1,5 @@
 import type { GameState, MarketsSlice } from '../contracts/types';
-import type { ForecastTotals, OfferExpectation, OfferReview } from '../contracts/offer-results';
+import type { CancellationReasons, ForecastTotals, OfferExpectation, OfferReview } from '../contracts/offer-results';
 
 export const REVIEW_LIMIT = 6;
 
@@ -50,4 +50,25 @@ export function settleReviews(state: Readonly<GameState>, market: MarketsSlice) 
 export function forecastTotals(row: Omit<ForecastTotals, 'trials'> & { totalTrials: number }): ForecastTotals {
   const { accounts, bills, profit, cash, totalTrials: trials } = row;
   return { accounts, bills, profit, cash, trials };
+}
+
+export function noCancellations(): CancellationReasons {
+  return { price: 0, service: 0, limits: 0, quality: 0, trust: 0, turnover: 0 };
+}
+
+/** Attribute the observed total proportionally to churn pressure. Largest
+ * remainders keep the displayed numbers additive without changing the sim. */
+export function cancellationShares(weights: CancellationReasons, lost: number) {
+  const result = noCancellations();
+  const sum = Object.values(weights).reduce((n, value) => n + value, 0);
+  if (!sum) return { ...result, turnover: lost };
+  const keys = Object.keys(weights) as (keyof CancellationReasons)[];
+  let remaining = lost;
+  for (const key of keys) {
+    result[key] = Math.floor(lost * weights[key] / sum);
+    remaining -= result[key];
+  }
+  keys.sort((a, b) => (lost * weights[b]) % sum - (lost * weights[a]) % sum);
+  for (let i = 0; i < remaining; i++) result[keys[i]]++;
+  return result;
 }

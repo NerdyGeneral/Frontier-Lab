@@ -12,6 +12,7 @@ import { hasResearch } from './research';
 import { preparedReleaseReadinessReason } from './prepared-releases';
 import { releaseConfiguration } from './release-rehearsals';
 import { evaluatedReleaseIdentityReason, getEvaluatedReleaseIdentity } from './release-identity';
+import { tokenRates } from './commercial-pricing';
 import { requestMeter } from './product-models';
 import { operationsSuspended } from '../core/cash-crisis';
 import { manualModelOfflineReason } from './world-model-availability';
@@ -119,7 +120,10 @@ export function canaryRequestMeter(model: ModelVersion, features: ProductFeature
   return { work, sessionMemory, inputTokens, outputTokens, internalTokens };
 }
 /** API token prices per million derived from the weekly price when the canary starts. */
-export const canaryTokenPrices = (priceCents: number) => ({ inputCentsPerMillion: mulDiv(priceCents, 5, 3), outputCentsPerMillion: mulDiv(priceCents, 25, 3) });
+export function canaryTokenPrices(priceCents: number) {
+  const { inputPrice, outputPrice } = tokenRates(priceCents);
+  return { inputCentsPerMillion: inputPrice, outputCentsPerMillion: outputPrice };
+}
 /** Today's stop and qualification thresholds, copied onto a canary when it starts. */
 export function canaryThresholds(): CanaryThresholds {
   return { regressionBps: RULES.regressionBps, maximumCostRatioBps: RULES.maximumCostRatioBps, minimumFulfillmentBps: RULES.minimumFulfillmentBps,

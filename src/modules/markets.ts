@@ -1,9 +1,10 @@
-import { settleReviews } from './offer-results';
+import { apiQuote, commercialPressure } from './commercial-pricing';
+import { cancellationShares, noCancellations, settleReviews } from './offer-results';
 import { pilotFollowOnRequests } from './pilot-follow-on';
 import { consumerPriceChurn, consumerPriceFit, consumerValue, premiumBudget, reviewRenewals, signedValue, switchRate } from './consumer-pricing';
 import type { OfferMovement } from '../contracts/offer-results';
 import { paidServiceBps, weakestServiceBps, effectiveTerms, planKey } from './tier-rules';
-import { newStarterTerms } from './offer-access';
+import { newStarterTerms, planInvitation } from './offer-access';
 import { sessionChurnRelief, settledSessionHistory } from './consumer-sessions';
 import type { CustomerCohort, DomainModule, GameContent, GameState, MarketSegmentId, MarketsSlice, ModuleContext, ProductOffer, SegmentDefinition, TrialBatch, WorkRequest } from '../contracts/types';
 import { RESOURCE_SCALE } from '../contracts/types';
@@ -41,7 +42,7 @@ function carry(market: MarketsSlice, company: string, segment: string) {
   return market.carries[key] ?? (market.carries[key] = { conversion: 0, churn: 0, reach: 0 });
 }
 export function expectedProductBill(product: ProductOffer, price: number, meter: ReturnType<typeof requestMeter>): number {
-  return product.kind === 'developer-api' ? mulDiv(price, meter.inputTokens + 5 * (meter.outputTokens + meter.internalTokens), 1000) : price;
+  return product.kind === 'developer-api' ? apiQuote(price, meter, SEGMENT_BY_ID.developers.exchanges) : price;
 }
 function billFit(product: ProductOffer, price: number, segment: SegmentDefinition, meter: ReturnType<typeof requestMeter>): number {
   return Math.min(15000, mulDiv(segment.referencePriceCents, 10000, Math.max(1, expectedProductBill(product, price, meter))));
@@ -96,6 +97,8 @@ export function conversionFactors(state: Readonly<GameState>, market: MarketsSli
     premiumBudget(plan.weeklyPriceCents, segment.referencePriceCents, consumerValue(p, d.model, segment)))
     : billFit(p, plan.weeklyPriceCents, segment, d.meter);
   push('price', 'Price', priceFit);
+  const pressure = commercialPressure(plan.weeklyPriceCents, segment, d);
+  if (pressure) push('affordability', 'Above customer budget', 10000 - pressure);
   push('trust', 'Trust', Math.min(15000, 5000 + (market.companyTrustBps[p.companyId] ?? 5000)));
   push('allowance', 'Allowance', Math.min(10000, mulDiv(plan.allowance, 10000, segment.exchanges)));
   push('fulfilment', 'Fulfilment', service);
@@ -118,7 +121,7 @@ export function conversionFactors(state: Readonly<GameState>, market: MarketsSli
   if (certified) push('certification', 'Research title', 10000 + certified);
   let rate = 10000;
   for (const factor of factors) rate = mulDiv(rate, factor.bps, 10000);
-  return { factors, rateBps: clamp(rate, p.kind === 'basic-chat' ? 0 : 500, 8000) };
+  return { factors, rateBps: clamp(rate, p.kind === 'basic-chat' || pressure ? 0 : 500, 8000) };
 }
 export function conversionRate(state: Readonly<GameState>, market: MarketsSlice, p: ProductOffer, segment: SegmentDefinition, content: GameContent, service = 10000): number {
   return conversionFactors(state, market, p, segment, content, service).rateBps;
@@ -228,7 +231,7 @@ export function createMarketsModule(content: GameContent): DomainModule {
           const commercial = getAvailableRoleCapacity(state, companyId, 'commercial', ctx.week);
           if (commercial > 0) workRequests.push({ id: 'acquire-company:' + companyId, companyId, taskId: companyId, category: 'serving', normalizedWorkCUw: 0, memoryMU: 0, priority: 70, poolId: 'auto', staffDemand: [{ role: 'commercial', staffWeeks: commercial }] });
         }
-        const review = reviewRenewals(state, ctx.week);
+        const review = reviewRenewals(state, ctx.week, p => productDemand(state, p, content, ctx.week));
         if (!review) return { workRequests };
         return { workRequests, updates: { markets: { ...state.slices.markets, cohorts: review.cohorts, priceReviews: review.changes } } };
       },
@@ -247,6 +250,7 @@ export function createMarketsModule(content: GameContent): DomainModule {
           if (!u || u.week !== ctx.week) continue;
           const review = reviews?.[p.id], prior = market.movements?.[p.id];
           const priceExits = Object.entries(review?.exits ?? {}).reduce((n, [id, count]) => { returned(id, count); return n + count; }, 0);
+          const weights = p.companyId === state.playerCompanyId && p.kind !== 'business-docs' ? noCancellations() : null;
           let upgraded = 0, downgraded = 0, nextCancellations = 0, nextSwitches = 0;
           const lowTrust = incidentExposureActive(state, p.companyId, ctx.week) ? lowTrustChurnBps(market.companyTrustBps[p.companyId] ?? 5000) : 0;
           const supportBps = publicProductEffect(state, p.companyId, p.id, 'support-coverage', ctx.week)?.reliefBps ?? 0;
@@ -276,6 +280,7 @@ export function createMarketsModule(content: GameContent): DomainModule {
             const sessionRow = u.consumerSessions || u.canary || u.workload || u.plans ? u.segments?.find(row => row.segmentId === segment.id) : undefined;
             const tolerance = workloadErrorToleranceBps(segment, p.workload);
             const excess = clamp((sessionRow?.errorBps ?? executionErrorBps(d.model, segment, d.features, d.documentBonusBps)) - tolerance);
+            const pressure = commercialPressure(d.contract.weeklyPriceCents, segment, d);
             const overprice = clamp(mulDiv(d.contract.weeklyPriceCents, 10000, segment.referencePriceCents) - 10000);
             const behavior = scopedBehavior ? productBehaviorMeter(d.model, u.errorBps, u.evidence, u.guardrail, sensitiveCharacterTraffic(segment) ? 10000 : 0) : u.behavior;
             const confidentExcess = Math.max(0, (behavior?.confidentErrorBps ?? Math.min(u.errorBps, BASE_BEHAVIOR.confidentErrorBps)) - Math.floor(tolerance / 2));
@@ -301,7 +306,8 @@ export function createMarketsModule(content: GameContent): DomainModule {
                     competitivePressure = Math.min(1000, Math.floor((bestAlternative - own) / 2));
                   }
                   const continuity = u.workload?.id === 'continuity' && u.workload.fitBps === 10000 ? 500 : 0;
-                  const renewalRate = breachWeeks >= 2 ? 0 : clamp((good ? 9000 : 6000) + continuity - Math.min(3000, mulDiv(unmet + excess, 3000, 10000) + behaviorFriction) - competitivePressure - lowTrust - threatChurn);
+                  const baseRenewal = breachWeeks >= 2 ? 0 : clamp((good ? 9000 : 6000) + continuity - Math.min(3000, mulDiv(unmet + excess, 3000, 10000) + behaviorFriction) - competitivePressure - lowTrust - threatChurn);
+                  const renewalRate = mulDiv(baseRenewal, 10000 - pressure, 10000);
                   const numerator = count * (10000 - renewalRate) + c.churn, churn = Math.min(count, Math.floor(numerator / 10000)); c.churn = numerator % 10000; count -= churn; lost += churn;
                 }
                 if (count > 0) retained.push({ ...cohort, count, breachWeeks, renewalWeek: renewal <= ctx.week ? ctx.week + 12 : renewal });
@@ -319,7 +325,7 @@ export function createMarketsModule(content: GameContent): DomainModule {
                 else plans.set(key, { subscribers: count, terms });
               };
               const starter = newStarterTerms(p, segment.id);
-              const invite = p.planInvitation?.week === ctx.week ? p.planInvitation.target : undefined;
+              const invite = planInvitation(p, ctx.week, weakestServiceBps(u));
               const pro = { weeklyPriceCents: d.contract.weeklyPriceCents, allowance: Math.min(segment.exchanges, d.contract.allowance) };
               const value = p.kind === 'basic-chat' ? consumerValue(p, d.model, segment) : segment.referencePriceCents;
               for (const cohort of cohorts) {
@@ -327,13 +333,25 @@ export function createMarketsModule(content: GameContent): DomainModule {
                 const planUnmet = u.plans ? 10000 - (terms ? u.plans.starter : u.plans.pro).fulfillmentBps : unmet;
                 const dissatisfaction = terms && u.plans ? Math.max(0, u.plans.starter.fulfillmentBps - u.plans.satisfactionBps) : 0;
                 const priceChurn = p.kind === 'basic-chat' ? consumerPriceChurn(actual.weeklyPriceCents,
-                  premiumBudget(actual.weeklyPriceCents, segment.referencePriceCents, value)) : mulDiv(200, overprice, 10000);
+                  premiumBudget(actual.weeklyPriceCents, segment.referencePriceCents, value)) : mulDiv(200, overprice, 10000) + mulDiv(pressure, pressure, 10000);
                 const planAllowancePressure = terms ? 10000 - mulDiv(actual.allowance, 10000, segment.exchanges) : lowAllowance;
-                const churnBps = clamp(baseChurn - sessionChurnRelief(u, segment, baseChurn) - workloadChurnReliefBps(baseChurn, u.workload) - supportRelief
-                  + mulDiv(600, planUnmet, 10000) + mulDiv(1600, dissatisfaction, 10000) + mulDiv(400, excess, 10000) + priceChurn + mulDiv(600, planAllowancePressure, 10000) + behaviorFriction + lowTrust + threatChurn, 0, p.kind === 'basic-chat' ? 10000 : 2500);
+                const turnover = baseChurn - sessionChurnRelief(u, segment, baseChurn) - workloadChurnReliefBps(baseChurn, u.workload) - supportRelief;
+                const service = mulDiv(600, planUnmet, 10000) + mulDiv(1600, dissatisfaction, 10000);
+                const quality = mulDiv(400, excess, 10000) + behaviorFriction;
+                const limits = mulDiv(600, planAllowancePressure, 10000);
+                const churnBps = clamp(turnover + service + quality + priceChurn + limits + lowTrust + threatChurn,
+                  0, p.kind === 'basic-chat' || pressure ? 10000 : 2500);
+                if (weights && churnBps) {
+                  weights.turnover += cohort.count * Math.max(0, turnover + threatChurn);
+                  weights.price += cohort.count * priceChurn;
+                  weights.service += cohort.count * service;
+                  weights.quality += cohort.count * quality;
+                  weights.limits += cohort.count * limits;
+                  weights.trust += cohort.count * lowTrust;
+                }
                 const numerator = cohort.count * churnBps + c.churn, planLost = Math.min(cohort.count, Math.floor(numerator / 10000));
                 c.churn = numerator % 10000; lost += planLost;
-                nextCancellations += signedValue(terms, pro.weeklyPriceCents, planLost);
+                if (p.kind === 'basic-chat') nextCancellations += signedValue(terms, pro.weeklyPriceCents, planLost);
                 const count = cohort.count - planLost;
                 const toPro = invite === 'pro' && terms && actual.allowance < segment.exchanges && pro.weeklyPriceCents <= value * 2;
                 const toStarter = invite === 'starter' && !terms && starter;
@@ -359,12 +377,12 @@ export function createMarketsModule(content: GameContent): DomainModule {
             const starter = newStarterTerms(p, segment.id);
             if (gained > 0) retained.push({ ...(starter ? { starter } : {}), id: 'cohort:' + p.id + ':' + segment.id + ':' + ctx.week, companyId: p.companyId, productId: p.id, contractId: p.contractId, segmentId: segment.id, count: gained, activeWeek: ctx.week + 1, ...(segment.market === 'business' ? { renewalWeek: ctx.week + 13, breachWeeks: 0 } : {}) });
           }
-          if (p.companyId === state.playerCompanyId && p.kind === 'basic-chat') {
+          if (p.companyId === state.playerCompanyId) {
             const priceDowngrades = review?.downgrades ?? 0;
             const row: OfferMovement = { week: ctx.week, gained: gainedTotal, lost: lostTotal + priceExits, upgraded, downgraded: downgraded + priceDowngrades,
               priceExits, priceDowngrades, expired: expiredTotal, net: u.billedCents, credits: u.creditsCents, extras: u.plans?.overageCents ?? 0,
-              nextCancellations, nextSwitches };
-            if (prior?.week === ctx.week - 1) {
+              nextCancellations, nextSwitches, ...(weights && lostTotal ? { reasons: cancellationShares(weights, lostTotal) } : {}) };
+            if (p.kind === 'basic-chat' && prior?.week === ctx.week - 1) {
               const previous = prior.net;
               const newAccounts = review?.newAccounts ?? market.cohorts.filter(c => c.productId === p.id && c.activeWeek === ctx.week && c.id.startsWith('cohort:'))
                 .reduce((n, c) => n + signedValue(c.starter, review?.previous ?? d.contract.weeklyPriceCents, c.count), 0);
