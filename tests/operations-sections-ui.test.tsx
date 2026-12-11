@@ -114,7 +114,7 @@ test('every old Sites & power panel id and deep link lands on the right overlay,
   assert.match(land('#sites/not-a-site').problem!, /not one of yours/);
   // Each link opens the tab that holds what it points at: the map, a region, energy and building under Map & regions; a site or rack row under Your sites and racks.
   const tabs: [string, string][] = [['#operations/sites-power', 'map'], ['#infrastructure', 'map'], ['#sites', 'map'], ['#world-map', 'map'], ['#world-map/europe', 'map'], ['#world-map/atlantis', 'map'], ['#energy', 'map'],
-    ['#sites/' + site, 'table'], ['#sites/not-a-site', 'table'], ['#reliability', 'table'], ['#reliability/rack/' + rack.id, 'table'], ['#campus', 'table']];
+    ['#sites/' + site, 'table'], ['#sites/not-a-site', 'table'], ['#reliability', 'reliability'], ['#reliability/rack/' + rack.id, 'table'], ['#campus', 'table']];
   for (const [hash, tab] of tabs) assert.equal(sitesTabForFocus(land(hash).focus), tab, hash);
   assert.equal(land('#operations/sites-power').focus, null, 'Plain navigation stays at the top of the map');
   for (const [focus, tab] of [['map', 'map'], ['region', 'map'], ['energy', 'map'], ['build', 'map'], ['table', 'table'], [null, 'map']] as const) assert.equal(sitesTabForFocus(focus), tab, String(focus));
@@ -163,9 +163,8 @@ test('the late lab renders Sites & power as one row of tabs with every part moun
   assert.match(markup, /id="sites-row-facility-expansion13-act-iii-command-8"/, 'The deep-linked row is expanded');
   assert.match(markup, /aria-sort="ascending"/);
   assert.doesNotMatch(text(markup), /facility-expansion13|chip-2aa|fab-expansion13/);
-  assert.doesNotMatch(markup, /maintenance/i);
   oneTabRow(markup);
-  assert.deepEqual(screenTabs(markup), ['Map & regions', '*Your sites and racks · 3', 'Electricity', 'Model help'], 'A link to a site opens the tab that holds its row');
+  assert.deepEqual(screenTabs(markup), ['Map & regions', '*Your sites and racks · 3', 'Capacity & upkeep', 'Electricity', 'Model help'], 'A link to a site opens the tab that holds its row');
   assert.deepEqual(screenParts(markup), SITES_TABS.map(tab => (tab.id === 'table' ? '*' : '') + tab.panel), 'The other parts stay mounted behind their tabs');
   const order = ['id="sites-map-section"', 'id="sites-power-map"', 'id="sites-region-detail"', 'id="sites-energy"', 'id="sites-build-form"', 'id="sites-table-section"', 'id="sites-row-', 'id="sites-electricity"', 'id="sites-model-help"'].map(id => markup.indexOf(id));
   assert.ok(order.every(index => index > 0), 'Every link target is still on the page');
@@ -175,7 +174,11 @@ test('the late lab renders Sites & power as one row of tabs with every part moun
   }
   for (const label of ['Build a site here', 'Buy a GPU rack', 'Power and cooling', 'Sign energy contract', 'Seasonal forecast', 'Electricity bills', 'Capacity planner', 'Grid dispatcher']) assert.ok(text(markup).includes(label), label);
   const home = renderToStaticMarkup(<SitesPowerScreen {...screenProps(game, 'sites-power', 'infrastructure')} />);
-  assert.deepEqual(screenTabs(home), ['*Map & regions', 'Your sites and racks · 3', 'Electricity', 'Model help'], 'Plain navigation opens on the map');
+  assert.deepEqual(screenTabs(home), ['*Map & regions', 'Your sites and racks · 3', 'Capacity & upkeep', 'Electricity', 'Model help'], 'Plain navigation opens on the map');
+  const reliability = renderToStaticMarkup(<SitesPowerScreen {...screenProps(game, 'sites-power', 'reliability')} />);
+  assert.ok(screenParts(reliability).includes('*sites-reliability'));
+  assert.match(reliability, /Maintenance included in upkeep/);
+  assert.match(reliability, /Hardware records/);
   const energy = renderToStaticMarkup(<SitesPowerScreen {...screenProps(game, 'sites-power', 'energy')} />);
   assert.equal(screenTabs(energy)[0], '*Map & regions', 'The energy contract is in the region detail under Map & regions');
   assert.match(energy, /aria-pressed="true">Energy</);

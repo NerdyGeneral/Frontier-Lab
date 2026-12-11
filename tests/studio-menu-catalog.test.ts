@@ -41,9 +41,13 @@ test('feature links and contextual shortcuts preserve their exact owners without
         }
       } else if (target.kind === 'screen') {
         assert.equal(getStudioScreenTarget(target.screen).screen, entry.workspace);
-      } else {
+      } else if (target.kind === 'utility') {
         assert.equal(entry.id, 'utility:' + target.utility);
         assert.equal(entry.workspace, 'projects');
+      } else {
+        assert.equal(entry.id, 'panel:data');
+        assert.equal(Object.keys(target).length, 1, 'The catalog action only navigates');
+        continue;
       }
       assert.equal(Object.keys(target).length, 2, 'Directory targets contain navigation only');
     }
@@ -128,6 +132,7 @@ test('search ranks the exact utility, feature or shortcut and retains old hardwa
     ['capacity forecast', 'panel:capacity-forecast'], ['compute costs', 'panel:compute-costs'], ['allocate compute', 'panel:compute'],
     ['capacity', 'panel:capacity'], ['basic chat', 'panel:product'], ['license a patent', 'task:license-patent'],
     ['rival intelligence', 'panel:rival-intelligence'],
+    ['buy data', 'data-catalog'], ['Data catalog', 'data-catalog'],
   ];
   for (const [query, id] of phrases) {
     const results = rankStudioMenuResults({ query });

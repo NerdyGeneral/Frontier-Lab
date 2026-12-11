@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { GameState } from '../src/contracts/types';
+import { RESOURCE_SCALE } from '../src/contracts/types';
 import { CONTENT } from '../src/content/catalog';
-import { canonicalStateHash, createInitialState, getGameView } from '../src/core/index';
+import { canonicalStateHash, createInitialState, getGameView, submitCommand } from '../src/core/index';
 import { createProductsModule } from '../src/modules/products';
 import { getStudioSection } from '../src/core/studio-navigation';
 import { OffersScreen } from '../src/ui/offers-screen';
@@ -60,7 +61,9 @@ function launchButton(html: string, label = 'Deploy Basic Chat') {
 }
 
 test('W30B-L01: first launch carries the older candidate and its exact report while leaving game state intact', () => {
-  const game = candidates(), before = canonicalStateHash(game);
+  const game = candidates();
+  game.slices.compute.fleets[game.playerCompanyId].allocation.serving = RESOURCE_SCALE;
+  const before = canonicalStateHash(game);
   const html = render(game, { intentId: 1, modelId: 'candidate-older', reportId: 'report-candidate-older' });
   assert.equal(selectedValue(html, game), 'candidate-older');
   assert.doesNotMatch(launchButton(html), /disabled/);
@@ -73,6 +76,25 @@ test('W30B-L01: first launch carries the older candidate and its exact report wh
   assert.match(html, /You earn your first sale when a customer moves from a trial to paid service/);
   assert.equal((html.match(/id="basic-chat-price"/g) ?? []).length, 1);
   assert.equal(canonicalStateHash(game), before);
+});
+
+test('Basic Chat launch requires serving compute in the queued allocation', () => {
+  const game = candidates(), selection = { intentId: 1, modelId: 'candidate-older' };
+  const blocked = render(game, selection);
+  assert.match(launchButton(blocked), /disabled/);
+  assert.match(blocked, /Serving next week: 0 CU/);
+  assert.match(blocked, /Set serving compute/);
+
+  const queued = submitCommand(createInitialState(), { kind: 'allocate_compute', serving: RESOURCE_SCALE, development: RESOURCE_SCALE, research: 0 });
+  assert.ok(queued.accepted, queued.reason?.message);
+  const ready = render({ ...game, queuedCommands: queued.state.queuedCommands }, selection);
+  assert.doesNotMatch(launchButton(ready), /disabled/);
+  assert.match(ready, /Serving next week: 1 CU/);
+
+  game.slices.compute.fleets[game.playerCompanyId].allocation.serving = RESOURCE_SCALE;
+  const removed = submitCommand(createInitialState(), { kind: 'allocate_compute', serving: 0, development: RESOURCE_SCALE, research: 0 });
+  assert.ok(removed.accepted, removed.reason?.message);
+  assert.match(launchButton(render({ ...game, queuedCommands: removed.state.queuedCommands }, selection)), /disabled/);
 });
 
 test('W30B-L02: missing and foreign explicit candidates require selection instead of falling back to the newer candidate', () => {

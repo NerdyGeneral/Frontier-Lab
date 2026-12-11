@@ -6,6 +6,7 @@ import type { CommandPayload, GameState, StaffRole } from '../contracts/types';
 import type { IndustryIntent, StudioCommandAcknowledgement, StudioIntent, StudioTaskId, WorldIntent } from '../core/studio-tasks';
 import type { DevelopmentProjectDraft, ModelBlueprint } from '../persistence/model-workspace';
 import type { DevelopmentTrainingOrder } from '../contracts/development-plans';
+import type { ProductWorkloadId } from '../contracts/product-workloads';
 import type { ProductKind } from '../contracts/wave2-market';
 
 /** The named task a panel was opened for, such as "Rent or release compute".
@@ -89,7 +90,8 @@ const TrainingSelectionContext = createContext<StudioTrainingSelection | null>(n
 export const StudioTrainingSelectionProvider = TrainingSelectionContext.Provider;
 export function useStudioTrainingSelection() { return useContext(TrainingSelectionContext); }
 
-export interface StudioLaunchSelection extends StudioModelSelection { productKind?: ProductKind; productId?: string }
+export interface StudioBasicChatDraft { offerName: string; price: string; allowance: string; workload: ProductWorkloadId }
+export interface StudioLaunchSelection extends StudioModelSelection { productKind?: ProductKind; productId?: string; offerDraft?: StudioBasicChatDraft }
 const LaunchSelectionContext = createContext<StudioLaunchSelection | null>(null);
 export const StudioLaunchSelectionProvider = LaunchSelectionContext.Provider;
 export function useStudioLaunchSelection() { return useContext(LaunchSelectionContext); }
@@ -157,6 +159,7 @@ export interface StudioTaskActions {
   openProductForModel?: (kind: 'developer-api' | 'business-docs', modelId: string, reportId?: string) => void;
   reviewReport?: (reportId: string) => void;
   reviewResources: () => void;
+  openLaunchCapacity?: (draft: StudioBasicChatDraft, modelId: string | null, reportId?: string) => void;
   hireStaff: (role?: StaffRole, reason?: string) => void;
   assignStaff: (staffId?: string, reason?: string) => void;
   openTask?: (taskId: StudioTaskId) => void;

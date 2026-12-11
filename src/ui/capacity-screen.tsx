@@ -26,7 +26,7 @@ import { NextWeekReports, nextWeekWarnings } from './next-week-forecast';
 import type { NextWeekReportTab } from './next-week-forecast';
 import { ScreenTabs, screenPanel, useScreenTab } from './screen-tabs';
 import { useTabForHashLinks } from './screen-tab-links';
-import { useStudioCommandFlow, useStudioEntryTask, useStudioTaskActions } from './studio-interaction-context';
+import { useStudioCommandFlow, useStudioEntryTask, useStudioLaunchSelection, useStudioTaskActions } from './studio-interaction-context';
 import { getStudioPanelLock } from './studio-navigation';
 import type { StudioSectionScreenProps } from './studio-section-screens';
 
@@ -328,6 +328,7 @@ function HardwareDetails({ game }: { game: GameState }) {
 export function CapacityScreen({ game, view, canAct, onQueue, paused, requestedPanel, intent, requestId, onOpenPanel, onApplyPlan, onWithdraw }: StudioSectionScreenProps) {
   const entryTask = useStudioEntryTask() as StudioTaskId | null;
   const actions = useStudioTaskActions();
+  const launch = useStudioLaunchSelection();
   const status = useMemo(() => selectCapacityStatus(game, CONTENT), [game]);
   const sections = getGameSectionVisibility(game, view);
   const reportsLock = getStudioPanelLock('capacity-forecast', sections), salesLock = getStudioPanelLock('cloud-sales', sections);
@@ -360,7 +361,8 @@ export function CapacityScreen({ game, view, canAct, onQueue, paused, requestedP
     <header className="capacity-screen-heading"><h2>Capacity</h2><p>How much compute you have, where it goes, and what changes next week. Rent and allocate here; everything else that uses compute links back to this page.</p></header>
     <ScreenTabs label="Capacity" className="capacity-tabs" tabs={tabs} value={tab} onChange={setTab} panelId={id => CAPACITY_PART_IDS[id]} />
     {part_('now', <><CapacityNow status={status} week={game.week} onHireOperations={hireOperations} onOpenPanel={onOpenPanel} /><HardwareDetails game={game} /></>)}
-    {part_('change', <CapacityChange game={game} canAct={canAct} paused={paused} onApplyPlan={onApplyPlan} onWithdraw={onWithdraw} />)}
+    {part_('change', <>{launch?.offerDraft && <div className="studio-journey-actions"><button type="button" className="studio-surface-button" onClick={() => onOpenPanel('product')}>Back to Basic Chat draft</button></div>}
+      <CapacityChange game={game} canAct={canAct} paused={paused} onApplyPlan={onApplyPlan} onWithdraw={onWithdraw} /></>)}
     {part_('forecast', reportsLock ? <p className="planned-note">{reportsLock}</p> : <CapacityForecastSection game={game} canAct={canAct} onQueue={onQueue} />)}
     {part_('costs', reportsLock ? <p className="planned-note">{reportsLock}</p> : <CapacityCostsSection game={game} canAct={canAct} onQueue={onQueue} />)}
     {part_('sell', salesLock ? <p className="planned-note">{salesLock}</p> : <CloudSalesSection game={game} canAct={canAct} onQueue={onQueue} />)}

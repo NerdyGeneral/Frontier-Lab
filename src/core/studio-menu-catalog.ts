@@ -9,6 +9,7 @@ export type StudioMenuTarget =
   | { kind: 'screen'; screen: StudioDestination }
   | { kind: 'panel'; panel: StudioPanelId }
   | { kind: 'task'; task: StudioTaskId }
+  | { kind: 'data-catalog' }
   | { kind: 'utility'; utility: 'results' | 'queued-changes' };
 
 export interface StudioMenuAction {
@@ -189,6 +190,7 @@ const ACTION_ALIASES: Readonly<Record<string, readonly string[]>> = {
   'task:architecture-research': ['research programs', 'architecture research'],
   'task:hire-staff': ['ai staff', 'run supervisor', 'research assistant', 'data curator'],
   'panel:reliability': ['maintain your hardware', 'hardware maintenance'],
+  'data-catalog': ['buy data', 'browse data catalog', 'buy datasets', 'purchase data'],
 };
 
 /** Shortcuts are the distinct decisions within a feature. Generic "manage"
@@ -208,7 +210,10 @@ const FEATURE_ACTIONS: Readonly<Record<string, readonly StudioMenuAction[]>> = {
   'panel:accreditation': [taskAction('research-program', 'Systems experiment')],
   'panel:deployment-variants': [taskAction('apply-research', 'Create a variant')],
   'panel:lab-projects': [taskAction('train-model', 'Manual development'), taskAction('development-plan', 'Delegated development')],
-  'panel:data': [taskAction('prepare-data')],
+  'panel:data': [
+    { id: 'data-catalog', label: 'Data catalog', description: 'Browse and buy new training datasets.', target: { kind: 'data-catalog' }, panel: 'data' },
+    taskAction('prepare-data'),
+  ],
   'panel:models': [taskAction('evaluate-model'), taskAction('manage-model-library')],
   'panel:people': [taskAction('hire-staff'), taskAction('assign-staff')],
   'panel:product': [panelAction('developer-api', 'Developer API'), panelAction('release-desk', 'Change a model')],

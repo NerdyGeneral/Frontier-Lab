@@ -435,6 +435,7 @@ export function OffersScreen(props: StudioSectionScreenProps) {
     const named = launch.productId ? game.slices.products.offers[launch.productId] : undefined;
     const offer = named?.companyId === game.playerCompanyId && named.retiredWeek === undefined ? named : launch.productId ? undefined : liveOfKind(game, kind)[0];
     if (otherKind) { /* followed by its own destination */ }
+    else if (launch.offerDraft) apply({ part: 'new', offerId: null, tab: 'overview', newKind: 'basic-chat', candidateId: null });
     else if (offer) {
       const report = launch.reportId ? game.slices.models.reports[launch.reportId] : undefined;
       const mismatch = !!launch.reportId && (!report || report.modelId !== launch.modelId || report.companyId !== game.playerCompanyId || !isCapabilitySuite(report.suiteId));

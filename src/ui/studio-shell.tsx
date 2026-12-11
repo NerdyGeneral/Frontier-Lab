@@ -48,7 +48,7 @@ import { getStudioTaskForPanel, industryIntentPanel, isIndustryIntent, isStudioP
 import type { StudioCommandAcknowledgement, StudioIntent, StudioPanelId, StudioReturnTarget, StudioScreen, StudioTaskId } from '../core/studio-tasks';
 import { StudioContextMenu, StudioInspector, StudioResultCard, StudioSurface } from './studio-surfaces';
 import { DevelopmentNavigationProvider, StudioDevelopmentSelectionProvider, StudioCommandFlowProvider, StudioDataSelectionProvider, StudioLaunchSelectionProvider, StudioModelSelectionProvider, StudioResearchApplicationProvider, StudioStaffingSelectionProvider, StudioTaskActionsProvider, StudioEntryTaskProvider, StudioTrainingSelectionProvider } from './studio-interaction-context';
-import type { StudioCommandFlow, StudioDataSelection, StudioDevelopmentSelection, StudioTrainingSelection, StudioModelSelection, StudioLaunchSelection, StudioResearchApplicationSelection, StudioStaffingSelection, StudioTaskActions } from './studio-interaction-context';
+import type { StudioBasicChatDraft, StudioCommandFlow, StudioDataSelection, StudioDevelopmentSelection, StudioTrainingSelection, StudioModelSelection, StudioLaunchSelection, StudioResearchApplicationSelection, StudioStaffingSelection, StudioTaskActions } from './studio-interaction-context';
 import { StudioFleetSelectionProvider, StudioIncidentSelectionProvider, StudioTechnologyTrialSelectionProvider, StudioPatentSelectionProvider, StudioIndustrySelectionProvider, StudioWorldSelectionProvider,
   type StudioFleetSelection, type StudioIncidentSelection, type StudioIndustrySelection, type StudioPatentSelection, type StudioTechnologyTrialSelection, type StudioWorldSelection } from './studio-interaction-context';
 import { StudioCommandReview } from './studio-command-review';
@@ -675,6 +675,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
       if (target.utility === 'results') openResults();
       else viewQueuedDecision();
     } else if (target.kind === 'screen') selectScreen(target.screen);
+    else if (target.kind === 'data-catalog') openTrainingDataLibrary();
     else if (target.kind === 'panel' && target.panel === 'rival-intelligence') openNavigationIntent({ kind: 'world-intelligence' });
     else if (target.kind === 'panel') openPanel(target.panel);
     else openNamedTask(target.task);
@@ -791,6 +792,11 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
 
   function openPlanner() { openPlannerWithContext(); }
 
+  function openLaunchCapacity(offerDraft: StudioBasicChatDraft, modelId: string | null, reportId?: string) {
+    if (forceSaveOpen || busy || inFlight.current) return;
+    setLaunchSelection({ intentId: nextIntentId.current++, productKind: 'basic-chat', modelId, reportId, offerDraft });
+    openPlanner();
+  }
 
   function applyReturnTarget(target: StudioReturnTarget) {
     setScreen(target.panel ? getStudioDestinationForPanel(target.panel) : getStudioScreenTarget(target.screen).screen); setPanel(target.panel);
@@ -1010,7 +1016,10 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
         if (payload.kind === 'prepare_data') setJourneyFocus({ packetId: payload.packetId, command });
         if (payload.kind === 'start_training') setJourneyFocus({ packetId: payload.packetId, trainingRunId: 'training-' + acknowledgement.commandId, command });
         if (payload.kind === 'evaluate_model') setJourneyFocus({ candidateId: payload.modelId, command });
-        if (payload.kind === 'deploy_product' && (!payload.productKind || payload.productKind === 'basic-chat')) setJourneyFocus({ candidateId: payload.modelId, command });
+        if (payload.kind === 'deploy_product' && (!payload.productKind || payload.productKind === 'basic-chat')) {
+          setJourneyFocus({ candidateId: payload.modelId, command });
+          setLaunchSelection(current => current?.offerDraft ? null : current);
+        }
       }
       return acknowledgement;
     } catch {
@@ -1045,8 +1054,8 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     openDataLibrary: () => developmentHandlers.current.openDataLibrary(),
   }), []);
 
-  const actionHandlers = useRef<StudioTaskActions>({ prepareData: prepareSelectedData, evaluateModel: modelId => openTask('evaluate-model', { kind: 'model', modelId }), launchBasicChat, openProductForModel, reviewReport: reportId => openEntity({ kind: 'report', reportId }), reviewResources: openPlanner, hireStaff, assignStaff, openTask: openNamedTask, openResearch: openResearchMethod, openResearchApplication, applyResearch: openResearchPanel, openModelDesigner, delegateTraining, editTraining, resetModelDesign });
-  actionHandlers.current = { prepareData: prepareSelectedData, evaluateModel: modelId => openTask('evaluate-model', { kind: 'model', modelId }), launchBasicChat, openProductForModel, reviewReport: reportId => openEntity({ kind: 'report', reportId }), reviewResources: openPlanner, hireStaff, assignStaff, openTask: openNamedTask, openResearch: openResearchMethod, openResearchApplication, applyResearch: openResearchPanel, openModelDesigner, delegateTraining, editTraining, resetModelDesign };
+  const actionHandlers = useRef<StudioTaskActions>({ prepareData: prepareSelectedData, evaluateModel: modelId => openTask('evaluate-model', { kind: 'model', modelId }), launchBasicChat, openProductForModel, reviewReport: reportId => openEntity({ kind: 'report', reportId }), reviewResources: openPlanner, openLaunchCapacity, hireStaff, assignStaff, openTask: openNamedTask, openResearch: openResearchMethod, openResearchApplication, applyResearch: openResearchPanel, openModelDesigner, delegateTraining, editTraining, resetModelDesign });
+  actionHandlers.current = { prepareData: prepareSelectedData, evaluateModel: modelId => openTask('evaluate-model', { kind: 'model', modelId }), launchBasicChat, openProductForModel, reviewReport: reportId => openEntity({ kind: 'report', reportId }), reviewResources: openPlanner, openLaunchCapacity, hireStaff, assignStaff, openTask: openNamedTask, openResearch: openResearchMethod, openResearchApplication, applyResearch: openResearchPanel, openModelDesigner, delegateTraining, editTraining, resetModelDesign };
   const taskActions = useMemo<StudioTaskActions>(() => ({
     prepareData: packetId => actionHandlers.current.prepareData(packetId),
     evaluateModel: modelId => actionHandlers.current.evaluateModel(modelId),
@@ -1054,6 +1063,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     openProductForModel: (kind, modelId, reportId) => actionHandlers.current.openProductForModel?.(kind, modelId, reportId),
     reviewReport: reportId => actionHandlers.current.reviewReport?.(reportId),
     reviewResources: () => actionHandlers.current.reviewResources(),
+    openLaunchCapacity: (draft, modelId, reportId) => actionHandlers.current.openLaunchCapacity?.(draft, modelId, reportId),
     hireStaff: (role, reason) => actionHandlers.current.hireStaff(role, reason),
     assignStaff: (staffId, reason) => actionHandlers.current.assignStaff(staffId, reason),
     openTask: taskId => actionHandlers.current.openTask?.(taskId),
