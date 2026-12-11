@@ -3,7 +3,7 @@ import { CONTENT } from '../content/catalog';
 import { MARKET_SEGMENTS } from '../content/wave2-market';
 import { formatMoney, formatUnits } from '../core/math';
 import { getCompatibleComputePools } from '../modules/compute-pools';
-import { modelExecutionHints } from '../modules/model-runtime';
+import { pairedModelExecutionHints } from '../modules/model-runtime';
 import type { getProductView } from '../modules/products';
 import { operationsSuspended } from '../core/cash-crisis';
 
@@ -24,7 +24,7 @@ export function getProductGrowthInsights(state: Readonly<GameState>, current: Re
   const retainedSubscribers = cohorts.filter(cohort => cohort.activeWeek <= state.week).reduce((total, cohort) => total + cohort.count, 0);
   const lastUsage = current.usage?.week === state.week ? current.usage : null;
   const departedSubscribers = lastUsage ? Math.max(0, lastUsage.paidAccounts - retainedSubscribers) : null;
-  const pools = getCompatibleComputePools(state, companyId, { ...modelExecutionHints(current.primaryModel), category: 'serving' }, CONTENT)
+  const pools = getCompatibleComputePools(state, companyId, { ...pairedModelExecutionHints(current.primaryModel, current.secondary), category: 'serving' }, CONTENT)
     .sort((a, b) => b.memoryMU - a.memoryMU || a.id.localeCompare(b.id));
   const largestPool = pools[0] ?? null;
   const recordedConstraint = lastUsage ? fleet.lastGrants.find(grant => grant.requestId === 'serve:' + product.id)?.reason || null : null;

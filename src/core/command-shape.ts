@@ -1,3 +1,4 @@
+import { validTierPolicy } from '../modules/tier-rules';
 import { productPortfolioShapeRejection, isProductWorkloadId, validProductName } from '../modules/product-workloads';
 import { AUTO_EVALUATION_RULES } from '../content/model-housekeeping';
 import { assertCompanyProgressionCommand } from './company-progression-validation';
@@ -351,8 +352,14 @@ export function assertCommandShape(payload: CommandPayload, saved = false): void
       id(payload.productId);
       if (payload.trialLimit !== null) number(payload.trialLimit);
       if (payload.starter !== null) {
-        if (!payload.starter || Object.keys(payload.starter).sort().join() !== 'allowance,weeklyPriceCents') throw new Error('Starter requires a price and an allowance.');
+        if (!payload.starter || !['allowance,weeklyPriceCents', 'allowance,overageCents,weeklyPriceCents'].includes(Object.keys(payload.starter).sort().join())) throw new Error('Starter requires a price and an allowance.');
         number(payload.starter.weeklyPriceCents); number(payload.starter.allowance);
+        if (payload.starter.overageCents !== undefined) number(payload.starter.overageCents);
+      }
+      if (payload.tierPolicy != null) {
+        const policy = payload.tierPolicy;
+        if (policy.compactModelId !== null) id(policy.compactModelId);
+        if (!validTierPolicy(policy)) throw new Error('Choose an eligible model and a valid overload policy.');
       }
       if (payload.invite !== undefined && payload.invite !== 'starter' && payload.invite !== 'pro') throw new Error('Choose a plan to invite existing customers to.');
       break;

@@ -39,6 +39,7 @@ function productModelId(state: Readonly<GameState>, productId: string): string |
 /** Exact versions selected for new work. Historical evidence and current deployments can still be read. */
 export function modelIdsForNewWork(state: Readonly<GameState>, payload: CommandPayload): string[] {
   switch (payload.kind) {
+    case 'set_offer_access': return [payload.tierPolicy?.compactModelId].filter(isModelId);
     case 'start_training': return trainingModelIds(payload);
     case 'start_development_plan': return payload.training ? trainingModelIds(payload.training) : [];
     case 'evaluate_model': case 'deploy_product': case 'upgrade_product': case 'sign_business_contract': case 'start_agent_job':

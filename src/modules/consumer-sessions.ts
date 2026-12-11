@@ -34,10 +34,15 @@ export function sessionInputTokens(profile: ConsumerSessionProfile, rows: readon
   return exchanges ? Math.floor(weightedTokens / exchanges) : 0;
 }
 
+export function retainedAccounts(survivors: number, usage: WeeklyUsage, starter: boolean) {
+  const tier = usage.plans && (starter ? usage.plans.starter : usage.plans.pro);
+  return tier?.requests ? mulDiv(survivors, tier.served, tier.requests) : mulDiv(survivors, usage.paidExecutedWork, usage.paidRequestedWork);
+}
+
 /** Each cohort is an aggregate. Fulfillment and churn apply proportionally, never by inventing per-account identities. */
-export function settledSessionHistory(row: SegmentUsage | undefined, survivors: number, usage: WeeklyUsage): ConsumerSessionHistory | undefined {
+export function settledSessionHistory(row: SegmentUsage | undefined, survivors: number, usage: WeeklyUsage, starter = false): ConsumerSessionHistory | undefined {
   if (!row?.sessionHistory || !row.accounts || !survivors || !usage.consumerSessions || !usage.paidRequestedWork) return;
-  const accounts = mulDiv(survivors, usage.paidExecutedWork, usage.paidRequestedWork);
+  const accounts = retainedAccounts(survivors, usage, starter);
   if (!accounts) return;
   const cap = SESSION_PROFILES[usage.consumerSessions.profile].maxTokens;
   const priorTokens = mulDiv(row.sessionHistory.tokens, accounts, row.accounts);

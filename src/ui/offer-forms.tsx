@@ -173,13 +173,16 @@ export function ConsumerSessions({ game, canAct, onQueue, current }: PanelProps 
   const planned = choice === active ? current : productDemand(game, offered, CONTENT, nextWeek);
   const returning = planned.segments.reduce((sum, row) => sum + (row.sessionHistory?.accounts ?? 0), 0);
   const exchanges = planned.segments.reduce((sum, row) => sum + row.requestedExchanges, 0);
-  const baseExchanges = planned.segments.reduce((sum, row) => sum + row.accounts * Math.min(SEGMENT_BY_ID[row.segmentId].exchanges, planned.contract.allowance), 0);
+  const stateless = { ...offered };
+  delete stateless.sessionProfile;
+  const baseline = choice === 'off' ? planned : productDemand(game, stateless, CONTENT, nextWeek);
+  const baseExchanges = baseline.segments.reduce((sum, row) => sum + row.requestedExchanges, 0);
   const rules = choice === 'off' ? null : SESSION_PROFILES[choice];
   return <div className="product-history-card">
     <div className="offer-choice-row" role="group" aria-label="History length">{HISTORY_CHOICES.map(item => <button type="button" key={item.id} aria-pressed={choice === item.id} disabled={!canAct} onClick={() => setDraft(item.id)}>{item.label}</button>)}</div>
     <p className="small-note">{rules ? <>Returning paid accounts: up to {(rules.repeatBps - 10000) / 100}% more exchanges within their allowance and {rules.churnReliefBps / 100}% lower baseline churn with full service.</> : 'Keep past conversations for returning paid accounts. Saved history uses extra serving compute and memory.'}</p>
     <Metrics><Metric label="Returning paid accounts">{count(returning)}</Metric><Metric label="Paid exchanges / without history">{count(exchanges)} / {count(baseExchanges)}</Metric>
-      <Metric label="History tokens / paid exchange">{count(planned.retainedInput)} tokens</Metric><Metric label="Extra work / connected memory">{formatUnits(planned.paidWork - baseExchanges * planned.meter.work)} CUw / {formatUnits(planned.historyMemory)} MU</Metric></Metrics>
+      <Metric label="History tokens / paid exchange">{count(planned.retainedInput)} tokens</Metric><Metric label="Extra work / connected memory">{formatUnits(planned.paidWork - baseline.paidWork)} CUw / {formatUnits(planned.historyMemory)} MU</Metric></Metrics>
     <p className="small-note">Week {nextWeek}: current-account estimate; new accounts start fresh. Turning history off clears it next week; no service can also erase it.</p>
     <ActionControl game={game} payload={{ kind: 'set_consumer_sessions', productId: current.product.id, profile: choice }} label="Set conversation history" canAct={canAct} onQueue={onQueue} extraDisabled={choice === active} />
   </div>;

@@ -22,7 +22,7 @@ const records = (state: Readonly<GameState>) => Object.values(state.slices.produ
 const open = (item: CanaryRelease) => item.status === 'scheduled' || item.status === 'collecting';
 const isCommand = (command: GameCommand): command is GameCommand & { payload: CanaryCommand } => (CANARY_COMMANDS as readonly string[]).includes(command.payload.kind);
 const conflictingKinds = ['start_release_canary', 'stop_release_canary', 'promote_prepared_release', 'discard_prepared_release', 'start_release_rollback',
-  'configure_product_offer', 'retire_product', 'upgrade_product', 'set_product_features', 'set_product_strategy', 'set_product_terms', 'set_consumer_sessions', 'install_retrieval', 'install_product_efficiency',
+  'set_offer_access', 'configure_product_offer', 'retire_product', 'upgrade_product', 'set_product_features', 'set_product_strategy', 'set_product_terms', 'set_consumer_sessions', 'install_retrieval', 'install_product_efficiency',
   'set_product_efficiency_enabled', 'install_runtime_guardrail', 'set_runtime_guardrail_enabled'];
 
 export function canaryConfigurationFingerprint(state: Readonly<GameState>, productId: string): string {
@@ -45,6 +45,8 @@ function queuedConflict(state: Readonly<GameState>, command: GameCommand, produc
 export function canaryUnsupportedReason(state: Readonly<GameState>, productId: string): Rejection | undefined {
   const product = state.slices.products.offers[productId];
   if (!product || product.status !== 'active') return reject('Choose an active public product; the incumbent must be serving during this canary.');
+  if (product.tierPolicy || product.starter?.overageCents || state.slices.markets.cohorts.some(c => c.productId === productId && c.starter?.overageCents))
+    return reject('Use standard service with no metered overage subscribers for this fixed canary test.');
   if (product.sessionProfile) return reject('This canary protocol uses stateless public requests. Turn off retained consumer sessions and prepare a matching release first.');
   if (['routing', 'prefix-cache', 'evidence-links'].some(kind => activeEfficiency(state, productId, kind as 'routing' | 'prefix-cache' | 'evidence-links')))
     return reject('This canary protocol needs a single uncached public route. Disable routing, prefix caching and evidence checks before rehearsing and preparing its fixed configuration.');

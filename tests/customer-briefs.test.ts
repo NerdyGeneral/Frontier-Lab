@@ -10,6 +10,10 @@ import { advanceWeek, createInitialState, previewCommand, submitCommand, validat
 import { selectStudioResults } from '../src/core/studio-results';
 import { deserializeState, serializeState } from '../src/core/snapshot';
 import { briefPaymentId, getCustomerBriefSpotlight } from '../src/modules/customer-briefs';
+import { getMarketView } from '../src/modules/markets';
+import { getOfferGrowthLimit } from '../src/modules/offer-insights';
+import { productDemand } from '../src/modules/products';
+import { getCanaryCandidateFixture } from './fixtures/wave27-canary';
 import { compareOfferChange, servingComparisonChange } from '../src/modules/offer-comparison';
 import { withPassiveWorkforce } from '../src/modules/workforce';
 
@@ -222,4 +226,106 @@ test('offer what-if uses the same atomic cloud and allocation plan without mutat
   assert.equal(serializeState(initial), serialized);
   const applied = step(step(queue(initial, change)));
   assert.equal(applied.slices.compute.fleets[initial.playerCompanyId].allocation.serving, forecast.alternative.serving);
+});
+
+test('a capped offer shares places across customer groups and closing it releases commercial staff', () => {
+  let s = firstSale();
+  const productId = Object.values(s.slices.products.offers).find(p => p.companyId === s.playerCompanyId)!.id;
+  const access = { kind: 'set_offer_access', productId, trialLimit: 10, starter: null } as const;
+  s = queue(s, access);
+  const admitted = new Map<string, number>();
+  for (let i = 0; i < 6; i++) {
+    s = step(s);
+    const trials = s.slices.markets.trials.filter(t => t.productId === productId && t.createdWeek === s.week);
+    assert.ok(trials.reduce((n, t) => n + t.count, 0) <= 10);
+    for (const t of trials) admitted.set(t.segmentId!, (admitted.get(t.segmentId!) ?? 0) + t.count);
+  }
+  assert.ok(admitted.get('regular')! > 0 && admitted.get('casual')! > 0);
+  const growth = getOfferGrowthLimit(s, productId)!;
+  assert.equal(growth.limits.find(l => l.id === 'capacity')!.fix!.liftsTrialsPerWeek, null);
+  s = step(queue(s, { ...access, trialLimit: 0 }));
+  assert.equal(s.slices.company.lastStaff[s.playerCompanyId].granted.commercial, 0);
+  assert.ok(getMarketView(s, CONTENT).segments.every(row => !row.contenders.some(c => c.companyId === s.playerCompanyId)));
+  assert.ok(s.slices.products.lastUsage[productId].billedCents > 0);
+});
+
+test('each Starter cohort contributes retained input at its own signed request limit', () => {
+  let s = firstSale();
+  const productId = Object.values(s.slices.products.offers).find(p => p.companyId === s.playerCompanyId)!.id;
+  const enroll = (allowance: number) => ({ kind: 'set_offer_access', productId, trialLimit: 10, starter: { weeklyPriceCents: 400, allowance } } as const);
+  s = step(queue(queue(s, enroll(30)), { kind: 'set_consumer_sessions', productId, profile: 'extended' }));
+  for (let i = 0; i < 6; i++) s = step(i === 2 ? queue(s, enroll(15)) : s);
+  const d = productDemand(s, s.slices.products.offers[productId], CONTENT, s.week + 1);
+  const cohorts = s.slices.markets.cohorts.filter(c => c.productId === productId);
+  assert.deepEqual(new Set(cohorts.filter(c => c.starter && c.sessionHistory).map(c => c.starter!.allowance)), new Set([15, 30]));
+  const expected = cohorts.reduce((n, c) => n + (c.sessionHistory?.tokens ?? 0) * (c.starter?.allowance ?? (c.segmentId === 'casual' ? 70 : 100)), 0);
+  const requests = d.segments.reduce((n, row) => n + row.requestedExchanges, 0);
+  assert.equal(d.retainedInput, Math.floor(expected / requests));
+  assert.deepEqual(step(reload(s)), step(s));
+});
+
+test('a shared deployment falls back before throttling and protects Pro during an actual shortage', () => {
+  const { run, productId, candidateModelId } = getCanaryCandidateFixture();
+  const policy = { compactModelId: candidateModelId, starterOnCompact: true, fallback: true, protectPro: true, throttlePercent: 25 } as const;
+  const access = { kind: 'set_offer_access', productId, trialLimit: 8, starter: { weeklyPriceCents: 350, allowance: 20, overageCents: 4 },
+    tierPolicy: policy, invite: 'starter' } as const;
+  assert.ok(!previewCommand(run.state, { ...access, tierPolicy: { ...policy, compactModelId: 'missing' } }).accepted);
+  assert.ok(!previewCommand(run.state, { ...access, starter: { ...access.starter, overageCents: 21 } }).accepted);
+  run.queue(access);
+  for (let i = 0; i < 3; i++) run.step();
+  const s = reload(run.state);
+  const normal = s.slices.products.lastUsage[productId].plans!;
+  assert.equal(normal.starter.modelId, candidateModelId);
+  assert.notEqual(normal.pro.modelId, normal.starter.modelId);
+  assert.ok(normal.overageRequests > 0);
+  assert.equal(normal.overageCents, normal.overageRequests * 4);
+  assert.equal(normal.fallback, false);
+  const serve = (cu: number) => step(queue(s, { ...run.fleet.allocation, kind: 'allocate_compute', serving: cu * U }));
+  const fallback = serve(120).slices.products.lastUsage[productId].plans!;
+  assert.equal(fallback.pro.modelId, candidateModelId);
+  assert.equal(fallback.fallback, true);
+  assert.equal(fallback.throttled, 0);
+  assert.equal(fallback.starter.fulfillmentBps, 10000);
+  const low = serve(115);
+  const usage = low.slices.products.lastUsage[productId], limited = usage.plans!;
+  assert.ok(limited.throttled > 0 && limited.satisfactionBps < 10000);
+  assert.equal(limited.pro.fulfillmentBps, 10000);
+  assert.ok(limited.starter.fulfillmentBps > 0 && limited.starter.fulfillmentBps < 10000);
+  assert.equal(limited.overageCents, 0);
+  assert.ok(limited.starter.creditsCents > 0);
+  assert.equal(limited.starter.billedCents + limited.pro.billedCents, usage.billedCents);
+  assert.deepEqual(reload(low), low);
+  const tampered = structuredClone(low);
+  tampered.slices.products.lastUsage[productId].plans!.overageCents++;
+  assert.ok(validateState(tampered, CONTENT).length);
+});
+
+test('longer comparisons reconcile operating profit and ending customers without changing the save', async () => {
+  const initial = firstSale(), owner = initial.playerCompanyId;
+  const id = Object.values(initial.slices.products.offers).find(p => p.companyId === owner)!.id;
+  const change = servingComparisonChange(initial, true)!;
+  const serialized = serializeState(initial);
+  for (const weeks of [4, 8] as const) {
+    const result = await compareOfferChange(initial, id, change, new AbortController().signal, undefined, weeks);
+    let s = queue(initial, change);
+    for (let i = 0; i < weeks; i++) s = step(s);
+    assert.equal(result.alternative.accounts, s.slices.markets.cohorts.filter(c => c.productId === id).reduce((n, c) => n + c.count, 0));
+    assert.equal(result.alternative.profit, s.slices.company.companies[owner].cashCents - initial.slices.company.companies[owner].cashCents);
+    assert.equal(result.breakEvenWeek, null);
+  }
+  assert.equal(serializeState(initial), serialized);
+});
+
+test('limits make a Pro invitation attractive without silently changing a signed price', () => {
+  let s = firstSale();
+  const productId = Object.values(s.slices.products.offers).find(p => p.companyId === s.playerCompanyId)!.id;
+  const access = { kind: 'set_offer_access', productId, trialLimit: 10, starter: { weeklyPriceCents: 600, allowance: 30 } } as const;
+  s = until(queue(s, access), state => !!state.slices.products.lastUsage[productId].starterBill, 8);
+  s = step(queue(s, { ...access, trialLimit: 0, starter: null }));
+  assert.ok(s.slices.markets.cohorts.some(c => c.productId === productId && c.starter));
+  s = step(queue(s, { ...access, trialLimit: 0, starter: null, invite: 'pro' }));
+  const usage = s.slices.products.lastUsage[productId];
+  assert.ok(usage.starterBill!.rateLimitedRequests > 0);
+  assert.equal(usage.starterBill!.grossCents, usage.starterBill!.accounts * 600);
+  assert.equal(step(s).slices.products.lastUsage[productId].starterBill, undefined);
 });

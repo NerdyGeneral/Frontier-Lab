@@ -5,6 +5,7 @@ interface Operation {
   onReply: (value?: SimulationReply) => void;
   state: GameState;
   kind: SimulationRequest['kind'];
+  input?: SimulationRequest['input'];
 }
 
 export class SimulationClient {
@@ -23,7 +24,7 @@ export class SimulationClient {
         const operation = this.pending.get(data.id);
         if (!operation) return;
         if (data.missingState) {
-          this.send(data.id, { state: operation.state, id: data.id, kind: operation.kind });
+          this.send(data.id, { state: operation.state, id: data.id, kind: operation.kind, input: operation.input });
           return;
         }
         this.pending.delete(data.id);
@@ -35,13 +36,13 @@ export class SimulationClient {
     } catch { fail(); }
   }
 
-  request(state: GameState, kind: SimulationRequest['kind']): Promise<SimulationReply | undefined> | undefined {
+  request(state: GameState, kind: SimulationRequest['kind'], input?: SimulationRequest['input']): Promise<SimulationReply | undefined> | undefined {
     this.prewarm();
     if (!this.worker) return;
     const id = ++this.id;
     return new Promise(resolve => {
-      this.pending.set(id, { onReply: resolve, state, kind });
-      this.send(id, this.retained?.state === state ? { id, kind, reuse: this.retained.id } : { id, state, kind });
+      this.pending.set(id, { onReply: resolve, state, kind, input });
+      this.send(id, input ? { id, state, kind, input } : this.retained?.state === state ? { id, kind, reuse: this.retained.id } : { id, state, kind });
     });
   }
 

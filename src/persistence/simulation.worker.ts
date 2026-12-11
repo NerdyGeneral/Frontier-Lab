@@ -1,19 +1,25 @@
+import { forecastPaths, type Forecast, type ForecastInput } from '../modules/offer-comparison';
 import type { GameState, TickResult } from '../contracts/types';
 import { advanceWeek } from '../core/engine';
 import { assertSnapshotCapacity, serializeState } from '../core/snapshot';
 
-export type SimulationRequest = { id: number; kind: 'week' | 'snapshot' | 'forecast' } & ({ state: GameState } | { reuse: number });
-export type SimulationReply = { id: number; result?: TickResult; snapshot?: string; error?: string; capacityExceeded?: boolean; missingState?: boolean };
+export type SimulationRequest = { id: number; kind: 'week' | 'snapshot' | 'forecast'; input?: ForecastInput } & ({ state: GameState } | { reuse: number });
+export type SimulationReply = { id: number; forecast?: Forecast; result?: TickResult; snapshot?: string; error?: string; capacityExceeded?: boolean; missingState?: boolean };
 const context = self as unknown as {
   onmessage: ((event: MessageEvent<SimulationRequest>) => void) | null;
   postMessage: (reply: SimulationReply) => void;
 };
 let retained: { id: number; state: GameState } | undefined;
-context.onmessage = ({ data }) => {
+context.onmessage = async ({ data }) => {
   try {
     const state = 'state' in data ? data.state : retained?.id === data.reuse ? retained.state : undefined;
     if (!state) {
       context.postMessage({ id: data.id, missingState: true });
+      return;
+    }
+    if (data.kind === 'forecast') {
+      if (!data.input) throw new Error('Missing forecast options.');
+      context.postMessage({ id: data.id, forecast: await forecastPaths(state, data.input) });
       return;
     }
     if (data.kind === 'snapshot') {

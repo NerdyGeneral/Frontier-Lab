@@ -55,8 +55,13 @@
   .studio-mode .studio-content .offer-demand-table :is(th, td) { padding-block: 4px; }
   .studio-mode :is(.offer-growth-all, .offer-factors) > summary { min-height: 26px; font-size: 13px; }
 
-  /* Settings: price and status, the offer's promise, and its audience, side by side. */
-  .studio-mode .studio-content .offer-settings { grid-template-columns: minmax(0, 3fr) minmax(0, 3fr) minmax(0, 6fr); gap: 10px 20px; align-items: start; }
+  /* Status and workload stay together. Audience and routing have enough room for both columns. */
+  .studio-mode .studio-content .offer-settings { grid-template-columns: minmax(280px, 1fr) minmax(0, 2fr); grid-template-rows: auto 1fr; gap: 18px 24px; align-items: start; }
+  .studio-mode .studio-content .offer-settings .offer-settings-audience { grid-column: 2; grid-row: 1 / 3; }
+  .studio-mode .studio-content .offers-table .offers-row > td[data-growth-limit] { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+  .studio-mode .studio-content .offer-settings-audience .compact-table :is(th,td) { white-space: normal; }
+  .studio-mode .studio-content .offer-plans > .plan-block .line-control { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+  .studio-mode .studio-content .offer-plans .studio-decision-fields { display: grid; gap: 10px; }
   .studio-mode .studio-content .offer-settings-column { gap: 10px; }
   .studio-mode .studio-content .offer-settings :is(.studio-decision-fields, .product-workload-choice) { display: grid; gap: 6px; }
   .studio-mode .studio-content .offer-settings .product-terms { margin-top: 0; }

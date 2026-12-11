@@ -1,3 +1,4 @@
+import { validTierPolicy, planKey } from '../modules/tier-rules';
 import { MAX_WEEKLY_TRIAL_LIMIT, validStarterTerms, validStarterBill } from '../modules/offer-access';
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import type { GameContent, GameState, UsageMeter, WeeklyUsage } from '../contracts/types';
@@ -5,7 +6,7 @@ import { MARKET_SEGMENTS, SEGMENT_BY_ID } from '../content/wave2-market';
 import { isKnownOrRetired } from '../content/retired-ids';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
 import { canonicalEqual } from './canonical';
-import { SESSION_PROFILES } from '../modules/consumer-sessions';
+import { SESSION_PROFILES, retainedAccounts } from '../modules/consumer-sessions';
 import { meteredBill, segmentForProduct } from '../modules/products';
 import { assertEvidenceCheckUsage } from '../modules/retrieval-evidence';
 import { assertRuntimeGuardrailUsage } from './wave12-guardrails-validation';
@@ -46,7 +47,7 @@ export function assertUsageMeter(usage: WeeklyUsage): UsageMeter {
   for (const key of METER_KEYS) checkedInteger(meter![key], 'Weekly usage meter ' + key);
   check(meter!.requestWork > 0 && meter!.paidRequestWork > 0 && meter!.weeklyPriceCents > 0 && meter!.allowance > 0, 'Weekly usage meter must price and size every request.');
   // Only retained session context makes a paid request differ from the standard one.
-  check(usage.consumerSessions || meter!.paidRequestWork === meter!.requestWork, 'Stateless paid requests used a different meter from trials.');
+  check(usage.consumerSessions || usage.plans?.fallback || (usage.plans && usage.plans.starter.modelId !== usage.plans.pro.modelId) || meter!.paidRequestWork === meter!.requestWork, 'Stateless paid requests used a different meter from trials.');
   return meter!;
 }
 
@@ -59,6 +60,12 @@ export function assertWave2MarketState(state: GameState, content: GameContent): 
   for (const product of Object.values(products.offers)) {
     if (product.trialLimit !== undefined) check(Number.isSafeInteger(product.trialLimit) && product.trialLimit >= 0 && product.trialLimit <= MAX_WEEKLY_TRIAL_LIMIT, 'Invalid weekly trial cap.');
     if (product.starter !== undefined) check(product.kind === 'basic-chat' && validStarterTerms(product.starter), 'Invalid Starter plan.');
+    if (product.tierPolicy !== undefined) {
+      const policy = product.tierPolicy;
+      check(product.kind === 'basic-chat' && validTierPolicy(policy), 'Invalid plan serving policy.');
+      const model = policy.compactModelId && state.slices.models.versions[policy.compactModelId];
+      check(!policy.compactModelId || (model && model.companyId === product.companyId && model.status === 'released'), 'Unknown compact serving model.');
+    }
     const invite = product.planInvitation;
     if (invite !== undefined) check(invite && product.kind === 'basic-chat' && Object.keys(invite).sort().join() === 'target,week'
       && (invite.target === 'pro' || (invite.target === 'starter' && product.starter))
@@ -113,7 +120,7 @@ export function assertWave2MarketState(state: GameState, content: GameContent): 
       check(sessions!.paidWorkPerExchange > 0 && Array.isArray(usage.segments) && usage.segments.length > 0 && usage.tokens, 'Session receipt lacks measured traffic.');
       check(sessions!.paidWorkPerExchange === meter.paidRequestWork, 'Session meter differs from executed paid and trial exchanges.');
     }
-    check(usage.exchanges === (sessions ? Math.floor(usage.paidExecutedWork / meter.paidRequestWork) + Math.floor(usage.trialExecutedWork / meter.requestWork)
+    check(usage.exchanges === (sessions || meter.paidRequestWork !== meter.requestWork ? Math.floor(usage.paidExecutedWork / meter.paidRequestWork) + Math.floor(usage.trialExecutedWork / meter.requestWork)
       : Math.floor(usage.executedWork / meter.requestWork)), 'Session meter differs from executed paid and trial exchanges.');
     if (product.kind === 'developer-api') check(usage.tokens !== undefined, 'Developer API usage requires its executed-token meter.');
     if (usage.paidRequestedWork > 0) check(usage.fulfillmentBps === mulDiv(usage.paidExecutedWork, 10000, usage.paidRequestedWork), 'Service fulfillment differs from actually executed paid work.');
@@ -139,7 +146,7 @@ export function assertWave2MarketState(state: GameState, content: GameContent): 
           check(history!.accounts <= row.accounts && history!.tokens >= history!.accounts && history!.tokens <= history!.accounts * MARKET_HARD_LIMITS.sessionTokensPerAccount, 'Session usage exceeds its cohort or context ceiling.');
         } else check(!Object.hasOwn(row, 'sessionHistory'), 'Stateless traffic carried retained history.');
         bps(row.errorBps); check(row.accounts <= MARKET_HARD_LIMITS.segmentAccounts, 'Segment usage exceeds its entire market.');
-        check(row.requestedWork === row.requestedExchanges * meter.paidRequestWork && row.requestedExchanges <= row.accounts * (usage.starterBill && row.segmentId === 'casual' ? Math.max(meter.allowance, 49) : meter.allowance),
+        check(row.requestedWork === row.requestedExchanges * meter.paidRequestWork && row.requestedExchanges <= row.accounts * (usage.starterBill && row.segmentId === 'casual' ? Math.max(meter.allowance, usage.plans ? 50 : 49) : meter.allowance),
           'Feature or family costs disappeared from requested usage.');
         accounts = checkedAdd(accounts, row.accounts); requested = checkedAdd(requested, row.requestedWork); weightedError = checkedAdd(weightedError, row.accounts * row.errorBps);
       }
@@ -165,8 +172,31 @@ export function assertWave2MarketState(state: GameState, content: GameContent): 
       } else check((tokens.billCarryIn ?? 0) === 0 && (tokens.billCarryOut ?? 0) === 0, 'A subscription contains an API billing carry.');
     }
     const starter = usage.starterBill;
-    if (starter !== undefined) check(product.kind === 'basic-chat' && validStarterBill(starter, usage.paidAccounts, usage.segments?.find(row => row.segmentId === 'casual')?.accounts ?? 0), 'Invalid Starter bill.');
-    if (product.kind !== 'developer-api') check(usage.grossBillCents === (usage.paidAccounts - (starter?.accounts ?? 0)) * meter.weeklyPriceCents + (starter?.grossCents ?? 0) && usage.creditsCents <= usage.grossBillCents,
+    if (starter !== undefined) check(product.kind === 'basic-chat' && validStarterBill(starter, usage.paidAccounts, usage.segments?.find(row => row.segmentId === 'casual')?.accounts ?? 0, !!usage.plans), 'Invalid Starter bill.');
+    if (usage.plans !== undefined) {
+      const plans = usage.plans;
+      check(product.kind === 'basic-chat' && plans && typeof plans.fallback === 'boolean', 'Invalid plan summary.');
+      for (const row of [plans.starter, plans.pro]) {
+        const model = state.slices.models.versions[row.modelId];
+        check(model && model.companyId === product.companyId, 'Unknown plan model.');
+        for (const n of [row.accounts, row.requests, row.served, row.billedCents, row.creditsCents]) checkedInteger(n);
+        bps(row.fulfillmentBps);
+        check(row.served <= row.requests && (row.accounts || !row.requests), 'Invalid plan request count.');
+      }
+      const { starter: lower, pro } = plans;
+      for (const n of [plans.throttled, plans.overageRequests, plans.overageCents]) checkedInteger(n);
+      bps(plans.satisfactionBps);
+      check(lower.accounts === (starter?.accounts ?? 0) && pro.accounts + lower.accounts === usage.paidAccounts
+        && lower.requests + (starter?.rateLimitedRequests ?? 0) === lower.accounts * 50
+        && lower.requests + pro.requests === usage.segments?.reduce((n, row) => n + row.requestedExchanges, 0)
+        && plans.throttled <= (starter?.rateLimitedRequests ?? 0) && plans.satisfactionBps <= lower.fulfillmentBps
+        && plans.overageRequests <= Math.min(lower.served, lower.accounts * 10)
+        && plans.overageCents >= plans.overageRequests && plans.overageCents <= plans.overageRequests * 20
+        && lower.billedCents + lower.creditsCents === (starter?.grossCents ?? 0) + plans.overageCents
+        && pro.billedCents + pro.creditsCents === pro.accounts * meter.weeklyPriceCents
+        && lower.creditsCents + pro.creditsCents === usage.creditsCents, 'Plan results do not reconcile with usage.');
+    }
+    if (product.kind !== 'developer-api') check(usage.grossBillCents === (usage.paidAccounts - (starter?.accounts ?? 0)) * meter.weeklyPriceCents + (starter?.grossCents ?? 0) + (usage.plans?.overageCents ?? 0) && usage.creditsCents <= usage.grossBillCents,
       'Subscription credits do not match unserved usage.');
   }
   for (const invoice of products.invoices) {
@@ -197,10 +227,10 @@ export function assertWave2MarketState(state: GameState, content: GameContent): 
     const usage = products.lastUsage[cohort.productId];
     const starter = cohort.starter;
     if (starter !== undefined) check(product.kind === 'basic-chat' && segment.id === 'casual' && validStarterTerms(starter), 'Invalid Starter customer terms.');
-    const renewalId = 'renewals:' + product.id + ':' + segment.id + (starter ? ':starter:' + starter.weeklyPriceCents + ':' + starter.allowance : '');
+    const renewalId = 'renewals:' + product.id + ':' + segment.id + planKey(starter);
     const renewed = cohort.id === renewalId && cohort.activeWeek === state.week;
     const row = renewed && usage?.week === state.week && usage.consumerSessions && usage.paidRequestedWork ? usage.segments?.find(item => item.segmentId === segment.id) : undefined;
-    const settled = row?.sessionHistory && row.accounts ? mulDiv(cohort.count, usage!.paidExecutedWork, usage!.paidRequestedWork) : 0;
+    const settled = row?.sessionHistory && row.accounts ? retainedAccounts(cohort.count, usage!, !!starter) : 0;
     const history = cohort.sessionHistory;
     check(settled === 0 ? !Object.hasOwn(cohort, 'sessionHistory')
       : !!history && Object.keys(history).sort().join() === 'accounts,tokens' && history.accounts === settled

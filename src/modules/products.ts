@@ -1,18 +1,23 @@
 import { applyOfferAccess, validateOfferAccess } from './offer-access';
 import { servingModelBinding } from './serving-model-binding';
 import { basicChatOpeningBlocker, newBasicChatOpening } from './basic-chat-opening';
-import { emptySessionHistory, SESSION_MEMORY_PER_TOKEN, SESSION_PROFILES, sessionExchanges, sessionInputTokens, sessionQuality } from './consumer-sessions';
+import { paidTraffic, settlePlans, type PlanDemand } from './tier-service';
+import { compactModelReason } from './tier-routing';
+import { pilotFollowOnRequests } from './pilot-follow-on';
+import { SESSION_PROFILES, sessionQuality } from './consumer-sessions';
 import { BATCH_COMMANDS, validateBatchCommand, quoteBatchCommand, applyBatchCommand, commitBatch, batchRequests, advanceBatch, resolveBatch, settleBatch } from './batch-inference';
 import { ASSURANCE_COMMANDS, validateAssuranceCommand, quoteAssuranceCommand, applyAssuranceCommand, assuranceCommit, assuranceTermBoundary, assuranceRequests, advanceAssurance, resolveAssurance, settleAssurance } from './assured-api';
 import { familyMultiplier, requestMeter, executionErrorBps, segmentForProduct, behaviorMeter, eligibleModel, extendedContextRejection, hasSensitiveCharacterBehavior, sensitiveCharacterTraffic } from './product-models';
 export { familyMultiplier, requestMeter, taskScore, executionErrorBps, segmentForProduct, behaviorMeter } from './product-models';
-import type { DomainModule, DomainResult, GameContent, GameState, ModelVersion, ProductFeatures, ProductKind, ProductOffer, SegmentUsage, WeeklyUsage, WorkRequest, TrialBatch } from '../contracts/types';
+import type { DomainModule, DomainResult, GameContent, GameState, ModelVersion, ProductFeatures, ProductKind, ProductOffer, WeeklyUsage, WorkRequest, TrialBatch } from '../contracts/types';
 import { RESOURCE_SCALE } from '../contracts/types';
 import { commercialReleaseRejection } from './commercial-models';
 import { manualModelOfflineReason, modelRestoringReason } from './world-model-availability';
 import { productModelOfflineReason, productRuntimeActive } from './product-runtime-availability';
 import { DEFAULT_FEATURES, SEGMENT_BY_ID } from '../content/wave2-market';
-import { getCompatibleComputePools, getComputePools, getPoolWorkCostRate } from './compute-pools';
+import { createComputeModule } from './compute';
+import { getWorkforce } from './workforce';
+import { getCompatibleComputePools, getComputePools, getPoolWorkCostRate, infrastructureOperationsId } from './compute-pools';
 import { checkedAdd, mulDiv } from '../core/math';
 import { modelExecutionHints, modelWorkBps, inheritedModelRights, pairedModelExecutionHints } from './model-runtime';
 import { PREFIX_CACHE, ROUTING } from '../content/wave4-research';
@@ -105,55 +110,97 @@ export function productDemand(state: Readonly<GameState>, product: ProductOffer,
     .sort((a, b) => a.activeWeek - b.activeWeek || a.id.localeCompare(b.id));
   const trialAccounts = trials.reduce((sum, t) => sum + t.count, 0);
   const profile = product.sessionProfile;
-  const starterCohorts = cohorts.filter(cohort => cohort.starter);
-  const starterBill = starterCohorts.length ? starterCohorts.reduce((total, cohort) => ({
-    accounts: total.accounts + cohort.count,
-    grossCents: total.grossCents + cohort.count * cohort.starter!.weeklyPriceCents,
-    rateLimitedRequests: total.rateLimitedRequests + cohort.count * (SEGMENT_BY_ID.casual.exchanges - cohort.starter!.allowance),
-  }), { accounts: 0, grossCents: 0, rateLimitedRequests: 0 }) : undefined;
-  const subscriptionGrossCents = (accounts - (starterBill?.accounts ?? 0)) * contract.weeklyPriceCents + (starterBill?.grossCents ?? 0);
-  const segments: SegmentUsage[] = segmentForProduct(product.kind).map(segment => {
-    const members = cohorts.filter(c => (c.segmentId ?? 'regular') === segment.id);
-    const starter = segment.id === 'casual' ? starterBill : undefined;
-    const count = members.reduce((sum, cohort) => sum + cohort.count, 0);
-    const starterRequests = starter ? starter.accounts * segment.exchanges - starter.rateLimitedRequests : 0;
-    const proCount = count - (starter?.accounts ?? 0);
-    if (!profile) {
-      const requestedExchanges = proCount * Math.min(segment.exchanges, contract.allowance) + starterRequests;
-      return { segmentId: segment.id, accounts: count, requestedExchanges, requestedWork: requestedExchanges * meter.work, errorBps: workloadErrorBps(executionErrorBps(model, segment, features, documentBonusBps), workload) };
-    }
-    const history = members.reduce((sum, cohort) => {
-      const retained = cohort.sessionHistory;
-      if (retained) {
-        sum.accounts += retained.accounts;
-        sum.tokens += Math.min(retained.tokens, retained.accounts * SESSION_PROFILES[profile].maxTokens);
-      }
-      return sum;
-    }, { ...emptySessionHistory });
-    const requestedExchanges = sessionExchanges(profile, segment, contract.allowance, proCount, Math.min(proCount, history.accounts)) + starterRequests;
-    return { segmentId: segment.id, accounts: count, requestedExchanges, requestedWork: 0, sessionHistory: history,
-      errorBps: Math.max(0, workloadErrorBps(executionErrorBps(model, segment, features, documentBonusBps), workload) - sessionQuality(profile, count, history)) };
-  });
-  const retainedInput = profile ? sessionInputTokens(profile, segments, contract.allowance, SEGMENT_BY_ID) : 0;
-  const paidMeter = retainedInput ? productRequestMeter(state, product, model, retainedInput) : meter;
-  const historyMemory = profile ? segments.reduce((sum, row) => sum + (row.sessionHistory?.tokens ?? 0) * SESSION_MEMORY_PER_TOKEN, 0) : 0;
-  if (profile) for (const row of segments) row.requestedWork = row.requestedExchanges * paidMeter.work;
-  const paidWork = segments.reduce((n, row) => checkedAdd(n, row.requestedWork), 0);
-  const trialWork = trials.reduce((sum, t) => checkedAdd(sum, t.requiredWork - t.workCompleted), 0);
+  const policy = product.tierPolicy;
+  const compactId = policy?.compactModelId;
+  let traffic = paidTraffic(product, cohorts, contract.allowance);
+  const { historyMemory } = traffic;
   const modelMemory = checkedAdd(model.residentMU, nativeStoreMemory(primaryModel));
   const memory = checkedAdd(checkedAdd(checkedAdd(modelMemory, (accounts + trialAccounts) * meter.sessionMemory), retrieval?.evidence.indexMemoryMU ?? 0), checkedAdd(productEfficiencyMemory(state, product, accounts + trialAccounts), runtimeGuardrailMemory(state, product.id)));
-  return { contract, starterBill, subscriptionGrossCents, model, primaryModel, features, meter, paidMeter, retainedInput, historyMemory, accounts, trials, trialAccounts, paidWork, trialWork, memory: checkedAdd(memory, historyMemory), segments, retrieval, documentBonusBps, workload };
+  const candidate = compactId && accounts && !compactModelReason(state, product, compactId) ? modelAtProductNativeFreshness(state, product, state.slices.models.versions[compactId]) : undefined;
+  const compactMemory = candidate ? candidate.residentMU + nativeStoreMemory(candidate)
+    + accounts * Math.max(0, requestMeter(candidate, features).sessionMemory - meter.sessionMemory) : 0;
+  const compact = candidate && getCompatibleComputePools(state, product.companyId, { ...pairedModelExecutionHints(primaryModel, candidate), category: 'serving' }, content)
+    .some(pool => pool.memoryMU >= memory + historyMemory + compactMemory) ? candidate : undefined;
+  let starterModel = policy?.starterOnCompact && compact ? compact : model, proModel = model;
+  const measured = (version: ModelVersion) => !traffic.retainedInput && version === model ? meter : productRequestMeter(state, product, version, traffic.retainedInput);
+  let proMeter = measured(model), starterMeter = starterModel === model ? proMeter : measured(starterModel);
+  let fallback = false;
+  const trialWork = trials.reduce((sum, t) => checkedAdd(sum, t.requiredWork - t.workCompleted), 0);
+  if (policy && accounts && productRuntimeActive(state, product) && (policy.throttlePercent && traffic.starterRequests || compact)) {
+    // Probe the allocator in its normal order. A policy consults only earlier
+    // public requests, so a second offer cannot create a recursive dependency.
+    const companyId = product.companyId, id = 'serve:' + product.id;
+    const earlier = [...commercialCapacityRequests(state, companyId),
+      ...(companyId === state.playerCompanyId ? pilotFollowOnRequests(state, week) : []),
+      ...standardServingRequests(state, content, week, companyId, product.id)];
+    const staffGrants = [{ requestId: infrastructureOperationsId(companyId),
+      grants: [{ role: 'infrastructure' as const, staffWeeks: getWorkforce(state, companyId).capacity.infrastructure }] }];
+    const compute = createComputeModule(content);
+    const coverage = (starter: typeof meter, pro: typeof meter, paired: boolean) => {
+      const requests = traffic.proRequests + traffic.starterRequests;
+      const work = requests * Math.ceil((traffic.proRequests * pro.work + traffic.starterRequests * starter.work) / requests);
+      const probe: WorkRequest = { id, category: 'serving', poolId: 'auto', priority: 0, companyId, taskId: product.id,
+        normalizedWorkCUw: work + trialWork, memoryMU: memory + historyMemory + (paired ? compactMemory : 0),
+        ...pairedModelExecutionHints(primaryModel, paired ? compact : undefined), headroomBps: content.firstSale.servingHeadroomBps };
+      const projected = compute.grantResources!(state, { week, phase: 'reserve', content, facts: [], random: { draw: () => 0 },
+        resources: { requests: [...earlier, probe], staffGrants, computeGrants: [] } });
+      const grant = projected.computeGrants?.find(g => g.requestId === id)?.hardwareEffectiveCUw ?? 0;
+      return grant >= work ? 10000 : mulDiv(grant, 10000, work);
+    };
+    let service = coverage(starterMeter, proMeter, !!compact && starterModel === compact && !!traffic.starterRequests);
+    if (compact && starterModel === compact && service < 10000) {
+      const shared = coverage(proMeter, proMeter, false);
+      if (shared > service) { starterModel = model; starterMeter = proMeter; service = shared; }
+    }
+    if (policy.fallback && compact && service < 10000 && (traffic.proRequests || starterModel !== compact)) {
+      const lower = measured(compact), proposed = coverage(lower, lower, true);
+      if (proposed > service) {
+        service = proposed;
+        fallback = true;
+        starterModel = proModel = compact;
+        starterMeter = proMeter = lower;
+      }
+    }
+    if (policy.throttlePercent && traffic.starterRequests && service < 10000) {
+      traffic = paidTraffic(product, cohorts, contract.allowance, policy.throttlePercent);
+      proMeter = measured(proModel);
+      starterMeter = starterModel === proModel ? proMeter : measured(starterModel);
+    }
+  }
+  const { segments, retainedInput, starterBill, starterRequests, proRequests } = traffic;
+  const proAccounts = accounts - (starterBill?.accounts ?? 0);
+  const subscriptionGrossCents = proAccounts * contract.weeklyPriceCents + (starterBill?.grossCents ?? 0);
+  const proWork = proRequests * proMeter.work;
+  // A single allocator request uses a conservative blended meter. Attribute
+  // any sub-unit rounding to Starter and preserve Pro's actual work.
+  const paidMeter = starterRequests && starterMeter.work !== proMeter.work
+    ? { ...proMeter, work: Math.ceil((proWork + starterRequests * starterMeter.work) / (proRequests + starterRequests)) } : proMeter;
+  for (const row of segments) {
+    const segment = SEGMENT_BY_ID[row.segmentId];
+    const error = (version: ModelVersion) => workloadErrorBps(executionErrorBps(version, segment, features, documentBonusBps), workload);
+    const starters = segment.id === 'casual' ? starterBill?.accounts ?? 0 : 0;
+    const blended = starters && starterModel !== proModel
+      ? Math.floor((error(starterModel) * starters + error(proModel) * (row.accounts - starters)) / row.accounts) : error(proModel);
+    row.errorBps = Math.max(0, blended - (profile ? sessionQuality(profile, row.accounts, row.sessionHistory!) : 0));
+    row.requestedWork = row.requestedExchanges * paidMeter.work;
+  }
+  const paidWork = segments.reduce((n, row) => checkedAdd(n, row.requestedWork), 0);
+  const secondary = compact && (fallback || (starterModel === compact && starterRequests)) ? compact : undefined;
+  const planDemand: PlanDemand | undefined = starterBill || policy || product.starter ? { traffic, proAccounts, proPrice: contract.weeklyPriceCents,
+    proWork, starterWork: paidWork - proWork, starterModelId: starterModel.id, proModelId: proModel.id, fallback, protectPro: !!policy?.protectPro } : undefined;
+  return { contract, planDemand, secondary, starterBill, subscriptionGrossCents, model, primaryModel, features, meter, paidMeter, retainedInput, historyMemory, accounts, trials, trialAccounts, paidWork, trialWork, memory: checkedAdd(memory, historyMemory + (secondary ? compactMemory : 0)), segments, retrieval, documentBonusBps, workload };
 }
-export function standardServingRequests(state: Readonly<GameState>, content: GameContent, week: number): WorkRequest[] {
-  return Object.values(state.slices.products.offers).filter(product => productRuntimeActive(state, product) && !operationsSuspended(state, product.companyId)).flatMap(product => {
+export function standardServingRequests(state: Readonly<GameState>, content: GameContent, week: number, companyId?: string, beforeId?: string): WorkRequest[] {
+  return Object.values(state.slices.products.offers).filter(product => (!companyId || product.companyId === companyId)
+    && (!beforeId || product.id.localeCompare(beforeId) < 0) && productRuntimeActive(state, product) && !operationsSuspended(state, product.companyId)).flatMap(product => {
     const demand = productDemand(state, product, content, week);
     const canary = getCanaryTrafficPlan(state, product, demand, content, week); if (canary) return canary.requests;
     const sharedAdapterMemory = adapterSharingSpec(state, product.id, content);
-    const secondaryId = activeEfficiency(state, product.id, 'routing')?.secondaryModelId;
+    const secondaryId = demand.secondary?.id ?? activeEfficiency(state, product.id, 'routing')?.secondaryModelId;
     const hints = pairedModelExecutionHints(demand.primaryModel, secondaryId ? state.slices.models.versions[secondaryId] : undefined);
-    const secondaryShare = secondaryId ? resolveProductRouting(state, product).secondaryShareBps : 0;
+    const secondaryShare = secondaryId && !demand.secondary ? resolveProductRouting(state, product).secondaryShareBps : 0;
     const servingModels = servingModelBinding('product', product.id, product.name,
-      secondaryShare < 10_000 ? demand.primaryModel.id : null, secondaryShare > 0 ? secondaryId : null);
+      secondaryShare < 10_000 ? demand.primaryModel.id : null, demand.secondary || secondaryShare > 0 ? secondaryId : null);
     return [{ id: 'serve:' + product.id, companyId: product.companyId, taskId: product.id, category: 'serving', normalizedWorkCUw: checkedAdd(demand.paidWork, demand.trialWork), memoryMU: demand.memory, ...hints, servingModels, priority: 0, poolId: 'auto', headroomBps: content.firstSale.servingHeadroomBps,
       ...(sharedAdapterMemory ? { sharedAdapterMemory } : {}) } as WorkRequest];
   });
@@ -265,7 +312,12 @@ export function createProductsModule(content: GameContent): DomainModule {
       if ((PRODUCT_EFFICIENCY_COMMANDS as readonly string[]).includes(p.kind)) return quoteProductEfficiency(command, _state);
       if (p.kind === 'set_offer_access') return { upfrontCostCents: 0, weeklyCostDeltaCents: 0,
         summary: (p.trialLimit === null ? 'Admit trials when capacity permits.' : p.trialLimit === 0 ? 'Close new signups. Existing trials and paid service continue.' : 'Accept up to ' + p.trialLimit + ' new trials each week.')
-          + (p.starter ? ' New casual subscribers can join Starter. Agreed Starter terms stay with each subscriber.' : ' Starter closes to new subscribers; existing subscriptions keep their rate.')
+          + (p.starter ? ' New casual subscribers can join Starter. Signed terms stay with each subscriber.' : _state.slices.products.offers[p.productId]?.starter ? ' Starter closes to new subscribers. Existing subscriptions keep their rate.' : '')
+          + (p.starter?.overageCents ? ' Charge ' + p.starter.overageCents + '¢ per served extra request.' : '')
+          + (p.tierPolicy?.protectPro ? ' Serve contracts and Pro first.' : '')
+          + (p.tierPolicy?.starterOnCompact ? ' Route Starter to the smaller model.' : '')
+          + (p.tierPolicy?.fallback ? ' Fall back under load.' : '')
+          + (p.tierPolicy?.throttlePercent ? ' Reduce Starter limits by ' + p.tierPolicy.throttlePercent + '% in a shortage.' : '')
           + (p.invite === 'starter' ? ' Invite casual customers to Starter. Customers switch if the rate per usable request falls.' : p.invite === 'pro' ? ' Invite Starter subscribers to Pro. Customers switch if they gain requests at a comparable price per request.' : '') };
       if (p.kind === 'set_product_strategy') return quoteProductStrategy(_state, command);
       if (p.kind === 'configure_product_offer') return { upfrontCostCents: 0, weeklyCostDeltaCents: 0, summary: `Name this offer ${p.name.trim()} and serve ${PRODUCT_WORKLOADS[p.workload].name.toLowerCase()} from next week. ${PRODUCT_WORKLOADS[p.workload].promise} Compute and memory costs remain fully metered.` };
@@ -396,7 +448,10 @@ export function createProductsModule(content: GameContent): DomainModule {
           const billCarryIn = p.kind === 'developer-api' ? demand.contract.tokenBillRemainder ?? 0 : 0;
           const tokenBill = meteredBill(inputTokens, outputTokens, internalTokens, inputPrice, outputPrice, billCarryIn);
           if (p.kind === 'developer-api') products.contracts[p.contractId].tokenBillRemainder = tokenBill.remainder;
-          const grossBillCents = p.kind === 'developer-api' ? tokenBill.cents : demand.subscriptionGrossCents, creditsCents = p.kind === 'developer-api' ? 0 : mulDiv(grossBillCents, 10000 - fulfillmentBps, 10000, 'nearest');
+          const plans = demand.planDemand ? settlePlans(demand.planDemand, paidExecutedWork) : undefined;
+          const grossBillCents = p.kind === 'developer-api' ? tokenBill.cents : demand.subscriptionGrossCents + (plans?.overageCents ?? 0);
+          const creditsCents = plans ? plans.pro.creditsCents + plans.starter.creditsCents
+            : p.kind === 'developer-api' ? 0 : mulDiv(grossBillCents, 10000 - fulfillmentBps, 10000, 'nearest');
           const scoped = hasSensitiveCharacterBehavior(demand.model);
           const sensitivePaidWork = scoped && demand.paidWork
             ? mulDiv(paidExecutedWork, demand.segments.filter(row => sensitiveCharacterTraffic(SEGMENT_BY_ID[row.segmentId])).reduce((sum, row) => sum + row.requestedWork, 0), demand.paidWork) : 0;
@@ -409,7 +464,7 @@ export function createProductsModule(content: GameContent): DomainModule {
           }
           const executedWork = paidExecutedWork + trialExecutedWork;
           const paidExchanges = Math.floor(paidExecutedWork / demand.paidMeter.work), trialExchanges = Math.floor(trialExecutedWork / demand.meter.work);
-          const exchanges = p.sessionProfile ? paidExchanges + trialExchanges : Math.floor(executedWork / demand.meter.work);
+          const exchanges = p.sessionProfile || demand.secondary ? paidExchanges + trialExchanges : Math.floor(executedWork / demand.meter.work);
           const sensitiveExchanges = Math.floor(sensitivePaidWork / demand.paidMeter.work) + Math.floor(sensitiveTrialWork / demand.meter.work);
           const sensitiveShare = scoped && exchanges ? mulDiv(sensitiveExchanges, 10000, exchanges) : 0;
           const errorBps = demand.accounts ? Math.floor(demand.segments.reduce((n, s) => n + s.accounts * s.errorBps, 0) / demand.accounts) : workloadErrorBps(executionErrorBps(demand.model, segmentForProduct(p.kind)[0], demand.features, demand.documentBonusBps), demand.workload);
@@ -421,7 +476,7 @@ export function createProductsModule(content: GameContent): DomainModule {
           // What this week was computed with, kept so the week reconciles with its own record.
           const meter = { requestWork: demand.meter.work, paidRequestWork: demand.paidMeter.work, inputTokens: demand.paidMeter.inputTokens, outputTokens: demand.paidMeter.outputTokens,
             internalTokens: demand.paidMeter.internalTokens, weeklyPriceCents: demand.contract.weeklyPriceCents, allowance: demand.contract.allowance };
-          const usage: WeeklyUsage = { ...(demand.starterBill ? { starterBill: demand.starterBill } : {}), ...(sessionUsage ? { consumerSessions: sessionUsage } : {}), meter, week: ctx.week, productId: p.id, paidAccounts: demand.accounts, trialAccounts: demand.trialAccounts, requestedWork: demand.paidWork + demand.trialWork, executedWork, paidRequestedWork: demand.paidWork, paidExecutedWork, trialRequestedWork: demand.trialWork, trialExecutedWork, exchanges, fulfillmentBps, errorBps, behavior: productBehaviorMeter(demand.model, errorBps, evidence, guardrail, sensitiveShare), ...(evidence ? { evidence } : {}), ...(guardrail ? { guardrail } : {}), trialCompletedIds, grossBillCents, creditsCents, billedCents: grossBillCents - creditsCents, segments: demand.segments, tokens: { inputTokens, outputTokens, internalTokens, inputPriceCentsPerMillion: inputPrice, outputPriceCentsPerMillion: outputPrice, billCarryIn, billCarryOut: p.kind === 'developer-api' ? tokenBill.remainder : 0, physicalWork: grant?.physicalCUw ?? 0, ownedVariableCostCents: grant ? mulDiv(grant.physicalCUw, servingPool ? getPoolWorkCostRate(servingPool, { category: 'serving' }) : 0, RESOURCE_SCALE) : 0 } };
+          const usage: WeeklyUsage = { ...(plans ? { plans } : {}), ...(demand.starterBill ? { starterBill: demand.starterBill } : {}), ...(sessionUsage ? { consumerSessions: sessionUsage } : {}), meter, week: ctx.week, productId: p.id, paidAccounts: demand.accounts, trialAccounts: demand.trialAccounts, requestedWork: demand.paidWork + demand.trialWork, executedWork, paidRequestedWork: demand.paidWork, paidExecutedWork, trialRequestedWork: demand.trialWork, trialExecutedWork, exchanges, fulfillmentBps, errorBps, behavior: productBehaviorMeter(demand.model, errorBps, evidence, guardrail, sensitiveShare), ...(evidence ? { evidence } : {}), ...(guardrail ? { guardrail } : {}), trialCompletedIds, grossBillCents, creditsCents, billedCents: grossBillCents - creditsCents, segments: demand.segments, tokens: { inputTokens, outputTokens, internalTokens, inputPriceCentsPerMillion: inputPrice, outputPriceCentsPerMillion: outputPrice, billCarryIn, billCarryOut: p.kind === 'developer-api' ? tokenBill.remainder : 0, physicalWork: grant?.physicalCUw ?? 0, ownedVariableCostCents: grant ? mulDiv(grant.physicalCUw, servingPool ? getPoolWorkCostRate(servingPool, { category: 'serving' }) : 0, RESOURCE_SCALE) : 0 } };
           if (demand.workload) usage.workload = demand.workload;
           products.lastUsage[p.id] = usage;
           warmProductCache(products, executingState, p, ctx.week, usage.executedWork);

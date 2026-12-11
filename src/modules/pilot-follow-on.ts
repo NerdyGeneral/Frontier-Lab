@@ -57,7 +57,7 @@ export function pilotFollowOnRequests(game: Readonly<GameState>, week: number): 
   const meter = requestMeter(model, offer.features ?? DEFAULT_FEATURES);
   return [{ id: DELIVERY, companyId: game.playerCompanyId, taskId: DELIVERY, category: 'serving', poolId: 'auto',
     normalizedWorkCUw: order.terms.requests * meter.work, memoryMU: model.residentMU + nativeStoreMemory(model) + meter.sessionMemory,
-    ...modelExecutionHints(model), priority: 90, servingModels: servingModelBinding('brief', DELIVERY, 'Alder & Finch follow-on', model.id) }];
+    ...modelExecutionHints(model), priority: offer.tierPolicy?.protectPro ? 0 : 90, servingModels: servingModelBinding('brief', DELIVERY, 'Alder & Finch follow-on', model.id) }];
 }
 
 export function settlePilotFollowOn(game: Readonly<GameState>, ctx: ModuleContext, delivery: DomainResult): DomainResult {

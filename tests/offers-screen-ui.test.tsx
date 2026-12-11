@@ -46,6 +46,8 @@ function load(name: string): Record<string, unknown> {
   return module.exports;
 }
 const screen = load('./offers-screen') as {
+  growthLimitSentence: typeof import('../src/ui/offers-screen').growthLimitSentence;
+  OfferSettingsPart: typeof import('../src/ui/offers-screen').OfferSettingsPart;
   OffersScreen: ComponentType<StudioSectionScreenProps>;
   OfferBillingPart: ComponentType<{ game: GameState; view: ReturnType<typeof getGameView>; canAct: boolean; onQueue: () => void; offerId: string; onOpenPanel: () => void }>;
   offersRequestFor: (game: GameState, panel: StudioPanelId | null, intent: StudioIntent | null) => { part: string; offerId: string | null; tab: string; newKind: string; candidateId: string | null } | null;
@@ -183,25 +185,27 @@ test('the all-offers table lists every Chat and API offer with model, price, acc
     const row = html.slice(html.indexOf('data-offer-row="' + offer.id + '"'));
     assert.match(row, /data-label="Model"/); assert.match(row, /data-label="Margin"/);
     const growth = getOfferGrowthLimit(game, offer.id, CONTENT)!, id = growth.nextWeek.binding ?? growth.lastWeek.binding, limit = growth.limits.find(item => item.id === id)!;
-    assert.match(text(row.slice(0, row.indexOf('</tr>'))), new RegExp(limit.label + ': ' + limit.trialsPerWeek + ' trials a week next week \\(' + growth.lastWeek.trials + ' last week\\)'));
+    assert.ok(text(row.slice(0, row.indexOf('</tr>'))).includes(screen.growthLimitSentence(growth, limit)));
   }
   assert.equal(openOffersTab(html), 'offers-all');
   assert.equal(screenTabLabels(html).length, 3);
-  assert.equal((html.split('id="offers-selected"')[1].match(/role="tab"/g) ?? []).length, 6, 'the open offer has one row of six views');
-  assert.equal((html.match(/role="tab"/g) ?? []).length, 9, 'the screen tabs and the open offer’s six views, and no other tab sets');
+  assert.equal((html.split('id="offers-selected"')[1].match(/role="tab"/g) ?? []).length, 7, 'the open offer has one row of seven views');
+  assert.equal((html.match(/role="tab"/g) ?? []).length, 10, 'the screen tabs and the open offer’s seven views, and no other tab sets');
   assert.doesNotMatch(html, /Model slot|Release desk/);
   assertNoShortSelects(ownParts(html));
   assert.equal(canonicalStateHash(game), before);
 });
 
-test('Overview names the growth limit with its numbers, the cheapest fix and the demand factors', () => {
+test('Overview names the growth limit with its numbers, an action and the demand factors', () => {
   const { run, productId } = replacement(), game = run.state, html = render(game, { panel: 'product', intent: null });
   const growth = getOfferGrowthLimit(game, productId, CONTENT)!;
   assert.equal(growth.nextWeek.binding, 'reach');
   const reach = growth.limits.find(limit => limit.id === 'reach')!;
   const overview = text(html.slice(html.indexOf('data-offer-part="overview"')));
-  assert.match(overview, new RegExp(`Growth limited by Reach: ${reach.trialsPerWeek} trials a week next week \\(${growth.lastWeek.trials} last week\\)`));
-  assert.match(overview, new RegExp(`Cheapest fix: Hire one commercial staff member adds ${reach.fix!.liftsTrialsPerWeek} trials a week`));
+  assert.ok(overview.includes(`Growth limited by Reach · up to ${reach.trialsPerWeek} prospective trials (${growth.lastWeek.trials} admitted last week)`));
+  assert.ok(overview.includes(`Hire one commercial staff member to reach up to ${reach.fix!.liftsTrialsPerWeek} more shoppers a week`));
+  for (const label of ['Trials already queued', 'New trial demand', 'Spare trial slots', '2 weeks', '4 weeks', '8 weeks']) assert.ok(overview.includes(label));
+  assert.doesNotMatch(overview, /Cheapest fix/);
   assert.match(html, /<button[^>]*class="offer-link-button"[^>]*>Hire commercial staff<\/button>/);
   const demand = getOfferDemandBreakdown(game, productId, CONTENT)!;
   for (const segment of demand.segments) {
@@ -264,17 +268,22 @@ test('a new offer shows its overlap with existing offers before it is created', 
   assert.match(body, new RegExp(overlap.draftSegments.map(id => SEGMENT_BY_ID[id as keyof typeof SEGMENT_BY_ID].name.replace(' consumers', '')).join(', ')));
 });
 
-test('Settings is one page for price and terms, pause and retire and audience; Billing is the view beside it', () => {
+test('Plans contains pricing and service controls, separate from Settings and Billing', () => {
   let game = late();
   const chat = ownOffer(game, 'basic-chat'), terms = getProductView(game, chat.id, CONTENT).contract;
   let html = render(game, { intent: { kind: 'task', task: 'manage-basic-chat' } }), body = text(html);
-  for (const heading of ['Price and terms', 'Pause or retire', 'Offer and customer needs', 'Audience', 'Runtime guardrails']) assert.match(body, new RegExp(heading));
+  for (const heading of ['Manage prices and signups in Plans', 'Pause or retire', 'Offer and customer needs', 'Audience', 'Runtime guardrails']) assert.match(body, new RegExp(heading));
   assert.match(html, /<button type="button" role="tab"[^>]*>Billing<\/button>/, 'Billing is one of the open offer’s views');
   const billing = renderToStaticMarkup(<screen.OfferBillingPart game={game} view={getGameView(game)} canAct onQueue={noAction} offerId={chat.id} onOpenPanel={noAction} />);
   assert.match(billing, /data-offer-part="billing"/); assert.match(text(billing), /Invoice history/);
   assert.doesNotMatch(billing, /role="tablist"/, 'Billing has no row of tabs of its own');
   assert.equal((ownParts(html).split('id="offers-selected"')[1].match(/role="tablist"/g) ?? []).length, 1, 'Settings has no second row of tabs');
   assert.equal((ownParts(html).match(/role="tablist"/g) ?? []).length, 2, 'Only the screen tabs and the offer’s own views');
+  assert.match(html, /data-interrupt="true"/);
+  assert.doesNotMatch(body, /Update price and allowance/);
+  const plans = renderToStaticMarkup(<screen.OfferSettingsPart tab="plans" game={game} view={getGameView(game)} canAct onQueue={noAction} offerId={chat.id} onOpenPanel={noAction} />);
+  for (const label of ['Pro price and terms', 'Signups and rate limits', 'Close signups', 'Model routing', 'Cut 25%', 'Cut 50%', 'Compare these plan settings']) assert.ok(text(plans).includes(label));
+  assert.doesNotMatch(plans, /Pause or retire/);
   const update = action('Update price and allowance');
   assert.deepEqual(update.payload, { kind: 'set_product_terms', productId: chat.id, priceCents: terms.weeklyPriceCents, allowance: terms.allowance });
   assert.equal(update.extraDisabled, true, 'unchanged terms cannot be resubmitted');

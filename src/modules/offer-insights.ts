@@ -62,7 +62,7 @@ export function getOfferDemandBreakdown(state: Readonly<GameState>, offerId: str
   if (!offer) return null;
   const market = state.slices.markets as MarketsSlice, offers = liveOffers(state), usage = state.slices.products.lastUsage[offer.id];
   const segments = segmentForProduct(offer.kind).map(segment => {
-    const eligible = offerEligible(state, offer, segment, content);
+    const eligible = offer.trialLimit !== 0 && offerEligible(state, offer, segment, content);
     const { factors, rateBps } = conversionFactors(state, market, offer, segment, content, usage?.fulfillmentBps ?? BPS);
     const shopping = mulDiv(segment.shoppingBps, marketOpportunityDemandMultiplierBps(state, segment.id, state.week + 1), BPS);
     const shoppers = Math.floor((segmentOutsideCount(state, market, segment, state.week) * shopping + (market.shopperCarry[segment.id] ?? 0)) / BPS);
@@ -71,7 +71,7 @@ export function getOfferDemandBreakdown(state: Readonly<GameState>, offerId: str
     const rivals = shortlist.filter(item => item.p.companyId !== offer.companyId).reduce((sum, item) => sum + item.weight, 0);
     const gaps = eligible ? [] : segmentRequirementGaps(state, offer, segment, content);
     return { segmentId: segment.id, name: segment.name, eligible,
-      ineligibleReason: eligible ? null : gaps.length ? `The model needs ${gaps.join(', ')}.` : !productRuntimeActive(state, offer) ? 'The offer is not serving.' : 'Service, research or staffing conditions for this segment are not met.',
+      ineligibleReason: eligible ? null : offer.trialLimit === 0 ? 'New signups are closed.' : gaps.length ? `The model needs ${gaps.join(', ')}.` : !productRuntimeActive(state, offer) ? 'The offer is not serving.' : 'Service, research or staffing conditions for this segment are not met.',
       factors, conversionBps: rateBps, shoppers,
       shareBps: own && total ? mulDiv(own.weight, BPS, total) : 0, rivalPressureBps: total ? mulDiv(rivals, BPS, total) : 0,
       ownSplitBps: own && own.ownWeight ? Math.min(BPS, mulDiv(own.weight, BPS, own.ownWeight)) : 0,
@@ -106,10 +106,10 @@ function marketCtx(state: Readonly<GameState>, content: GameContent): ModuleCont
   // The capacity check uses each company's full Operations team, as the pools do when no grant is given.
   const staffGrants = Object.keys(state.slices.company.companies).map(companyId => ({ requestId: infrastructureOperationsId(companyId),
     grants: [{ role: 'infrastructure' as const, staffWeeks: getWorkforce(state, companyId).capacity.infrastructure }] }));
-  return { week: state.week + 1, phase: 'market', content, facts: [], resources: { requests: [], computeGrants: [], staffGrants }, random: { draw: () => 0 } };
+  return { week: state.week, phase: 'market', content, facts: [], resources: { requests: [], computeGrants: [], staffGrants }, random: { draw: () => 0 } };
 }
 
-/** Which limit bound last week's and next week's new customers, with the numbers and the cheapest fix. */
+/** Estimate the binding constraint at the current load. Actual admissions are simulated by forecastPaths. */
 export function getOfferGrowthLimit(state: Readonly<GameState>, offerId: string, content: GameContent = CONTENT): OfferGrowthLimit | null {
   const offer = offerOf(state, offerId);
   if (!offer) return null;
@@ -122,23 +122,22 @@ export function getOfferGrowthLimit(state: Readonly<GameState>, offerId: string,
   const requested = eligible.reduce((sum, segment) => sum + segment.expectedTrials, 0);
   const outside = segmentForProduct(offer.kind).reduce((sum, segment) => sum + segmentOutsideCount(state, market, segment, state.week), 0);
   const primary = [...eligible].sort((a, b) => b.expectedTrials - a.expectedTrials || a.segmentId.localeCompare(b.segmentId))[0];
-  const segment = primary ? SEGMENT_BY_ID[primary.segmentId as keyof typeof SEGMENT_BY_ID] : undefined;
-  const capacity = segment && productRuntimeActive(state, offer) ? offerTrialSlots(state, content, createComputeModule(content), marketCtx(state, content), offer, segment, Math.max(reachTrials, requested, 1)) : 0;
+  const segment = primary ? SEGMENT_BY_ID[primary.segmentId as keyof typeof SEGMENT_BY_ID] : segmentForProduct(offer.kind)[0];
+  const capacity = segment && productRuntimeActive(state, offer) ? offerTrialSlots(state, content, createComputeModule(content), marketCtx(state, content), offer, segment, Math.max(reachTrials, requested, 5000)) : 0;
   const required = getInfrastructureOperatingStaff(state, offer.companyId, content), available = getWorkforce(state, offer.companyId).capacity.infrastructure;
   const coverage = getResourceCoverage(available, required), ownedCU = getInstalledOwnedCU(state, offer.companyId, content);
   const usableOwned = mulDiv(ownedCU, coverage, U), hire = required ? mulDiv(ownedCU, getResourceCoverage(available + U, required), U) - usableOwned : 0;
   const staff = (role: string) => content.staff.find(item => item.id === role);
   const commercial = staff('commercial'), infrastructure = staff('infrastructure');
-  const perTrialWork = segment ? segment.trialExchanges * productDemand(state, offer, content, state.week + 1).meter.work : 0;
   const reachPerHire = Math.floor(mulDiv(Math.floor(U / nextReach.activeCount), nextReach.perFte, U) / U);
   const weakest = primary?.factors.filter(factor => factor.id !== 'base').sort((a, b) => a.bps - b.bps)[0];
   const limits: GrowthLimit[] = [
-    { id: 'reach', label: 'Reach', trialsPerWeek: reachTrials, detail: `Commercial reach brings ${reachTrials} trials a week to this offer (shared among ${nextReach.activeCount} active offers).`,
+    { id: 'reach', label: 'Reach', trialsPerWeek: reachTrials, detail: `Commercial staff can reach up to ${reachTrials} prospective customers weekly (shared among ${nextReach.activeCount} active offers).`,
       fix: { action: 'Hire one commercial staff member', liftsTrialsPerWeek: reachPerHire, upfrontCents: commercial?.recruitmentCents, weeklyCents: commercial?.weeklyCents } },
     { id: 'capacity', label: 'Serving capacity', trialsPerWeek: capacity,
-      detail: required && coverage < U ? `Serving capacity takes ${capacity} new trials. Operations staff cover ${Math.round(usableOwned / U)} of ${Math.round(ownedCU / U)} owned CU.` : `Serving capacity and memory take ${capacity} new trials next week.`,
-      fix: required && coverage < U ? { action: 'Hire one infrastructure staff member', liftsTrialsPerWeek: perTrialWork ? Math.floor(hire / perTrialWork) : null, restoresCU: hire, upfrontCents: infrastructure?.recruitmentCents, weeklyCents: infrastructure?.weeklyCents }
-        : { action: 'Add one CU of serving capacity', liftsTrialsPerWeek: perTrialWork ? Math.floor(U / perTrialWork) : null } },
+      detail: required && coverage < U ? `Spare slots are estimated for ${segment?.name.toLowerCase() ?? "typical customers"} after queued trials and paid work. Operations staff cover ${Math.round(usableOwned / U)} of ${Math.round(ownedCU / U)} owned CU.` : `Spare slots are estimated for ${segment?.name.toLowerCase() ?? "typical customers"} after queued trials and paid work. Renewals and churn can change admissions.`,
+      fix: required && coverage < U ? { action: 'Hire one infrastructure staff member', liftsTrialsPerWeek: null, restoresCU: hire, upfrontCents: infrastructure?.recruitmentCents, weeklyCents: infrastructure?.weeklyCents }
+        : { action: 'Compare reallocation and rent to check actual admissions', liftsTrialsPerWeek: null } },
     { id: 'price-value', label: 'Price and value', trialsPerWeek: requested,
       detail: `Shoppers choose this offer for ${requested} trials a week at today’s fit, price, service and trust.`,
       fix: weakest ? { action: `Improve its weakest factor: ${weakest.label.toLowerCase()} (${weakest.bps / 100}%)`, liftsTrialsPerWeek: null } : null },
@@ -233,7 +232,7 @@ function companyExpectedTrials(state: Readonly<GameState>, companyId: string, co
       const list = segmentShortlist(state, market, offers, segment, content), all = list.reduce((n, item) => n + item.weight, 0), own = list.find(item => item.p.id === offer.id);
       return total + (own && all && shoppers ? Math.max(1, Math.floor(shoppers * own.weight / all)) : 0);
     }, 0);
-    return sum + Math.min(reach, wanted);
+    return sum + Math.min(reach, wanted, offer.trialLimit ?? Infinity);
   }, 0);
 }
 
@@ -250,7 +249,7 @@ export function previewOfferOverlap(state: Readonly<GameState>, companyId: strin
     offers: { ...products.offers, [id]: offer },
     deployments: { ...products.deployments, [offer.deploymentId]: { id: offer.deploymentId, companyId, productId: id, modelId: draft.modelId, status: 'active', startedWeek: state.week, requiredStaff: 0, completedStaff: 0, readyWeek: state.week, lastBottleneck: '' } },
     contracts: { ...products.contracts, [offer.contractId]: { id: offer.contractId, companyId, productId: id, weeklyPriceCents: draft.priceCents, allowance: draft.allowance, creditBps: BPS, effectiveWeek: state.week } } } } };
-  const eligibleFor = (s: Readonly<GameState>, item: ProductOffer) => segmentForProduct(item.kind).filter(segment => offerEligible(s, item, segment, content)).map(segment => segment.id);
+  const eligibleFor = (s: Readonly<GameState>, item: ProductOffer) => item.trialLimit === 0 ? [] : segmentForProduct(item.kind).filter(segment => offerEligible(s, item, segment, content)).map(segment => segment.id);
   const draftSegments = eligibleFor(hypothetical, offer);
   const overlaps = liveOffers(state).filter(item => item.companyId === companyId).map(item => {
     const segments = eligibleFor(state, item), shared = draftSegments.filter(segment => segments.includes(segment));

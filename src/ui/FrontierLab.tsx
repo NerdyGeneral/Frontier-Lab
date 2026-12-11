@@ -576,7 +576,7 @@ export default function FrontierLab() {
     if (sessionRef.current === 'owner') setSaveStatus({ kind: 'saved', message: 'Saved in this browser · Week ' + next.week });
     writeBlockedRef.current = false; setWriteBlocked(false);
     choosingOriginRef.current = false;
-    setChoosingOrigin(false); setPendingImport(null); setResetOpen(false); setDecisionStop(null);
+    setChoosingOrigin(false); setPendingImport(null); setResetOpen(false); setDecisionStop(null); setDecisionSummary('');
     setError(restoredWorkspace ? '' : 'The company loaded, but its planning workspace could not be restored. Keep the downloaded file and retry loading it.'); setNotice(message);
     setRecoveries(browserRecoveryOptions());
   }

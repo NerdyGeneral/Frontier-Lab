@@ -41,7 +41,7 @@ export function customerCapacityRequests(state: Readonly<GameState>, content: Ga
   const { bankruptWeek: _ended, crisis: _crisis, ...operating } = company;
   const demandState = operationsSuspended(state, companyId) ? { ...state, slices: { ...state.slices, company: { ...state.slices.company,
     companies: { ...state.slices.company.companies, [companyId]: { ...operating, arrearsCents: 0 } } } } } : state;
-  const publicRequests = standardServingRequests(demandState, content, demandWeek).filter(request => request.companyId === companyId);
+  const publicRequests = standardServingRequests(demandState, content, demandWeek, companyId);
   const privateRequests = commercialCapacityRequests(state, companyId);
   const contracts = Object.values(state.slices.products.commercialContracts ?? {}).filter(contract => contract.companyId === companyId && liveContract(contract.status));
   const licenses = contracts.filter(contract => contract.contractKind === 'customer-hosted');

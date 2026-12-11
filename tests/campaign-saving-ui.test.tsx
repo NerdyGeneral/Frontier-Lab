@@ -80,7 +80,7 @@ function session(t: TestContext) {
     setBusyMessage: () => {}, clock: { reset: () => {} }, performance,
     canAct: true, saveStatus: status, setError: () => {},
     clockRef: { current: { reset: () => {}, setPaused: (value: boolean) => { paused = value; } } },
-    setPaused: (value: boolean) => { paused = value; }, setNotice: (notice: string) => notices.push(notice),
+    setPaused: (value: boolean) => { paused = value; }, setDecisionSummary: () => {}, setNotice: (notice: string) => notices.push(notice),
   };
   const persist = bindCallback('persistCurrentGame', closure);
   return {
@@ -238,7 +238,7 @@ test('a weekly result outside supported save capacity is not committed', t => {
 
 test('portable replacement blocks competing replacements while workspace binding is pending', async t => {
   const s = session(t), next = createInitialState(CONTENT, 'consultancy');
-  let finish!: (result: boolean) => void, committed = 0;
+  let finish!: (result: boolean) => void, committed = 0, summary = 'Prior lab';
   const wait = new Promise<boolean>(resolve => { finish = resolve; });
   const replace = bindCallback('replaceRun', { ...s.closure, isController: true,
     modelWorkspace: { ready: false }, persistCurrentGame: s.persist,
@@ -246,13 +246,15 @@ test('portable replacement blocks competing replacements while workspace binding
     restoreModelWorkspace: () => wait,
     commit: (value: typeof next) => { committed++; s.closure.gameRef.current = value; },
     setPanelEpoch: () => {}, setWriteBlocked: () => {}, setChoosingOrigin: () => {}, setPendingImport: () => {},
-    setResetOpen: () => {}, setDecisionStop: () => {}, setMigrationNotice: () => {},
+    setResetOpen: () => {}, setDecisionStop: () => {}, setDecisionSummary: (value: string) => { summary = value; }, setMigrationNotice: () => {},
   });
   const pending = replace(next, 'Imported', { manual: null, delegated: null, blueprints: [] });
   assert.equal(s.closure.transferRef.current, true);
   await replace(createInitialState(), 'Must not replace');
   assert.equal(committed, 0);
+  assert.equal(summary, 'Prior lab');
   finish(true); await pending;
+  assert.equal(summary, '', 'Successful replacement must discard the previous run summary.');
   assert.equal(committed, 1); assert.equal(s.closure.gameRef.current, next);
   assert.equal(s.closure.transferRef.current, false);
 });

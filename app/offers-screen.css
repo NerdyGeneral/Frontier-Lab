@@ -128,3 +128,26 @@
   :is(.studio-mode, .classic-mode) .offer-tabs button { padding: 6px 4px; }
   :is(.studio-mode, .classic-mode) .offer-part .table-scroll { overflow-x: auto; max-width: 100%; }
 }
+
+/* Offer economics and service policy */
+:is(.studio-mode, .classic-mode) .offer-plans { display: grid; grid-template-columns: minmax(235px, .78fr) minmax(0, 2fr); gap: 14px; align-items: start; }
+:is(.studio-mode, .classic-mode) .plan-editor { display: grid; min-width: 0; gap: 12px; }
+:is(.studio-mode, .classic-mode) .plan-columns { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); }
+:is(.studio-mode, .classic-mode) .plan-block { display: grid; align-content: start; gap: 12px; min-width: 0; padding: 14px; border: 1px solid var(--fl-line); border-radius: 8px; }
+:is(.studio-mode, .classic-mode) .plan-block :is(p, .line-control) { margin: 0; }
+:is(.studio-mode, .classic-mode) .plan-block .line-control :is(input, select) { min-width: 0; max-width: 100%; }
+:is(.studio-mode, .classic-mode) .plan-check { display: flex; gap: 8px; align-items: baseline; line-height: 1.45; cursor: pointer; }
+:is(.studio-mode, .classic-mode) .plan-check input { flex: none; width: 15px; height: 15px; margin: 0; accent-color: var(--fl-accent); }
+:is(.studio-mode, .classic-mode) .plan-block .offer-choice-row button { min-height: 34px; padding: 6px 9px; font-size: 13px; }
+:is(.studio-mode, .classic-mode) .offer-status-actions[data-interrupt] { padding: 14px; border: 1px solid var(--fl-warning-line); border-radius: 8px; background: var(--fl-warning-tint); }
+:is(.studio-mode, .classic-mode) .offers-screen .offer-status-actions[data-interrupt] button { background: transparent; border: 1px solid currentColor; color: var(--fl-danger); box-shadow: none; }
+:is(.studio-mode, .classic-mode) .offers-screen .offer-status-actions[data-interrupt] button:hover { background: var(--fl-panel); }
+:is(.studio-mode, .classic-mode) .forecast-controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; padding: 6px 0; }
+:is(.studio-mode, .classic-mode) .forecast-controls .line-control { flex: 1 1 210px; margin: 0; }
+:is(.studio-mode, .classic-mode) .forecast-length { display: flex; gap: 4px; }
+:is(.studio-mode, .classic-mode) .forecast-length button[aria-pressed=false] { background: var(--fl-panel); color: var(--fl-text); border-color: var(--fl-control-border); }
+:is(.studio-mode, .classic-mode) :is(.forecast-table, .tier-results table) { width: 100%; font-variant-numeric: tabular-nums; margin-bottom: 8px; }
+:is(.studio-mode, .classic-mode) :is(.forecast-table, .tier-results table) caption { text-align: left; font-weight: 650; padding: 8px 0; }
+:is(.studio-mode, .classic-mode) :is(.forecast-table, .tier-results table) :is(th, td):not(:first-child) { text-align: right; }
+:is(.studio-mode, .classic-mode) .forecast-table [data-changed] { color: var(--fl-accent); font-weight: 700; background: var(--fl-panel); }
+:is(.studio-mode, .classic-mode) .forecast-payback { margin-block: 8px; }

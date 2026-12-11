@@ -37,8 +37,8 @@ function render(game: GameState, api = false) {
   return renderToStaticMarkup(<OffersScreen game={game} view={getGameView(game)} canAct={false} onQueue={noAction} paused section={getStudioSection('offers')}
     requestedPanel={api ? 'developer-api' : 'product'} intent={null} requestId={0} onOpenPanel={noAction} />);
 }
-function renderSettings(game: GameState, offerId: string) {
-  return renderToStaticMarkup(<OfferSettingsPart game={game} view={getGameView(game)} canAct={false} onQueue={noAction} offerId={offerId} onOpenPanel={noAction} />);
+function renderPlans(game: GameState, offerId: string) {
+  return renderToStaticMarkup(<OfferSettingsPart tab="plans" game={game} view={getGameView(game)} canAct={false} onQueue={noAction} offerId={offerId} onOpenPanel={noAction} />);
 }
 
 test('validated paid service exceeds 50 subscribers, 500 total exchanges and $100 total weekly revenue', () => {
@@ -59,7 +59,7 @@ test('Chat and API labels and quotes explain their own billing units while uncha
   const game = published();
   for (const api of [false, true]) {
     const product = Object.values(game.slices.products.offers).find(item => item.companyId === game.playerCompanyId && item.kind === (api ? 'developer-api' : 'basic-chat'))!;
-    const html = renderSettings(game, product.id), maxPrice = api ? 1000 : 100, maxAllowance = api ? 5000 : 500;
+    const html = renderPlans(game, product.id), maxPrice = api ? 1000 : 100, maxAllowance = api ? 5000 : 500;
     const price = html.match(new RegExp('<input[^>]*id="' + product.id + '-price"[^>]*>'))?.[0]; assert.ok(price);
     const allowance = html.match(new RegExp('<input[^>]*id="' + product.id + '-allowance"[^>]*>'))?.[0]; assert.ok(allowance);
     assert.match(price, new RegExp('max="' + maxPrice + '"')); assert.match(price, /disabled=""/);

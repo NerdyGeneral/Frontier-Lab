@@ -37,14 +37,14 @@ import { StudioPrivateAppliance } from './studio-appliance-desk';
 import { useStudioLaunchSelection, useStudioResearchApplicationSelection, useStudioTaskActions } from './studio-interaction-context';
 import type { StudioSectionScreenProps } from './studio-section-screens';
 
-export type OfferTab = 'overview' | 'settings' | 'billing' | 'model' | 'efficiency' | 'feedback';
+export type OfferTab = 'overview' | 'plans' | 'settings' | 'billing' | 'model' | 'efficiency' | 'feedback';
 export type OffersPart = 'offers' | 'selected' | 'new' | 'appliances';
 export const OFFERS_PART_ANCHOR: Record<OffersPart, string> = { offers: 'offers-all', selected: 'offers-selected', new: 'offers-new', appliances: 'offers-appliances' };
 /** The tabs of the Offers screen. The selected offer opens inside the table, so it has no tab of its own. */
 export type OffersTab = Exclude<OffersPart, 'selected'>;
 export const OFFERS_TABS: readonly { id: OffersTab; label: string }[] = [{ id: 'offers', label: 'All offers' }, { id: 'new', label: 'New offer' }, { id: 'appliances', label: 'Private appliances' }];
 export const offersTabFor = (part: OffersPart): OffersTab => part === 'selected' ? 'offers' : part;
-const OFFER_TABS: { id: OfferTab; label: string }[] = [{ id: 'overview', label: 'Overview' }, { id: 'settings', label: 'Settings' }, { id: 'billing', label: 'Billing' }, { id: 'model', label: 'Model' }, { id: 'efficiency', label: 'Efficiency' }, { id: 'feedback', label: 'Feedback' }];
+const OFFER_TABS: { id: OfferTab; label: string }[] = [{ id: 'overview', label: 'Overview' }, { id: 'plans', label: 'Plans' }, { id: 'settings', label: 'Settings' }, { id: 'billing', label: 'Billing' }, { id: 'model', label: 'Model' }, { id: 'efficiency', label: 'Efficiency' }, { id: 'feedback', label: 'Feedback' }];
 const PLAYER_KINDS: PlayerProductKind[] = ['basic-chat', 'developer-api'];
 /** The height of one offer's row in the table on a desktop window. */
 const OFFER_ROW_PX = 38;
@@ -122,11 +122,13 @@ export function bindingLimit(growth: OfferGrowthLimit | null): GrowthLimit | nul
   return growth.limits.find(limit => limit.id === id) ?? null;
 }
 
-/** "Reach: 27 trials a week next week (24 last week)": the binding limit and what last week achieved. */
+/** Current ceilings and observed admissions are distinct from a simulated forecast. */
 export function growthLimitSentence(growth: OfferGrowthLimit, limit: GrowthLimit): string {
+  if (limit.id === 'capacity') return 'Serving capacity · ' + count(limit.trialsPerWeek ?? 0) + ' spare trial slots';
+  if (limit.id === 'signup-limit') return limit.trialsPerWeek ? 'Signup cap · ' + count(limit.trialsPerWeek) + ' new trials a week' : 'Signups closed';
   if (limit.id === 'model-gate') return 'Model gate: the model qualifies for no customer segment.';
   if (limit.id === 'market-size') return `Market size: ${count(limit.trialsPerWeek ?? 0)} people left to reach.`;
-  return `${limit.label}: ${count(limit.trialsPerWeek ?? 0)} trials a week next week (${count(growth.lastWeek.trials)} last week)`;
+  return `${limit.label} · up to ${count(limit.trialsPerWeek ?? 0)} prospective trials (${count(growth.lastWeek.trials)} admitted last week)`;
 }
 
 /** "Hire one commercial staff member adds 22 trials a week ($… upfront, $… a week)". */
@@ -134,7 +136,7 @@ export function growthFixSentence(limit: GrowthLimit): string | null {
   const fix = limit.fix;
   if (!fix) return null;
   const costs = [fix.upfrontCents ? formatMoney(fix.upfrontCents) + ' to hire' : null, fix.weeklyCents ? formatMoney(fix.weeklyCents) + ' a week' : null].filter(Boolean);
-  return fix.action + (fix.liftsTrialsPerWeek ? ` adds ${count(fix.liftsTrialsPerWeek)} trials a week` : '')
+  return fix.action + (fix.liftsTrialsPerWeek ? ` to reach up to ${count(fix.liftsTrialsPerWeek)} more shoppers a week` : '')
     + (fix.restoresCU ? ` (restores ${formatUnits(fix.restoresCU)} CU)` : '') + (costs.length ? ` · ${costs.join(', ')}` : '') + '.';
 }
 
@@ -155,9 +157,9 @@ function GrowthFix({ limit, onTab, onOpenPanel }: { limit: GrowthLimit; onTab: (
   const hire = (role: 'commercial' | 'infrastructure') => actions?.hireStaff ? actions.hireStaff(role, sentence) : onOpenPanel('people');
   const button = limit.id === 'reach' ? { label: 'Hire commercial staff', run: () => hire('commercial') }
     : limit.id === 'capacity' ? (limit.fix?.restoresCU ? { label: 'Hire infrastructure staff', run: () => hire('infrastructure') } : { label: 'Open capacity', run: () => onOpenPanel('compute') })
-      : limit.id === 'price-value' ? { label: 'Open settings', run: () => onTab('settings') }
+      : limit.id === 'price-value' ? { label: 'Open plans', run: () => onTab('plans') }
         : limit.id === 'model-gate' ? { label: 'Change model', run: () => onTab('model') } : null;
-  return <p className="offer-growth-fix">Cheapest fix: {sentence} {button && <button type="button" className="offer-link-button" onClick={button.run}>{button.label}</button>}</p>;
+  return <p className="offer-growth-fix">{sentence} {button && <button type="button" className="offer-link-button" onClick={button.run}>{button.label}</button>}</p>;
 }
 
 function OverviewPart({ game, row, onTab, onOpenPanel, canAct, onQueue }: OfferPartProps) {
@@ -166,20 +168,40 @@ function OverviewPart({ game, row, onTab, onOpenPanel, canAct, onQueue }: OfferP
   const demand = useMemo(() => getOfferDemandBreakdown(game, offer.id, CONTENT), [game, offer.id]);
   const limit = bindingLimit(growth);
   const usage = details.usage;
+  const plans = usage?.plans;
+  const spare = growth?.limits.find(item => item.id === 'capacity')?.trialsPerWeek;
+  const wanted = demand?.segments.reduce((sum, segment) => sum + segment.expectedTrials, 0);
   const isApi = offer.kind === 'developer-api';
   return <div className="offer-part" data-offer-part="overview">
     <Metrics>
       <Metric label={isApi ? 'Developer accounts next week' : 'Subscribed accounts next week'}>{count(details.accounts)}</Metric>
-      <Metric label="Trials next week">{count(details.trialAccounts)}</Metric>
+      <Metric label="Trials already queued">{count(details.trialAccounts)}</Metric>
+      <Metric label="New trial demand">{wanted === undefined ? '—' : count(wanted)}</Metric>
+      <Metric label="Spare trial slots">{spare == null ? '—' : count(spare) + (spare >= 5000 ? '+' : '')}</Metric>
       <Metric label={'Billed revenue' + (usage ? ' · week ' + usage.week : '')}>{usage ? formatMoney(usage.billedCents) : 'None yet'}</Metric>
       <Metric label="Requests completed">{usage ? percent(usage.fulfillmentBps) : 'None yet'}</Metric>
     </Metrics>
-    {usage?.starterBill && <p className="small-note">Starter · {count(usage.starterBill.accounts)} paying · {count(usage.starterBill.rateLimitedRequests)} requests above plan limit · {formatMoney(usage.starterBill.grossCents)} before credits.</p>}
+    {plans && <section className="tier-results">
+      <table className="compact-table"><caption>Paid service by plan · Week {usage!.week}</caption>
+        <thead><tr><th scope="col">Plan</th><th scope="col">Model</th><th scope="col">Accounts</th><th scope="col">Served / requested</th><th scope="col">Fulfilled</th><th scope="col">Credits</th><th scope="col">Revenue</th></tr></thead>
+        <tbody>{(['starter', 'pro'] as const).map(id => {
+          const tier = plans[id];
+          return <tr key={id}><th scope="row">{id === 'starter' ? 'Starter' : 'Pro'}</th>
+            <td>{tier.accounts ? game.slices.models.versions[tier.modelId]?.name ?? tier.modelId : '—'}</td><td>{count(tier.accounts)}</td>
+            <td>{count(tier.served)} / {count(tier.requests)}</td><td>{tier.requests ? percent(tier.fulfillmentBps) : '—'}</td>
+            <td>{formatMoney(tier.creditsCents)}</td><td>{formatMoney(tier.billedCents)}</td></tr>;
+        })}</tbody>
+      </table>
+      <p className="small-note">{plans.fallback && 'Automatic fallback used. '}{plans.starter.accounts > 0 &&
+        <>Starter satisfaction {percent(plans.satisfactionBps)} · {count(usage?.starterBill?.rateLimitedRequests ?? 0)} requests limited ({count(plans.throttled)} from throttling) · {count(plans.overageRequests)} extras billed for {formatMoney(plans.overageCents)}</>}</p>
+    </section>}
+    {!plans && usage?.starterBill && <p className="small-note">Starter · {count(usage.starterBill.accounts)} paying · {count(usage.starterBill.rateLimitedRequests)} requests above plan limit · {formatMoney(usage.starterBill.grossCents)} before credits.</p>}
     {offer.trialLimit !== undefined && <p className="small-note">{offer.trialLimit === 0 ? 'New signups closed. Current customers continue receiving service.' : 'Up to ' + count(offer.trialLimit) + ' new trials each week.'}</p>}
+    {offer.status === 'active' && <OfferComparison key={offer.id} game={game} offer={offer} canAct={canAct} onQueue={onQueue} />}
     <div className="offer-overview-columns"><div className="offer-overview-limits">
     {growth && limit && <section className="offer-growth" aria-label="Growth limited by" data-growth-limit={limit.id}>
       <h4>Growth limited by</h4>
-      <p className="offer-growth-sentence"><strong>{growthLimitSentence(growth, limit)}</strong>. {limit.detail}</p>
+      <p className="offer-growth-sentence"><strong>{growthLimitSentence(growth, limit)}</strong>{limit.id !== 'signup-limit' && <>. {limit.detail}</>}</p>
       <GrowthFix limit={limit} onTab={onTab} onOpenPanel={onOpenPanel} />
       <details className="offer-growth-all"><summary>All limits</summary>
         <ul>{growth.limits.map(item => <li key={item.id} data-binding={item.id === limit.id || undefined}><strong>{item.label}</strong>{item.trialsPerWeek !== null ? ` · ${count(item.trialsPerWeek)} trials a week` : ''}. {item.detail}</li>)}</ul>
@@ -209,7 +231,18 @@ function OverviewPart({ game, row, onTab, onOpenPanel, canAct, onQueue }: OfferP
       </details>)}
     </section>}
     </div>
-    {offer.status === 'active' && <OfferComparison key={offer.id} game={game} offer={offer} canAct={canAct} onQueue={onQueue} />}
+  </div>;
+}
+
+function PlansPart(props: OfferPartProps) {
+  const { game, row: { offer, details }, canAct, onQueue } = props;
+  return <div className="offer-part offer-plans" data-offer-part="plans">
+    <section className="plan-block" aria-labelledby={offer.id + '-terms'}>
+      <h4 id={offer.id + '-terms'}>{offer.kind === 'basic-chat' ? 'Pro price and terms' : 'Price and terms'}</h4>
+      <TermsForm key={[offer.id, details.contract.weeklyPriceCents, details.contract.allowance].join(':')} {...props} kind={offer.kind as PlayerProductKind} current={details} />
+    </section>
+    {offer.status === 'deploying' ? <p className="small-note">Signup controls open after deployment.</p>
+      : <OfferAccessControls key={JSON.stringify([offer.id, offer.trialLimit, offer.starter, offer.tierPolicy, offer.planInvitation])} game={game} offer={offer} canAct={canAct} onQueue={onQueue} />}
   </div>;
 }
 
@@ -222,13 +255,12 @@ function SettingsPart(props: OfferPartProps) {
   const deploying = offer.status === 'deploying';
   return <div className="offer-part offer-settings" data-offer-part="settings">
     <div className="offer-settings-column">
-      <section aria-labelledby={offer.id + '-terms'}><h4 id={offer.id + '-terms'}>Price and terms</h4><TermsForm key={offer.id + '-terms'} {...props} kind={offer.kind as PlayerProductKind} current={details} /></section>
-      {!deploying && <OfferAccessControls key={[offer.id, offer.trialLimit, offer.starter?.weeklyPriceCents, offer.starter?.allowance, offer.planInvitation?.week].join(':')} game={game} offer={offer} canAct={canAct} onQueue={onQueue} />}
-      <section aria-labelledby={offer.id + '-status'} className="offer-status-actions"><h4 id={offer.id + '-status'}>Pause or retire</h4>
+      <button type="button" className="offer-link-button" onClick={() => onTab('plans')}>Manage prices and signups in Plans</button>
+      <section aria-labelledby={offer.id + '-status'} className="offer-status-actions" data-interrupt={offer.status === 'active' || undefined}><h4 id={offer.id + '-status'}>Pause or retire</h4>
         {deploying ? <p className="small-note">Pausing opens when deployment finishes.</p>
           : <ActionControl game={game} payload={{ kind: 'set_product_paused', productId: offer.id, paused: offer.status !== 'paused' }} label={offer.status === 'paused' ? 'Resume ' + offer.name : 'Pause ' + offer.name} canAct={canAct} onQueue={onQueue} compact />}
         {offer.status === 'paused' ? <><p className="small-note">Service and new trials are paused. Cloud, payroll and installed hardware bills continue.</p><RetireProductControl {...props} product={offer} /></>
-          : !deploying && <p className="small-note">Pause an offer first to retire it once its customers have left.</p>}
+          : !deploying && <p className="small-note">Pausing interrupts paid service and current trials. Close signups in Plans to keep serving existing customers.</p>}
       </section>
     </div>
     <div className="offer-settings-column">
@@ -270,9 +302,10 @@ export function OfferBillingPart(props: PanelProps & { offerId: string; onOpenPa
 }
 
 /** One offer's Settings page on its own, for links and checks that need only Settings. */
-export function OfferSettingsPart(props: PanelProps & { offerId: string; onOpenPanel: (panel: StudioPanelId) => void }) {
+export function OfferSettingsPart(props: PanelProps & { offerId: string; tab?: 'plans' | 'settings'; onOpenPanel: (panel: StudioPanelId) => void }) {
   const row = offerRows(props.game).find(item => item.offer.id === props.offerId);
-  return row ? <SettingsPart {...props} row={row} onTab={() => undefined} /> : null;
+  const Part = props.tab === 'plans' ? PlansPart : SettingsPart;
+  return row ? <Part {...props} row={row} onTab={() => undefined} /> : null;
 }
 
 function ModelPart(props: OfferPartProps & { candidateId: string | null; onCandidate: (id: string | null) => void }) {
@@ -332,6 +365,7 @@ function SelectedOffer(props: PanelProps & { row: OfferRow; tab: OfferTab; onTab
       }}>{item.label}</button>)}</div>
     <div role="tabpanel" id={offer.id + '-panel'} aria-labelledby={tabId(tab)} tabIndex={0} className="offer-tabpanel">
       {tab === 'overview' && <OverviewPart {...props} />}
+      {tab === 'plans' && <PlansPart {...props} />}
       {tab === 'settings' && <SettingsPart {...props} />}
       {tab === 'billing' && <BillingPart {...props} />}
       {tab === 'model' && <ModelPart {...props} />}
