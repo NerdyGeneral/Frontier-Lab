@@ -1,3 +1,4 @@
+import { REVIEW_LIMIT } from '../modules/offer-results';
 import { validTierPolicy, planKey } from '../modules/tier-rules';
 import { MAX_WEEKLY_TRIAL_LIMIT, validStarterTerms, validStarterBill } from '../modules/offer-access';
 import { RESOURCE_SCALE as U } from '../contracts/types';
@@ -56,6 +57,33 @@ export function assertUsageMeter(usage: WeeklyUsage): UsageMeter {
  * with the other saved records of that week, never with a re-run of today's formulas. */
 export function assertWave2MarketState(state: GameState, content: GameContent): void {
   const { company, models, products, markets } = state.slices;
+  check(markets.priceReviews === undefined, 'Unsettled renewal review.');
+  for (const [id, row] of Object.entries(markets.movements ?? {})) {
+    check(products.offers[id]?.companyId === state.playerCompanyId && row.week === state.week, 'Stale customer movement.');
+    for (const n of [row.gained, row.lost, row.upgraded, row.downgraded, row.expired, row.priceExits, row.priceDowngrades,
+      row.nextCancellations, row.net, row.extras, row.credits]) checkedInteger(n);
+    checkedInteger(row.nextSwitches, 'plan change', false);
+    if (row.bridge) {
+      const b = row.bridge;
+      for (const n of [b.previous, b.newAccounts, b.cancellations, b.switches, b.price, b.extras, b.credits]) checkedInteger(n, 'bill change', false);
+      check(b.previous + b.newAccounts + b.cancellations + b.switches + b.price + b.extras + b.credits === row.net, 'Revenue change does not reconcile.');
+    }
+  }
+  if (markets.reviews !== undefined) {
+    check(Array.isArray(markets.reviews) && markets.reviews.length <= REVIEW_LIMIT, 'Invalid forecast history.');
+    const seen = new Set<string>();
+    for (const r of markets.reviews) {
+      checkedInteger(r.start); checkedInteger(r.startCash); checkedInteger(r.through);
+      check(typeof r.commandId === 'string' && r.commandId.length > 0 && r.commandId.length <= 200 && !seen.has(r.commandId)
+        && products.offers[r.offerId]?.companyId === state.playerCompanyId && [2, 4, 8].includes(r.weeks)
+        && r.start <= state.week && r.through === Math.min(state.week, r.start + r.weeks), 'Invalid forecast period.');
+      seen.add(r.commandId);
+      for (const totals of [r.actual, r.projected]) {
+        checkedInteger(totals.trials); checkedInteger(totals.accounts); checkedInteger(totals.bills);
+        checkedInteger(totals.profit, 'forecast operating profit', false); checkedInteger(totals.cash, 'forecast cash change', false);
+      }
+    }
+  }
   const ownCompany = (id: string) => check(Object.hasOwn(company.companies, id), 'Market record has an unknown company.');
   for (const product of Object.values(products.offers)) {
     if (product.trialLimit !== undefined) check(Number.isSafeInteger(product.trialLimit) && product.trialLimit >= 0 && product.trialLimit <= MAX_WEEKLY_TRIAL_LIMIT, 'Invalid weekly trial cap.');
@@ -186,6 +214,17 @@ export function assertWave2MarketState(state: GameState, content: GameContent): 
       const { starter: lower, pro } = plans;
       for (const n of [plans.throttled, plans.overageRequests, plans.overageCents]) checkedInteger(n);
       bps(plans.satisfactionBps);
+      if (plans.service !== undefined) {
+        const { wanted, included, optional, qualityBps, primaryQualityBps, workSaved } = plans.service;
+        for (const n of [wanted, included, optional, workSaved]) checkedInteger(n);
+        bps(qualityBps); bps(primaryQualityBps);
+        const covered = included ? Math.min(10000, mulDiv(lower.served, 10000, included)) : 10000;
+        check(wanted === lower.accounts * 50 && included >= lower.accounts * 10 && included + optional <= wanted
+          && optional <= lower.accounts * 10 && lower.requests + plans.throttled === included + optional
+          && lower.fulfillmentBps === covered && plans.satisfactionBps === covered
+          && lower.creditsCents === mulDiv(starter?.grossCents ?? 0, 10000 - covered, 10000, 'nearest')
+          && plans.overageRequests === Math.max(0, lower.served - included), 'Starter service or credits differ from the signed allowance.');
+      }
       check(lower.accounts === (starter?.accounts ?? 0) && pro.accounts + lower.accounts === usage.paidAccounts
         && lower.requests + (starter?.rateLimitedRequests ?? 0) === lower.accounts * 50
         && lower.requests + pro.requests === usage.segments?.reduce((n, row) => n + row.requestedExchanges, 0)

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CommandPayload, ProductOffer } from '../contracts/types';
 import { formatMoney, formatUnits } from '../core/math';
+import { forecastTotals } from '../modules/offer-results';
 import { compareOfferChange, servingComparisonChange, type Horizon } from '../modules/offer-comparison';
 import { SimulationClient } from '../persistence/simulation-client';
 import { ActionControl } from './components';
@@ -11,7 +12,7 @@ import type { PanelProps } from './panels';
 type Mode = 'draft' | 'reallocate' | 'rent' | 'terms' | 'model' | 'signups';
 type Comparison = Awaited<ReturnType<typeof compareOfferChange>>;
 
-export function OfferComparison({ game, offer, canAct, onQueue, draft }: Pick<PanelProps, 'game' | 'canAct' | 'onQueue'> & { offer: ProductOffer; draft?: CommandPayload | null }) {
+export function OfferComparison({ game, offer, canAct, onQueue, draft, title }: Pick<PanelProps, 'game' | 'canAct' | 'onQueue'> & { offer: ProductOffer; draft?: CommandPayload | null; title?: string }) {
   const pro = game.slices.products.contracts[offer.contractId];
   const servingModel = game.slices.products.deployments[offer.deploymentId].modelId;
   const [mode, setMode] = useState<Mode>(draft !== undefined ? 'draft' : 'reallocate');
@@ -66,7 +67,7 @@ export function OfferComparison({ game, offer, canAct, onQueue, draft }: Pick<Pa
   }
 
   return <details className="offer-more offer-compare">
-    <summary>{mode === 'draft' ? 'Compare these plan settings' : 'Compare an offer change'}</summary>
+    <summary>{mode === 'draft' ? title ?? 'Compare these plan settings' : 'Compare an offer change'}</summary>
     <div className="forecast-controls">
     {mode !== 'draft' && <>
     <label className="line-control">Change to compare<select value={mode} onChange={event => { setMode(event.target.value as Mode); setStatus(undefined); }}>
@@ -89,7 +90,10 @@ export function OfferComparison({ game, offer, canAct, onQueue, draft }: Pick<Pa
     {visibleStatus && <p role="status" className="small-note">{visibleStatus.text}</p>}
     {result && <>
       <ForecastTable comparison={result} week={game.week} />
-      <ActionControl game={game} canAct={canAct} onQueue={onQueue} payload={change} label="Schedule compared change" compact />
+      <ActionControl game={game} canAct={canAct} onQueue={onQueue} review={{
+        offerId: offer.id, weeks, projected: forecastTotals(result.alternative),
+      }} payload={change} label="Schedule compared change" compact />
+      <p className="small-note">Find the actual outcome in Results after Week {game.week + weeks}. The last six scheduled forecasts are saved. Later decisions can change the outcome.</p>
     </>}
   </details>;
 }
@@ -99,16 +103,35 @@ function ForecastTable({ comparison, week }: { comparison: Comparison; week: num
   type Row = Comparison['current'];
   type Display = (value: number) => string;
   const cu: Display = n => formatUnits(n) + ' CU';
+  const pct: Display = n => (n / 100).toFixed(1) + '%';
+  const points: Display = n => (n / 100).toFixed(1) + ' pp';
+  const work: Display = n => formatUnits(n) + ' CUw';
+  const progress = (item: Row['projects'][number] | undefined) => !item ? '—' : item.finish !== null ? 'Finished W' + item.finish + (item.available ? ' · usable W' + item.available : '')
+    : item.blocked ? 'No compute progress' : item.progress + '% of compute done';
+  const projects = [...new Set([...current.projects, ...alternative.projects].map(row => row.id))].map(id => ({
+    before: current.projects.find(row => row.id === id), after: alternative.projects.find(row => row.id === id),
+  }));
   const metrics: [string, (row: Row) => number | null, Display, Display?][] = [
     ['Paying customers at end', row => row.accounts, String],
     ['New trials', row => row.totalTrials, String],
     ['Average new trials per week', row => row.totalTrials / weeks, n => n.toLocaleString('en-US', { maximumFractionDigits: 2 })],
     ['Lowest paid fulfillment', row => row.minPaidService, n => (n / 100).toFixed(1) + '%', n => (n / 100).toFixed(1) + ' pp'],
+    ['Lowest Starter satisfaction', row => row.starter, pct, points],
+    ['Lowest Pro fulfillment', row => row.pro, pct, points],
+    ['Lowest paid answer accuracy', row => row.quality, pct, points],
+    ['Left before price increase', row => row.exitCount, String],
+    ['Switched to Starter at renewal', row => row.downgrades, String],
     ['Offer revenue after credits', row => row.bills, formatMoney],
     ['Cumulative operating profit', row => row.profit, formatMoney],
     ['Average weekly cash change', row => Math.round(row.cash / weeks), formatMoney],
     ['Unpaid bills at end', row => row.arrears, formatMoney],
     ['Serving at end', row => row.serving, cu],
+    ['Spare trial slots at end', row => row.slots, n => String(n) + (n >= 5000 ? '+' : '')],
+    ['Work per 1,000 paid requests at end', row => row.workPerThousand, work],
+    ['Weeks on fallback', row => row.fallbackWeeks, String],
+    ['Work saved with compact models', row => row.workSaved, work],
+    ['Research at end', row => row.research, cu],
+    ['Research work', row => row.researchWork, work],
     ['Training at end', row => row.training, cu],
     ['Training and evaluation work', row => row.trainingWork, n => formatUnits(n) + ' CUw'],
     ['Estimated training weeks remaining', row => row.trainingWeeks, String],
@@ -117,14 +140,20 @@ function ForecastTable({ comparison, week }: { comparison: Comparison; week: num
     <p className="forecast-payback"><strong>{unchangedProfit ? 'Same cumulative profit throughout' : breakEvenWeek
       ? 'Break-even in Week ' + breakEvenWeek : 'No sustained break-even within ' + weeks + ' weeks'}</strong>
       {' · '}Compared with keeping your current plan. Operating profit covers the whole lab and excludes financing and capital purchases.</p>
+    {projects.map(({ before, after }) => after?.blocked && before && !before.blocked ?
+      <p key={after.id} className="workload-warning">{after.name} would receive no research compute during these {weeks} weeks. Current plan · {progress(before)}.</p> : null)}
     <table className="compact-table forecast-table"><caption>Forecast from Week {week + 1} to {week + weeks}</caption>
       <thead><tr><th scope="col">Metric</th><th scope="col">Current plan</th><th scope="col">With change</th><th scope="col">Difference</th></tr></thead>
       <tbody>{metrics.map(([label, value, show, delta = show]) => {
         const a = value(current), b = value(alternative);
+        if (a === null && b === null || (!a && !b && ['Weeks on fallback', 'Work saved with compact models', 'Left before price increase', 'Switched to Starter at renewal'].includes(label))) return null;
         const diff = a === null || b === null ? null : b - a;
         return <tr key={label}><th scope="row">{label}</th><td>{a === null ? '—' : show(a)}</td><td>{b === null ? '—' : show(b)}</td>
           <td data-changed={!!diff || undefined}>{diff === null ? '—' : diff === 0 ? '0' : (diff > 0 ? '+' : '−') + delta(Math.abs(diff))}</td></tr>;
-      })}</tbody>
+      })}{projects.map(({ before, after }) => <tr key={before?.id ?? after?.id}>
+        <th scope="row">{before?.name ?? after?.name}</th><td>{progress(before)}</td><td>{progress(after)}</td>
+        <td data-changed={before?.work !== after?.work || undefined}>{before && after ? work(after.work - before.work) : '—'}</td>
+      </tr>)}</tbody>
     </table>
   </>;
 }

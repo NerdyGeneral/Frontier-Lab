@@ -254,14 +254,16 @@ test('Change model compares the current and candidate models and offers Swap now
 });
 
 test('a new offer shows its overlap with existing offers before it is created', () => {
-  const game = late(), html = render(game);
+  const game = late();
+  assert.doesNotMatch(render(game), /aria-label="Kind of offer"/, 'The unvisited builder should do no work');
+  const html = render(game, { launch: { intentId: 1, modelId: game.slices.products.deployments[ownOffer(game, 'basic-chat').deploymentId].modelId, offerDraft: { price: '12', allowance: '100', workload: 'general' } } });
   const part = html.slice(html.indexOf('id="offers-new"'));
   assert.match(part, /aria-label="Kind of offer"/);
   const deploy = action('Deploy Basic Chat');
   assert.ok(deploy.payload && deploy.payload.kind === 'deploy_product');
   const draft = deploy.payload as Extract<CommandPayload, { kind: 'deploy_product' }>;
   const overlap = previewOfferOverlap(game, game.playerCompanyId, { productKind: 'basic-chat', modelId: draft.modelId, priceCents: draft.priceCents, allowance: draft.allowance, workload: 'general' }, CONTENT)!;
-  assert.ok(overlap.draftSegments.length > 0, 'the default model is one that can serve Basic Chat');
+  assert.ok(overlap.draftSegments.length > 0, 'the selected model can serve Basic Chat');
   const body = text(part);
   assert.match(body, new RegExp(`Overlap with your offers ${overlap.trialsPerWeek.netNew >= 0 ? '\\+' : '-'}${Math.abs(overlap.trialsPerWeek.netNew)} trials a week for the company: ${overlap.trialsPerWeek.before} now, ${overlap.trialsPerWeek.after} with this offer`));
   for (const item of overlap.overlaps.filter(entry => entry.sharedSegments.length)) assert.match(body, new RegExp(`${item.offerName} shares ${item.sharedSegments.length} of ${overlap.draftSegments.length} segments`));

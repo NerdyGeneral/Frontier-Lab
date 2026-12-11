@@ -1,3 +1,4 @@
+import { paidServiceBps } from './tier-rules';
 import { CLOUD_RULES, SPOT_DEMAND_TABLE } from '../content/industry/cloud-market';
 import { INDUSTRY_SLOT_EFFECTS } from '../content/industry/industry-slots';
 import type { AutomationId, SlotAssignment } from '../contracts/fleet';
@@ -26,7 +27,7 @@ function capacityOrder(state: GameState, owner: string, content: GameContent, au
   const fleet = state.slices.compute.fleets[owner], allocation = fleet.allocation;
   if (automation === 'compute-allocation') {
     const underServed = Object.values(state.slices.products.lastUsage).some(usage => usage.week === state.week
-      && state.slices.products.offers[usage.productId]?.companyId === owner && usage.fulfillmentBps < 9500);
+      && state.slices.products.offers[usage.productId]?.companyId === owner && paidServiceBps(usage) < 9500);
     const spare = fleet.cloudCU + fleet.ownedCU - allocation.serving - allocation.development - allocation.research;
     if (underServed && spare >= U / 4) return { kind: 'allocate_compute', ...allocation, serving: allocation.serving + Math.min(spare, 4 * U) };
     return;

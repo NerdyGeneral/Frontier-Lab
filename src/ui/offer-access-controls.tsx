@@ -98,7 +98,7 @@ export function OfferAccessControls({ game, offer, canAct, onQueue }: Pick<Panel
         <div className="offer-choice-row" role="group" aria-label="Reduce Starter requests">
           {([0, 25, 50] as const).map(n => <button type="button" key={n} disabled={!canAct} aria-pressed={n === throttle} onClick={() => setThrottle(n)}>{n ? 'Cut ' + n + '%' : 'No throttling'}</button>)}
         </div>
-        <p className="small-note">Fallback runs first. If serving capacity is still short, Starter limits drop for the week. Cuts increase churn. Severe cuts also reduce trust.</p>
+        <p className="small-note">Fallback runs first. Throttling cuts extras first. Missed included requests earn credits, increase cancellations and can lower trust.</p>
       </section>}
     </div>
     {invalid && <p role="status">Check the trial cap, Starter price, request limit and extra rate.</p>}

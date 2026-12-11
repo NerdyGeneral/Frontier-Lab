@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { GameState, ProductOffer } from '../contracts/types';
+import { weakestServiceBps } from '../modules/tier-rules';
 import { CONTENT } from '../content/catalog';
 import { formatMoney, formatUnits } from '../core/math';
 import type { StudioIntent, StudioPanelId } from '../core/studio-tasks';
@@ -102,10 +103,10 @@ export function offersRequestFor(game: GameState, requestedPanel: StudioPanelId 
 
 interface OfferRow { offer: ProductOffer; details: ProductDetails; growth: OfferGrowthLimit | null; modelName: string; revenueCents: number | null; servingCents: number | null }
 
-function offerRows(game: GameState): OfferRow[] {
+function offerRows(game: GameState, only?: string): OfferRow[] {
   const costs = game.slices.compute.modelServingCosts;
   const weekCosts = costs && costs.week === game.week && costs.companyId === game.playerCompanyId ? costs.lines : null;
-  return playerOffers(game).map(offer => {
+  return playerOffers(game).filter(offer => !only || offer.id === only).map(offer => {
     const details = getProductView(game, offer.id, CONTENT);
     const usage = details.usage?.week === game.week ? details.usage : null;
     return { offer, details, growth: offer.retiredWeek === undefined ? getOfferGrowthLimit(game, offer.id, CONTENT) : null,
@@ -162,6 +163,42 @@ function GrowthFix({ limit, onTab, onOpenPanel }: { limit: GrowthLimit; onTab: (
   return <p className="offer-growth-fix">{sentence} {button && <button type="button" className="offer-link-button" onClick={button.run}>{button.label}</button>}</p>;
 }
 
+function OfferActivity({ game, offer }: { game: GameState; offer: ProductOffer }) {
+  const activity = game.slices.markets.movements?.[offer.id];
+  const review = game.slices.markets.reviews?.findLast(r => r.offerId === offer.id && (r.through > r.start || game.queuedCommands.some(c => c.id === r.commandId)));
+  const bridge = activity?.bridge;
+  const previous = !bridge && activity ? game.slices.products.invoices.find(row => row.productId === offer.id && row.week === activity.week - 1) : null;
+  const priorBill = bridge?.previous ?? previous?.amountCents;
+  const signed = (n: number) => (n > 0 ? '+' : '') + formatMoney(n);
+  return <>
+    {activity && <section className="offer-movement" aria-label="Subscriber changes">
+      <div><strong>Week {activity.week}</strong> <span>+{count(activity.gained)} new</span><span>{count(activity.upgraded)} upgraded</span>
+        <span>{count(activity.downgraded)} downgraded</span><span>{count(activity.lost)} left</span><span>{count(activity.expired)} trials expired</span></div>
+      {!!(activity.priceExits || activity.priceDowngrades) && <p className="small-note">Before the new price took effect, {count(activity.priceExits)} left and {count(activity.priceDowngrades)} moved to Starter. Both are counted above.</p>}
+      {priorBill !== undefined && <details className="offer-more">
+        <summary>Why revenue changed · {signed(activity.net - priorBill)}</summary>
+        <dl className="offer-bridge">
+          <div><dt>Previous bill</dt><dd>{formatMoney(priorBill)}</dd></div>
+          {bridge && ([
+            ['New subscribers', bridge.newAccounts], ['Cancellations', bridge.cancellations], ['Plan changes', bridge.switches],
+            ['Price changes', bridge.price], ['Change in extras', bridge.extras], ['Change in credits', bridge.credits],
+          ] as const).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{signed(value)}</dd></div>)}
+          {previous && <>
+            <div><dt>Change before credits</dt><dd>{signed(activity.net + activity.credits - previous.grossCents)}</dd></div>
+            <div><dt>Change in credits</dt><dd>{signed(previous.creditsCents - activity.credits)}</dd></div>
+          </>}
+          <div><dt>This bill</dt><dd>{formatMoney(activity.net)}</dd></div>
+        </dl>
+        <p className="small-note">{bridge ? 'Conversions and invitations after service affect the next bill. Price reviews happen before service.'
+          : 'The previous invoice has no subscriber movement history. The full breakdown starts next week.'}</p>
+      </details>}
+    </section>}
+    {review && <p className="small-note">{review.through === review.start + review.weeks
+      ? 'Week ' + review.through + ' forecast review · Lab profit ' + formatMoney(review.projected.profit) + ' forecast, ' + formatMoney(review.actual.profit) + ' actual. See Results for the breakdown.'
+      : 'Tracking through Week ' + (review.start + review.weeks) + ' · ' + (review.through - review.start) + ' of ' + review.weeks + ' weeks complete.'}</p>}
+  </>;
+}
+
 function OverviewPart({ game, row, onTab, onOpenPanel, canAct, onQueue }: OfferPartProps) {
   const { offer, details, growth } = row;
   const insights = getProductGrowthInsights(game, details);
@@ -179,11 +216,12 @@ function OverviewPart({ game, row, onTab, onOpenPanel, canAct, onQueue }: OfferP
       <Metric label="New trial demand">{wanted === undefined ? '—' : count(wanted)}</Metric>
       <Metric label="Spare trial slots">{spare == null ? '—' : count(spare) + (spare >= 5000 ? '+' : '')}</Metric>
       <Metric label={'Billed revenue' + (usage ? ' · week ' + usage.week : '')}>{usage ? formatMoney(usage.billedCents) : 'None yet'}</Metric>
-      <Metric label="Requests completed">{usage ? percent(usage.fulfillmentBps) : 'None yet'}</Metric>
+      <Metric label={plans ? "Lowest plan fulfillment" : "Requests completed"}>{usage ? percent(weakestServiceBps(usage)) : 'None yet'}</Metric>
     </Metrics>
+    <OfferActivity game={game} offer={offer} />
     {plans && <section className="tier-results">
       <table className="compact-table"><caption>Paid service by plan · Week {usage!.week}</caption>
-        <thead><tr><th scope="col">Plan</th><th scope="col">Model</th><th scope="col">Accounts</th><th scope="col">Served / requested</th><th scope="col">Fulfilled</th><th scope="col">Credits</th><th scope="col">Revenue</th></tr></thead>
+        <thead><tr><th scope="col">Plan</th><th scope="col">Model</th><th scope="col">Accounts</th><th scope="col">{plans.service ? "Served / allowed" : "Served / requested"}</th><th scope="col">{plans.service ? "Included filled" : "Fulfilled"}</th><th scope="col">Credits</th><th scope="col">Revenue</th></tr></thead>
         <tbody>{(['starter', 'pro'] as const).map(id => {
           const tier = plans[id];
           return <tr key={id}><th scope="row">{id === 'starter' ? 'Starter' : 'Pro'}</th>
@@ -192,6 +230,11 @@ function OverviewPart({ game, row, onTab, onOpenPanel, canAct, onQueue }: OfferP
             <td>{formatMoney(tier.creditsCents)}</td><td>{formatMoney(tier.billedCents)}</td></tr>;
         })}</tbody>
       </table>
+      {plans.service && plans.starter.accounts > 0 && <p className="small-note"><strong>Starter</strong> · {count(plans.service.wanted)} wanted · {count(plans.service.included)} included · {count(plans.service.optional)} optional · {count(plans.starter.requests)} allowed · {count(plans.starter.served)} delivered</p>}
+      {plans.service && (plans.fallback || plans.service.workSaved > 0) && <p className="small-note">
+        Compact routing saved {formatUnits(plans.service.workSaved)} CUw of requested work.
+        {plans.fallback && <> Estimated regular-answer accuracy · {percent(plans.service.primaryQualityBps)} on the primary, {percent(plans.service.qualityBps)} on fallback.</>}
+      </p>}
       <p className="small-note">{plans.fallback && 'Automatic fallback used. '}{plans.starter.accounts > 0 &&
         <>Starter satisfaction {percent(plans.satisfactionBps)} · {count(usage?.starterBill?.rateLimitedRequests ?? 0)} requests limited ({count(plans.throttled)} from throttling) · {count(plans.overageRequests)} extras billed for {formatMoney(plans.overageCents)}</>}</p>
     </section>}
@@ -297,13 +340,13 @@ function BillingPart({ game, row, belowPx = 0 }: OfferPartProps) {
 
 /** One offer's Billing page on its own, for checks that need only Billing. */
 export function OfferBillingPart(props: PanelProps & { offerId: string; onOpenPanel: (panel: StudioPanelId) => void }) {
-  const row = offerRows(props.game).find(item => item.offer.id === props.offerId);
+  const row = offerRows(props.game, props.offerId)[0];
   return row ? <BillingPart {...props} row={row} onTab={() => undefined} /> : null;
 }
 
 /** One offer's Settings page on its own, for links and checks that need only Settings. */
 export function OfferSettingsPart(props: PanelProps & { offerId: string; tab?: 'plans' | 'settings'; onOpenPanel: (panel: StudioPanelId) => void }) {
-  const row = offerRows(props.game).find(item => item.offer.id === props.offerId);
+  const row = offerRows(props.game, props.offerId)[0];
   const Part = props.tab === 'plans' ? PlansPart : SettingsPart;
   return row ? <Part {...props} row={row} onTab={() => undefined} /> : null;
 }
@@ -450,6 +493,8 @@ export function OffersScreen(props: StudioSectionScreenProps) {
   // A link, task or handoff opens the tab that holds its part; after that the tab is the player's to change.
   const [screenTab, setScreenTab] = useScreenTab<OffersTab>(offersTabFor(target?.part ?? home), jump);
   // The appliance desk is built the first time its tab opens, then stays mounted like the other parts.
+  const [newOpened, setNewOpened] = useState(screenTab === 'new');
+  if (screenTab === 'new' && !newOpened) setNewOpened(true);
   const [appliancesOpened, setAppliancesOpened] = useState(screenTab === 'appliances');
   if (screenTab === 'appliances' && !appliancesOpened) setAppliancesOpened(true);
 
@@ -530,7 +575,7 @@ export function OffersScreen(props: StudioSectionScreenProps) {
     </section>
     <section className="sites-section offers-part" {...screenPanel(OFFERS_PART_ANCHOR.new, screenTab === 'new')}>
       <h3 id="offers-new-heading" className="visually-hidden">New offer</h3>
-      <NewOffer {...props} kind={newKind} onKind={setNewKind} firstOffer={!rows.length} />
+      {newOpened && <NewOffer {...props} kind={newKind} onKind={setNewKind} firstOffer={!rows.length} />}
     </section>
     <section className="sites-section offers-part offers-appliances" {...screenPanel(OFFERS_PART_ANCHOR.appliances, screenTab === 'appliances')}>
       <h3 id="offers-appliances-heading" className="visually-hidden">Private appliances</h3>

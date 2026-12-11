@@ -30,7 +30,7 @@ export interface StudioInlineReviewProps {
  * Absent (Classic), controls call their ordinary onQueue. */
 export interface StudioCommandFlow {
   /** Pauses, checks the quote against the state the player saw, then queues. */
-  submit: (payload: CommandPayload, quotedState: GameState) => Promise<StudioCommandAcknowledgement>;
+  submit: (payload: CommandPayload, quotedState: GameState, review?: import('../contracts/offer-results').OfferExpectation) => Promise<StudioCommandAcknowledgement>;
   /** Pauses the clock while the player reads an inline confirmation. */
   pause: () => void;
   viewQueue: () => void;

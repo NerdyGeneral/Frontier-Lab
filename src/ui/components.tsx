@@ -371,9 +371,10 @@ export function nameResearchIds(message: string): string {
 /** A panel's primary action. In Studio it acts in place: a command that earns
  * a confirmation expands one directly beneath the button, and the outcome
  * stays beside the button while the form remains usable for the next action. */
-export function ActionControl({ game, payload, label, canAct, onQueue, emptyReason, extraDisabled = false, compact = false, taskAction }: {
+export function ActionControl({ game, payload, label, canAct, onQueue, review, emptyReason, extraDisabled = false, compact = false, taskAction }: {
   game: GameState; payload: CommandPayload | null; label: string; canAct: boolean;
-  onQueue: (payload: CommandPayload) => void; emptyReason?: string; extraDisabled?: boolean; compact?: boolean;
+  review?: import('../contracts/offer-results').OfferExpectation;
+  onQueue: (payload: CommandPayload, review?: import('../contracts/offer-results').OfferExpectation) => void; emptyReason?: string; extraDisabled?: boolean; compact?: boolean;
   /** Names the job this control performs (for example "hire-staff"). */
   taskAction?: string;
 }) {
@@ -402,10 +403,10 @@ export function ActionControl({ game, payload, label, canAct, onQueue, emptyReas
   useEffect(() => { if (confirmationOpen) confirmRef.current?.focus({ preventScroll: true }); }, [confirmationOpen]);
 
   async function schedule(next: CommandPayload, quotedState: GameState) {
-    if (!flow) { onQueue(next); return; }
+    if (!flow) { onQueue(next, review); return; }
     setPending(true); setOutcome(null);
     try {
-      const acknowledgement = await flow.submit(next, quotedState);
+      const acknowledgement = await flow.submit(next, quotedState, review);
       if (acknowledgement.status === 'accepted') {
         setConfirming(null);
         setOutcome({ status: 'accepted', commandId: acknowledgement.commandId, effectiveWeek: acknowledgement.effectiveWeek, label: commandLabel(next) });
@@ -416,7 +417,7 @@ export function ActionControl({ game, payload, label, canAct, onQueue, emptyReas
 
   function press() {
     if (!payload) return;
-    if (!flow) { onQueue(payload); return; }
+    if (!flow) { onQueue(payload, review); return; }
     setOutcome(null);
     if (reviewReason) {
       flow.pause();

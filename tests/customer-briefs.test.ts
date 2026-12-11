@@ -7,6 +7,7 @@ import { CUSTOMER_BRIEFS } from '../src/content/customer-briefs';
 import type { BriefId, OptionalBriefId } from '../src/contracts/customer-briefs';
 import { RESOURCE_SCALE as U, type CommandPayload, type GameState } from '../src/contracts/types';
 import { advanceWeek, createInitialState, previewCommand, submitCommand, validateState, withdrawQueuedCommand } from '../src/core/engine';
+import { nextDecisionStop, DEFAULT_DECISION_CLOCK_POLICY } from '../src/core/decision-clock';
 import { selectStudioResults } from '../src/core/studio-results';
 import { deserializeState, serializeState } from '../src/core/snapshot';
 import { briefPaymentId, getCustomerBriefSpotlight } from '../src/modules/customer-briefs';
@@ -292,6 +293,21 @@ test('a shared deployment falls back before throttling and protects Pro during a
   assert.equal(limited.pro.fulfillmentBps, 10000);
   assert.ok(limited.starter.fulfillmentBps > 0 && limited.starter.fulfillmentBps < 10000);
   assert.equal(limited.overageCents, 0);
+  assert.equal(limited.service!.included, limited.starter.accounts * access.starter.allowance);
+  assert.equal(limited.service!.optional, limited.starter.accounts * 10);
+  assert.equal(limited.satisfactionBps, Math.floor(limited.starter.served * 10000 / limited.service!.included));
+  const heavierCut = step(queue(queue(s, { ...run.fleet.allocation, kind: 'allocate_compute', serving: 115 * U }), {
+    kind: 'set_offer_access', trialLimit: access.trialLimit, productId, starter: access.starter, tierPolicy: { ...policy, throttlePercent: 50 },
+  }));
+  const cut = heavierCut.slices.products.lastUsage[productId].plans!;
+  assert.ok(cut.starter.requests < limited.starter.requests);
+  assert.equal(cut.starter.served, limited.starter.served);
+  assert.equal(cut.starter.creditsCents, limited.starter.creditsCents);
+  assert.equal(cut.starter.billedCents, limited.starter.billedCents);
+  assert.equal(cut.satisfactionBps, limited.satisfactionBps);
+  assert.ok(heavierCut.slices.products.lastUsage[productId].fulfillmentBps >= 9500);
+  assert.match(nextDecisionStop(s, heavierCut, { ...DEFAULT_DECISION_CLOCK_POLICY, projects: false, research: false,
+    deadlines: false, opportunities: false, incidents: false, world: false }, s.week)?.reason ?? '', /Starter.*included requests/);
   assert.ok(limited.starter.creditsCents > 0);
   assert.equal(limited.starter.billedCents + limited.pro.billedCents, usage.billedCents);
   assert.deepEqual(reload(low), low);
@@ -327,5 +343,9 @@ test('limits make a Pro invitation attractive without silently changing a signed
   const usage = s.slices.products.lastUsage[productId];
   assert.ok(usage.starterBill!.rateLimitedRequests > 0);
   assert.equal(usage.starterBill!.grossCents, usage.starterBill!.accounts * 600);
-  assert.equal(step(s).slices.products.lastUsage[productId].starterBill, undefined);
+  const movement = s.slices.markets.movements![productId];
+  const remaining = step(s).slices.products.lastUsage[productId].starterBill!;
+  assert.ok(movement.upgraded > 0 && remaining.accounts > 0);
+  assert.equal(remaining.grossCents, remaining.accounts * 600);
+  assert.ok(remaining.accounts + movement.upgraded <= usage.starterBill!.accounts);
 });

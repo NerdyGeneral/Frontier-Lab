@@ -1,3 +1,4 @@
+import { weakestServiceBps } from './tier-rules';
 import { CONTENT } from '../content/catalog';
 import { conversationAdmissionBps, SEGMENT_BY_ID } from '../content/wave2-market';
 import type { CommandPayload, GameCommand, GameContent, GameState, MarketsSlice, ModuleContext, ProductKind, ProductOffer, Rejection, SegmentDefinition } from '../contracts/types';
@@ -63,7 +64,7 @@ export function getOfferDemandBreakdown(state: Readonly<GameState>, offerId: str
   const market = state.slices.markets as MarketsSlice, offers = liveOffers(state), usage = state.slices.products.lastUsage[offer.id];
   const segments = segmentForProduct(offer.kind).map(segment => {
     const eligible = offer.trialLimit !== 0 && offerEligible(state, offer, segment, content);
-    const { factors, rateBps } = conversionFactors(state, market, offer, segment, content, usage?.fulfillmentBps ?? BPS);
+    const { factors, rateBps } = conversionFactors(state, market, offer, segment, content, usage ? weakestServiceBps(usage) : BPS);
     const shopping = mulDiv(segment.shoppingBps, marketOpportunityDemandMultiplierBps(state, segment.id, state.week + 1), BPS);
     const shoppers = Math.floor((segmentOutsideCount(state, market, segment, state.week) * shopping + (market.shopperCarry[segment.id] ?? 0)) / BPS);
     const shortlist = segmentShortlist(state, market, offers, segment, content);

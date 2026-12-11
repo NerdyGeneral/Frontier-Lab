@@ -1,5 +1,7 @@
 'use client';
 
+import type { OfferExpectation } from '../contracts/offer-results';
+import { withOfferReview } from '../modules/offer-results';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GovernmentsPanel, WorldConsortiumsPanel, WorldContainmentPanel, WorldCrisisPanel, WorldTendersPanel } from './lazy-panels';
 import { getStudioSection, type StudioSectionId } from '../core/studio-navigation';
@@ -429,7 +431,7 @@ export default function FrontierLab() {
     setSessionMode('acquiring'); setHydrated(false); setSessionAttempt(attempt => attempt + 1);
   }
 
-  function submitTaskCommand(payload: CommandPayload, expectedState?: GameState): Promise<import('../core/studio-tasks').StudioCommandAcknowledgement> {
+  function submitTaskCommand(payload: CommandPayload, expectedState?: GameState, review?: OfferExpectation): Promise<import('../core/studio-tasks').StudioCommandAcknowledgement> {
     if (!canAct || transferRef.current || taskGateRef.current.busy) {
       return Promise.resolve({ status: 'rejected', reason: 'You cannot make changes yet. Check for an action in progress, a save problem, or another tab running this lab.' });
     }
@@ -444,7 +446,7 @@ export default function FrontierLab() {
           const reason = result.reason?.message ?? 'This action could not be scheduled.';
           setError(reason); resolve({ status: 'rejected', reason }); return;
         }
-        commit(result.state); setError('');
+        commit(review ? withOfferReview(result.state, result.commandId, review) : result.state); setError('');
         const effectiveWeek = result.state.week + 1;
         setNotice('Queued for Week ' + effectiveWeek + ': ' + commandLabel(submittedPayload) + '.');
         resolve({ status: 'accepted', commandId: result.commandId, effectiveWeek });
@@ -453,7 +455,7 @@ export default function FrontierLab() {
     });
   }
 
-  function queue(payload: CommandPayload) { void submitTaskCommand(payload); }
+  function queue(payload: CommandPayload, review?: OfferExpectation) { void submitTaskCommand(payload, review ? game : undefined, review); }
 
   function withdraw(commandId: string) {
     if (!canAct || transferRef.current || runningRef.current || taskGateRef.current.busy) {

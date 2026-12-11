@@ -161,6 +161,23 @@ export function CapacityChange({ game, canAct, paused, onApplyPlan, onWithdraw }
   const withdrawal = useMemo(() => selectCapacityWithdrawal(game, CONTENT), [game]);
   const fleet = game.slices.compute.fleets[game.playerCompanyId];
   const total = view.proposed.totalCU, shown = view.proposed.allocation;
+  const affected: string[] = [];
+  function warn(category: keyof Allocation, title: string) {
+    if (shown[category] >= view.current.allocation[category]) return;
+    affected.push(title + (shown[category] === 0 ? ' will have no compute.' : ' may slow down as capacity falls to ' + formatUnits(shown[category]) + ' CU.'));
+  }
+  for (const job of Object.values(game.slices.research.projects)) {
+    if (job.companyId === game.playerCompanyId && job.status === 'running' && job.completedWork < job.requiredWork)
+      warn('research', CONTENT.research.find(item => item.id === job.researchId)?.name ?? 'Research');
+  }
+  for (const run of Object.values(game.slices.models.trainingRuns)) {
+    if (run.companyId === game.playerCompanyId && run.status === 'running' && run.completedWork < run.requiredWork)
+      warn('development', 'Training from ' + (game.slices.models.versions[run.baseModelId]?.name ?? run.id));
+  }
+  for (const run of Object.values(game.slices.models.evaluationRuns)) {
+    if (run.companyId === game.playerCompanyId && run.status === 'running' && run.completedWork < run.requiredWork)
+      warn('development', 'Evaluation of ' + (game.slices.models.versions[run.modelId]?.name ?? run.id));
+  }
   const bounds = computeAllocationBounds(total, shown);
   const idleCU = Math.max(0, total - allocationTotal(shown));
   const effectiveWeek = game.week + 1;
@@ -261,6 +278,7 @@ export function CapacityChange({ game, canAct, paused, onApplyPlan, onWithdraw }
         <div className="table-scroll"><table className="compact-table capacity-compare"><caption className="visually-hidden">This week compared with next week</caption>
           <thead><tr><th scope="col">Compute</th><th scope="col">This week</th><th scope="col">Week {effectiveWeek}</th></tr></thead>
           <tbody>{rows.map(row => <tr key={row.label} data-changed={row.changed || undefined}><th scope="row">{row.label}</th><td>{row.before}</td><td><strong>{row.after}</strong></td></tr>)}</tbody></table></div>
+        {affected.length > 0 && <ul className="capacity-warnings" aria-label="Affected projects">{affected.map((message, i) => <li key={i}>{message}</li>)}</ul>}
         {view.autoReduction && <p className="capacity-fit-note" role="status"><Info size={15} aria-hidden="true" />{view.autoReduction}</p>}
         {view.contractShortfallCU > 0 && <p className="bottleneck">Signed contracts need about {formatUnits(view.contractedServingCU)} CU of serving; this leaves them {formatUnits(view.contractShortfallCU)} CU short.</p>}
         {view.changed && rentDelta !== 0 && <p className="capacity-cost-change">Cloud rent {rentDelta > 0 ? 'rises' : 'falls'} by <strong>{formatMoney(Math.abs(rentDelta))}</strong> a week, to {formatMoney(view.weeklyRentAfterCents)}. Known weekly bills: {formatMoney(view.weeklyCostAfterCents)}.</p>}

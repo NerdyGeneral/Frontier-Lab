@@ -1,3 +1,4 @@
+import { weakestServiceBps } from '../modules/tier-rules';
 import type { GameState } from '../contracts/types';
 import { CONTENT } from '../content/catalog';
 import { MARKET_SEGMENTS } from '../content/wave2-market';
@@ -23,7 +24,7 @@ export function getProductGrowthInsights(state: Readonly<GameState>, current: Re
   const newSubscribers = cohorts.filter(cohort => cohort.activeWeek === state.week + 1).reduce((total, cohort) => total + cohort.count, 0);
   const retainedSubscribers = cohorts.filter(cohort => cohort.activeWeek <= state.week).reduce((total, cohort) => total + cohort.count, 0);
   const lastUsage = current.usage?.week === state.week ? current.usage : null;
-  const departedSubscribers = lastUsage ? Math.max(0, lastUsage.paidAccounts - retainedSubscribers) : null;
+  const departedSubscribers = state.slices.markets.movements?.[product.id]?.lost ?? (lastUsage ? Math.max(0, lastUsage.paidAccounts - retainedSubscribers) : null);
   const pools = getCompatibleComputePools(state, companyId, { ...pairedModelExecutionHints(current.primaryModel, current.secondary), category: 'serving' }, CONTENT)
     .sort((a, b) => b.memoryMU - a.memoryMU || a.id.localeCompare(b.id));
   const largestPool = pools[0] ?? null;
@@ -41,7 +42,7 @@ export function getProductGrowthInsights(state: Readonly<GameState>, current: Re
       : operationsSuspended(state, companyId) ? 'Unpaid bills have suspended this company’s operations.'
         : recordedConstraint ? `Week ${state.week} serving constraint: ${recordedConstraint}` : memoryConstraint;
   return { newTrials, newSubscribers, departedSubscribers, lastPaidAccounts: lastUsage?.paidAccounts ?? null,
-    fulfillmentBps: lastUsage?.fulfillmentBps ?? null, nextWeekSubscribers: current.accounts,
+    fulfillmentBps: lastUsage ? weakestServiceBps(lastUsage) : null, nextWeekSubscribers: current.accounts,
     servingAllocationCU: fleet.allocation.serving, requestedWorkCUw: current.forecastWork,
     memoryNeededMU: current.memory, largestPoolMemoryMU: largestPool?.memoryMU ?? 0, largestPoolName: largestPool?.name ?? null,
     constraint, priceNotice, priceAboveEveryConsumerBenchmark };

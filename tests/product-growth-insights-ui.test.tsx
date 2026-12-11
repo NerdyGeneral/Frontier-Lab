@@ -87,24 +87,24 @@ test('a real memory-limited company gets connected-pool evidence even with fully
   assert.equal(canonicalStateHash(state), before);
 });
 
-test('the $100 price plateau is shown as a price benchmark fact, without inventing a capacity cap', t => {
-  const expensive = paidScenario(4, 10000, 40), lowerPrice = paidScenario(4, 1200, 40);
+test('an unaffordable $100 offer can lose all demand without a capacity cap', t => {
+  const expensive = paidScenario(4, 10000, 8), lowerPrice = paidScenario(4, 1200, 8);
   const current = getProductView(expensive.state, expensive.productId, CONTENT), affordable = getProductView(lowerPrice.state, lowerPrice.productId, CONTENT);
   const before = canonicalStateHash(expensive.state), insight = getProductGrowthInsights(expensive.state, current);
   assert.equal(current.contract.allowance, 500); assert.equal(affordable.contract.allowance, 500);
-  assert.ok(current.accounts < 60); assert.ok(affordable.accounts > 200);
-  assert.equal(insight.fulfillmentBps, 10000); assert.ok(insight.newTrials > 0);
+  assert.equal(current.accounts, 0); assert.ok(affordable.accounts > 50);
+  assert.equal(insight.lastPaidAccounts, 0); assert.equal(insight.newTrials, 0);
   assert.ok(insight.requestedWorkCUw < insight.servingAllocationCU / 2);
   assert.ok(insight.memoryNeededMU < insight.largestPoolMemoryMU / 2);
   assert.equal(insight.constraint, null); assert.equal(insight.priceAboveEveryConsumerBenchmark, true);
   assert.match(insight.priceNotice!, /\$100.*\$8–\$30/);
   assert.match(render(expensive.state), /data-product-growth="price"/);
   assert.equal(canonicalStateHash(expensive.state), before);
-  t.diagnostic(JSON.stringify({ afterWeeks: 40, servingCU: 4, allowancePerAccount: 500, expensive: { price: 100, customers: current.accounts, trials: current.trialAccounts, workCUw: current.forecastWork / U, memoryMU: current.memory / U }, lowerPrice: { price: 12, customers: affordable.accounts, trials: affordable.trialAccounts } }));
+  t.diagnostic(JSON.stringify({ afterWeeks: 8, servingCU: 4, allowancePerAccount: 500, expensive: { price: 100, customers: current.accounts, trials: current.trialAccounts, workCUw: current.forecastWork / U, memoryMU: current.memory / U }, lowerPrice: { price: 12, customers: affordable.accounts, trials: affordable.trialAccounts } }));
 });
 
 test('a serving-grant explanation requires a current matching usage receipt', () => {
-  const base = paidScenario(4, 10000, 40), run = new NaturalBusinessCampaign(base.state, 'caps-stale-receipt');
+  const base = paidScenario(4, 1200, 8), run = new NaturalBusinessCampaign(base.state, 'caps-stale-receipt');
   run.queue({ kind: 'allocate_compute', serving: 0, development: 0, research: 0 }); run.step();
   const current = getProductView(run.state, base.productId, CONTENT), before = canonicalStateHash(run.state);
   assert.match(getProductGrowthInsights(run.state, current).constraint!, /Week .* serving constraint:/);

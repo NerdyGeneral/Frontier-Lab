@@ -1,3 +1,4 @@
+import { paidServiceBps } from './tier-rules';
 import { servingModelBinding } from './serving-model-binding';
 import { OPTIONAL_BRIEF_IDS, type BriefBinding, type BriefId, type CustomerBrief, type OptionalBriefId } from '../contracts/customer-briefs';
 import { RESOURCE_SCALE as U, type DomainResult, type GameCommand, type GameContent, type GameState, type LedgerFact, type ModuleContext, type Rejection, type WorkRequest } from '../contracts/types';
@@ -199,7 +200,7 @@ function measureDelivery(game: Readonly<GameState>, ctx: ModuleContext, brief: C
     const grant = ctx.resources.computeGrants.find(item => item.requestId === BURST_REQUEST)?.hardwareEffectiveCUw ?? 0;
     const product = game.slices.products.offers[brief.targetId!], usage = game.slices.products.lastUsage[brief.targetId!];
     const live = product && productRuntimeActive(game, product) && usage?.week === ctx.week;
-    const billed = live ? usage.billedCents : 0, fulfillment = live ? usage.fulfillmentBps : 0;
+    const billed = live ? usage.billedCents : 0, fulfillment = live ? paidServiceBps(usage) : 0;
     return { qualifies: grant === U && billed > 0 && fulfillment >= 8500, feedback: 'Burst ' + formatUnits(grant) + '/1 CUw · Regular service ' + (fulfillment / 100) + '% · ' + formatMoney(billed) + ' billed.' };
   }
   if (brief.id === 'lean-service') {

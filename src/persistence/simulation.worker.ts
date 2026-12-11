@@ -1,3 +1,4 @@
+import { freezeDeep } from '../core/canonical';
 import { forecastPaths, type Forecast, type ForecastInput } from '../modules/offer-comparison';
 import type { GameState, TickResult } from '../contracts/types';
 import { advanceWeek } from '../core/engine';
@@ -19,7 +20,9 @@ context.onmessage = async ({ data }) => {
     }
     if (data.kind === 'forecast') {
       if (!data.input) throw new Error('Missing forecast options.');
-      context.postMessage({ id: data.id, forecast: await forecastPaths(state, data.input) });
+      const forecast = await forecastPaths(freezeDeep(state), data.input);
+      retained = { id: data.id, state };
+      context.postMessage({ id: data.id, forecast });
       return;
     }
     if (data.kind === 'snapshot') {

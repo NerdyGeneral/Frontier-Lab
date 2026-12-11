@@ -29,6 +29,7 @@ export class SimulationClient {
         }
         this.pending.delete(data.id);
         if (data.result?.accepted) this.retained = { id: data.id, state: data.result.state };
+        if (data.forecast) this.retained = { id: data.id, state: operation.state };
         operation.onReply(data);
       };
       this.worker.onerror = fail;
@@ -42,7 +43,8 @@ export class SimulationClient {
     const id = ++this.id;
     return new Promise(resolve => {
       this.pending.set(id, { onReply: resolve, state, kind, input });
-      this.send(id, input ? { id, state, kind, input } : this.retained?.state === state ? { id, kind, reuse: this.retained.id } : { id, state, kind });
+      const request = input ? { id, kind, input } : { id, kind };
+      this.send(id, this.retained?.state === state ? { ...request, reuse: this.retained.id } : { ...request, state });
     });
   }
 

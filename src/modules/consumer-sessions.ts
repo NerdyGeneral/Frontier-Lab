@@ -1,3 +1,4 @@
+import { paidServiceBps } from './tier-rules';
 import type { ConsumerSessionHistory, ConsumerSessionProfile } from '../contracts/wave18-sessions';
 import type { SegmentDefinition, SegmentUsage, WeeklyUsage } from '../contracts/types';
 import { mulDiv } from '../core/math';
@@ -36,6 +37,7 @@ export function sessionInputTokens(profile: ConsumerSessionProfile, rows: readon
 
 export function retainedAccounts(survivors: number, usage: WeeklyUsage, starter: boolean) {
   const tier = usage.plans && (starter ? usage.plans.starter : usage.plans.pro);
+  if (tier && usage.plans?.service) return mulDiv(survivors, tier.fulfillmentBps, 10000);
   return tier?.requests ? mulDiv(survivors, tier.served, tier.requests) : mulDiv(survivors, usage.paidExecutedWork, usage.paidRequestedWork);
 }
 
@@ -53,5 +55,5 @@ export function sessionChurnRelief(usage: WeeklyUsage, segment: SegmentDefinitio
   const row = usage.segments?.find(item => item.segmentId === segment.id);
   if (!usage.consumerSessions || !row?.sessionHistory || !row.accounts) return 0;
   const relief = mulDiv(baseChurnBps, SESSION_PROFILES[usage.consumerSessions.profile].churnReliefBps, 10000);
-  return mulDiv(mulDiv(relief, row.sessionHistory.accounts, row.accounts), usage.fulfillmentBps, 10000);
+  return mulDiv(mulDiv(relief, row.sessionHistory.accounts, row.accounts), paidServiceBps(usage), 10000);
 }

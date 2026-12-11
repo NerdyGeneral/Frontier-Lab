@@ -121,6 +121,7 @@ export function TermsForm({ game, canAct, onQueue, kind, current }: PanelProps &
     {servingCU !== null && <p className={needsServing ? 'bottleneck' : 'small-note'}>
       <strong>Serving next week: {formatUnits(servingCU)} CU.</strong>{needsServing && ' Basic Chat needs serving compute before customers can try it.'}
     </p>}
+    {current && !isApi && cents !== null && cents > current.contract.weeklyPriceCents && <p className="workload-warning">Subscribers review the increase before billing. Some may leave or choose an affordable Starter plan. Signed Starter prices stay fixed.</p>}
     <ActionControl game={game} payload={payload} label={current ? 'Update price and allowance' : 'Deploy ' + productName(kind)} taskAction={!current && !isApi ? 'launch-basic-chat' : undefined} canAct={canAct} onQueue={onQueue}
       extraDisabled={!changed || needsServing} emptyReason={problem ?? (!model && !current ? 'Complete a separate capability test before launching.' : undefined)} />
     {!current && !isApi && taskActions && <div className="studio-journey-actions"><button type="button" className="studio-surface-button" onClick={reviewCapacity}>{needsServing ? 'Set serving compute' : 'Review people and compute'}</button></div>}

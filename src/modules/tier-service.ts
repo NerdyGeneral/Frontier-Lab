@@ -11,7 +11,7 @@ import { overageAllowance } from './tier-rules';
 export function paidTraffic(product: ProductOffer, cohorts: CustomerCohort[], allowance: number, throttle = 0) {
   const profile = product.sessionProfile;
   let weightedTokens = 0, requests = 0, historyMemory = 0, throttled = 0;
-  let starterRequests = 0, overageRequests = 0, overageCents = 0;
+  let included = 0, optional = 0, starterRequests = 0, overageRequests = 0, overageCents = 0;
   const bill = { accounts: 0, grossCents: 0, rateLimitedRequests: 0 };
   const segments: SegmentUsage[] = segmentForProduct(product.kind).map(segment => {
     let accounts = 0, requestedExchanges = 0;
@@ -23,6 +23,8 @@ export function paidTraffic(product: ProductOffer, cohorts: CustomerCohort[], al
       let limit = allowance;
       if (starter) {
         const normal = starter.allowance + overageAllowance(starter);
+        included += starter.allowance * count;
+        optional += (normal - starter.allowance) * count;
         limit = Math.max(1, Math.floor(normal * (100 - throttle) / 100));
         const extra = Math.max(0, limit - starter.allowance) * count;
         throttled += (normal - limit) * count;
@@ -46,7 +48,7 @@ export function paidTraffic(product: ProductOffer, cohorts: CustomerCohort[], al
     requests += requestedExchanges;
     return { segmentId: segment.id, accounts, requestedExchanges, requestedWork: 0, errorBps: 0, ...(profile ? { sessionHistory: history } : {}) };
   });
-  return { starterBill: bill.accounts ? bill : undefined, starterRequests, proRequests: requests - starterRequests,
+  return { included, optional, starterBill: bill.accounts ? bill : undefined, starterRequests, proRequests: requests - starterRequests,
     throttled, overageRequests, overageCents, retainedInput: requests ? Math.floor(weightedTokens / requests) : 0, segments, historyMemory };
 }
 
@@ -55,29 +57,31 @@ export interface PlanDemand {
   starterModelId: string; proModelId: string; fallback: boolean; protectPro: boolean;
   starterWork: number; proWork: number; proAccounts: number; proPrice: number;
   traffic: Traffic;
+  qualityBps: number; primaryQualityBps: number; workSaved: number;
 }
 
 /** Unserved included usage earns credits. Extra requests are served last on
  * Starter and only completed extras are billed, at their signed blended rate. */
 export function settlePlans(d: PlanDemand, granted: number): PlanUsage {
-  const { starterBill: bill, starterRequests, proRequests, throttled, overageRequests: extras, overageCents: value } = d.traffic;
+  const { included, optional, starterBill: bill, starterRequests, proRequests, throttled, overageRequests: extras, overageCents: value } = d.traffic;
   const work = d.proWork + d.starterWork;
   const proGrant = d.protectPro ? Math.min(granted, d.proWork) : work ? mulDiv(granted, d.proWork, work) : 0;
   const share = (grant: number, cost: number) => cost ? mulDiv(grant, 10000, cost) : 10000;
-  const proBps = share(proGrant, d.proWork), starterBps = share(granted - proGrant, d.starterWork);
+  const proBps = share(proGrant, d.proWork);
   const served = d.starterWork ? mulDiv(starterRequests, granted - proGrant, d.starterWork) : 0;
-  const included = starterRequests - extras;
+  const starterBps = Math.min(10000, share(served, included));
   const overageRequests = Math.max(0, served - included);
   const overageCents = extras ? mulDiv(value, overageRequests, extras, 'nearest') : 0;
-  const row = (modelId: string, accounts: number, requests: number, served: number, fulfillmentBps: number, price: number, extra = 0, coverage = fulfillmentBps): TierResult => {
-    const creditsCents = mulDiv(price, 10000 - coverage, 10000, 'nearest');
+  const row = (modelId: string, accounts: number, requests: number, served: number, fulfillmentBps: number, price: number, extra = 0): TierResult => {
+    const creditsCents = mulDiv(price, 10000 - fulfillmentBps, 10000, 'nearest');
     return { modelId, accounts, requests, served, fulfillmentBps, creditsCents, billedCents: price - creditsCents + extra };
   };
-  const dissatisfaction = throttled ? mulDiv(throttled, 10000, starterRequests + throttled) : 0;
+
   return {
-    starter: row(d.starterModelId, bill?.accounts ?? 0, starterRequests, served, starterBps, bill?.grossCents ?? 0, overageCents,
-      extras ? Math.min(10000, mulDiv(served, 10000, included)) : starterBps),
+    service: { wanted: (bill?.accounts ?? 0) * SEGMENT_BY_ID.casual.exchanges, included, optional,
+      qualityBps: d.qualityBps, primaryQualityBps: d.primaryQualityBps, workSaved: d.workSaved },
+    starter: row(d.starterModelId, bill?.accounts ?? 0, starterRequests, served, starterBps, bill?.grossCents ?? 0, overageCents),
     pro: row(d.proModelId, d.proAccounts, proRequests, d.proWork ? mulDiv(proRequests, proGrant, d.proWork) : 0, proBps, d.proPrice * d.proAccounts),
-    fallback: d.fallback, throttled, overageRequests, overageCents, satisfactionBps: Math.max(0, starterBps - dissatisfaction),
+    fallback: d.fallback, throttled, overageRequests, overageCents, satisfactionBps: starterBps,
   };
 }

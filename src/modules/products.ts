@@ -1,3 +1,5 @@
+import { rememberFor } from '../core/canonical';
+import { CONTENT } from '../content/catalog';
 import { applyOfferAccess, validateOfferAccess } from './offer-access';
 import { servingModelBinding } from './serving-model-binding';
 import { basicChatOpeningBlocker, newBasicChatOpening } from './basic-chat-opening';
@@ -98,6 +100,11 @@ export function productBehaviorMeter(model: ModelVersion, technicalErrorBps: num
     falseRefusalBps: guardrailFalseRefusalBps(baseline.falseRefusalBps, technicalErrorBps, guardrail) };
 }
 export function productDemand(state: Readonly<GameState>, product: ProductOffer, content: GameContent, week: number) {
+  const measure = () => measureDemand(state, product, content, week);
+  return content === CONTENT && state.slices.products.offers[product.id] === product
+    ? rememberFor(state, 'product-demand:' + week + ':' + product.id, measure) : measure();
+}
+function measureDemand(state: Readonly<GameState>, product: ProductOffer, content: GameContent, week: number) {
   const contract = state.slices.products.contracts[product.contractId];
   const primaryModel = state.slices.models.versions[state.slices.products.deployments[product.deploymentId].modelId];
   const model = routedModel(state, product, primaryModel);
@@ -187,6 +194,9 @@ export function productDemand(state: Readonly<GameState>, product: ProductOffer,
   const paidWork = segments.reduce((n, row) => checkedAdd(n, row.requestedWork), 0);
   const secondary = compact && (fallback || (starterModel === compact && starterRequests)) ? compact : undefined;
   const planDemand: PlanDemand | undefined = starterBill || policy || product.starter ? { traffic, proAccounts, proPrice: contract.weeklyPriceCents,
+    qualityBps: 10000 - executionErrorBps(proModel, SEGMENT_BY_ID.regular, features, documentBonusBps),
+    primaryQualityBps: 10000 - executionErrorBps(model, SEGMENT_BY_ID.regular, features, documentBonusBps),
+    workSaved: Math.max(0, measured(model).work * (proRequests + starterRequests) - paidWork),
     proWork, starterWork: paidWork - proWork, starterModelId: starterModel.id, proModelId: proModel.id, fallback, protectPro: !!policy?.protectPro } : undefined;
   return { contract, planDemand, secondary, starterBill, subscriptionGrossCents, model, primaryModel, features, meter, paidMeter, retainedInput, historyMemory, accounts, trials, trialAccounts, paidWork, trialWork, memory: checkedAdd(memory, historyMemory + (secondary ? compactMemory : 0)), segments, retrieval, documentBonusBps, workload };
 }

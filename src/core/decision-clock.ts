@@ -186,7 +186,17 @@ export const CORE_DECISION_STOP_RULES: readonly DecisionStopRule[] = [
     return deadline ? { reason: `${deadline.label} is due in Week ${deadline.week}. Review delivery before advancing.`, target: deadline.target } : null;
   } },
   { id: 'product-service', order: 1400, policy: 'service', check: (state, _content, _policy, { before }) => {
-    const service = Object.values(state.slices.products.lastUsage).find(u => u.week === state.week && u.paidAccounts > 0 && u.fulfillmentBps < 9500
+    for (const u of Object.values(state.slices.products.lastUsage)) {
+      if (u.week !== state.week || !u.plans || state.slices.products.offers[u.productId]?.companyId !== state.playerCompanyId) continue;
+      for (const id of ['starter', 'pro'] as const) {
+        const tier = u.plans[id], previous = before.slices.products.lastUsage[u.productId]?.plans?.[id];
+        if (tier.accounts && tier.fulfillmentBps < 9500 && (!previous?.accounts || previous.fulfillmentBps >= 9500)) {
+          const name = state.slices.products.offers[u.productId].name;
+          return { reason: `${name} ${id === 'starter' ? 'Starter' : 'Pro'} delivered ${Math.floor(tier.fulfillmentBps / 100)}% of included requests. Review capacity and plan limits.`, target: '#capacity-forecast' };
+        }
+      }
+    }
+    const service = Object.values(state.slices.products.lastUsage).find(u => u.week === state.week && !u.plans && u.paidAccounts > 0 && u.fulfillmentBps < 9500
       && state.slices.products.offers[u.productId]?.companyId === state.playerCompanyId
       && (before.slices.products.lastUsage[u.productId]?.fulfillmentBps ?? 10000) >= 9500);
     return service ? { reason: `${state.slices.products.offers[service.productId].name} delivered less than 95% of paid demand. Review capacity.`, target: '#capacity-forecast' } : null;

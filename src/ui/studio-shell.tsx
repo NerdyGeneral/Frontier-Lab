@@ -99,8 +99,8 @@ interface StudioShellProps {
   saveKind?: 'waiting' | 'dirty' | 'saving' | 'saved' | 'failed' | 'memory';
   onToggleRunning: () => void; onStep: () => void; onSpeed: (speed: 1 | 2 | 5) => void;
   plannerEpoch: number; onPause: () => void;
-  onQueue: (payload: CommandPayload) => void;
-  onSubmitTask?: (payload: CommandPayload, expectedState?: GameState) => Promise<StudioCommandAcknowledgement>;
+  onQueue: (payload: CommandPayload, review?: import('../contracts/offer-results').OfferExpectation) => void;
+  onSubmitTask?: (payload: CommandPayload, expectedState?: GameState, review?: import('../contracts/offer-results').OfferExpectation) => Promise<StudioCommandAcknowledgement>;
   onApplyPlan: (draft: StudioPlanDraft, sourceHash: string) => { accepted: boolean; message?: string };
   results?: StudioResultsInbox;
   children: ReactNode;
@@ -136,6 +136,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     if (!isController && results?.ready) issues.push({ key: 'session:observer', title: 'Another tab controls this lab', detail: 'You can look around, but another tab is running the lab. Open Save to take control here.', tone: 'info', action: { label: 'Open session controls', target: { kind: 'save' } } });
     return selectStudioAttention(game, studio.projects, issues);
   }, [game, studio.projects, saveKind, saveMessage, isController, results?.ready]);
+  const priorities = resultAttention.filter(issue => issue.tone === 'warning' && issue.action).slice(0, 3);
   const developmentPlan = useMemo(() => activeDevelopmentPlan(game) ?? Object.values(game.slices.models.developmentPlans ?? {}).filter(plan => plan.status === 'review').at(-1), [game]);
   const brief = useMemo(() => getCustomerBriefSpotlight(game), [game]);
   const gameView = useMemo(() => getGameView(game, CONTENT), [game]);
@@ -1000,8 +1001,8 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
 
   /** The in-place command path behind every panel's primary button. It checks
    * the quote against the state the player saw, pauses, and queues. */
-  async function submitInPlace(payload: CommandPayload, quotedState: GameState): Promise<StudioCommandAcknowledgement> {
-    if (!onSubmitTask) { onQueue(payload); return { status: 'cancelled', reason: '' }; }
+  async function submitInPlace(payload: CommandPayload, quotedState: GameState, review?: import('../contracts/offer-results').OfferExpectation): Promise<StudioCommandAcknowledgement> {
+    if (!onSubmitTask) { onQueue(payload, review); return { status: 'cancelled', reason: '' }; }
     if (!canAct || busy || forceSaveOpen || inFlight.current) {
       return { status: 'rejected', reason: 'Wait for the current action to finish, then try again. This action was not scheduled.' };
     }
@@ -1012,7 +1013,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     onPause(); setCommandError('');
     const request = {}; inFlight.current = request; setSubmitting(true);
     try {
-      const acknowledgement = await onSubmitTask(payload, quotedState);
+      const acknowledgement = await onSubmitTask(payload, quotedState, review);
       if (acknowledgement.status === 'accepted') {
         const command = { id: acknowledgement.commandId, effectiveWeek: acknowledgement.effectiveWeek, payload };
         if (payload.kind === 'prepare_data') setJourneyFocus({ packetId: payload.packetId, command });
@@ -1037,7 +1038,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   flowHandlers.current = { submit: submitInPlace, pause: onPause, viewQueue: viewQueuedDecision, withdraw: onWithdraw, launchSelection };
   const canWithdraw = !!onWithdraw;
   const commandFlow = useMemo<StudioCommandFlow>(() => ({
-    submit: (payload, quotedState) => flowHandlers.current.submit(payload, quotedState),
+    submit: (payload, quotedState, review) => flowHandlers.current.submit(payload, quotedState, review),
     pause: () => flowHandlers.current.pause(),
     viewQueue: () => flowHandlers.current.viewQueue(),
     ...(canWithdraw ? { withdraw: (commandId: string) => flowHandlers.current.withdraw?.(commandId) } : {}),
@@ -1319,7 +1320,12 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
             {resultIntent && <StudioResultCard title={inspectedProject.kind === 'training' ? 'Model ready' : 'Test complete'} identity={inspectedProject.title} summary={inspectedProject.kind === 'training' ? 'Your trained model is ready to inspect. Test it before choosing where to launch.' : 'See this model and its test results.'} action={{ label: inspectedProject.kind === 'training' ? 'View this model' : 'View this report', onClick: () => openEntity(resultIntent) }} />}
             {resultIntent?.kind === 'training-result' && <button type="button" className="studio-surface-button studio-surface-primary" onClick={() => openEntity(resultIntent, true)} disabled={busy}>Test this model<ArrowUpRight size={15} /></button>}
             {finishedModelId && !trainingBaseUnavailableReason(game, finishedModelId) && <button type="button" className="studio-surface-button" onClick={() => continueTraining(finishedModelId)} disabled={busy}>Continue training this version</button>}
-          </StudioInspector> : studio.nextAction.stage !== 'grow' ? <StudioOpeningJourney journey={journey} milestones={studio.milestones} paused={paused} disabled={forceSaveOpen || busy} weeklyBaseCostCents={s.weeklyBaseCostCents} onAction={followJourney} onChooseCandidate={candidateId => setJourneyFocus({ candidateId })} /> : <section className="studio-next-move studio-home-next-move"><span className="studio-eyebrow">YOUR NEXT MOVE</span><div className="studio-next-icon"><Sparkles size={24} strokeWidth={1.5} /></div><h2>{studio.nextAction.title}</h2><p>{studio.nextAction.detail}</p><button className="studio-primary" type="button" onClick={() => { const nextTask = taskForPanel(studio.nextAction.targetPanel); if (nextTask) openTask(nextTask); else openPanel(studio.nextAction.targetPanel); }}>{studio.nextAction.actionLabel}<ArrowUpRight size={16} /></button>{!studio.milestones.every(item => item.complete) && <div className="studio-journey"><h3>{studio.nextAction.stage === 'grow' ? 'Your first launch' : 'The road to your first sale'}</h3><ol>{studio.milestones.map((item, index) => <li key={item.id} className={item.complete ? 'is-done' : ''}><button type="button" onClick={() => openPanel(item.targetPanel)}><span className="studio-journey-step">{item.complete ? <Check size={12} /> : String(index + 1).padStart(2, '0')}</span><span>{item.label}</span>{item.complete ? <CheckCircle2 size={14} /> : <ChevronRight size={14} />}</button></li>)}</ol></div>}<div className="studio-weekly-cost"><Wallet size={17} /><span>Keep the lights on<strong>{formatMoney(s.weeklyBaseCostCents)}<small> / week base costs</small></strong></span></div></section>}
+          </StudioInspector> : studio.nextAction.stage !== 'grow' ? <StudioOpeningJourney journey={journey} milestones={studio.milestones} paused={paused} disabled={forceSaveOpen || busy} weeklyBaseCostCents={s.weeklyBaseCostCents} onAction={followJourney} onChooseCandidate={candidateId => setJourneyFocus({ candidateId })} /> : <section className="studio-next-move studio-home-next-move"><span className="studio-eyebrow">YOUR NEXT MOVE</span><div className="studio-next-icon"><Sparkles size={24} strokeWidth={1.5} /></div><h2>{studio.nextAction.title}</h2><p>{studio.nextAction.detail}</p><button className="studio-primary" type="button" onClick={() => { const nextTask = taskForPanel(studio.nextAction.targetPanel); if (nextTask) openTask(nextTask); else openPanel(studio.nextAction.targetPanel); }}>{studio.nextAction.actionLabel}<ArrowUpRight size={16} /></button>
+            {priorities.length > 0 && <div className="studio-priorities"><h3>Needs attention</h3>{priorities.map(issue =>
+              <button type="button" key={issue.key} onClick={() => followResult(issue.action!.target)}>
+                <strong>{issue.title}</strong><span>{issue.detail}</span><span>{issue.action!.label} <ArrowUpRight size={13} aria-hidden="true" /></span>
+              </button>)}</div>}
+            {!studio.milestones.every(item => item.complete) && <div className="studio-journey"><h3>{studio.nextAction.stage === 'grow' ? 'Your first launch' : 'The road to your first sale'}</h3><ol>{studio.milestones.map((item, index) => <li key={item.id} className={item.complete ? 'is-done' : ''}><button type="button" onClick={() => openPanel(item.targetPanel)}><span className="studio-journey-step">{item.complete ? <Check size={12} /> : String(index + 1).padStart(2, '0')}</span><span>{item.label}</span>{item.complete ? <CheckCircle2 size={14} /> : <ChevronRight size={14} />}</button></li>)}</ol></div>}<div className="studio-weekly-cost"><Wallet size={17} /><span>Keep the lights on<strong>{formatMoney(s.weeklyBaseCostCents)}<small> / week base costs</small></strong></span></div></section>}
         </div>
         <StudioEntryTaskProvider value={activeEntryTask}><StudioResearchApplicationProvider value={researchApplicationSelection}><StudioModelSelectionProvider value={modelSelection}><StudioFleetSelectionProvider value={fleetSelection}><StudioIncidentSelectionProvider value={incidentSelection}><StudioTechnologyTrialSelectionProvider value={technologyTrialSelection}><StudioPatentSelectionProvider value={patentSelection}><StudioIndustrySelectionProvider value={industrySelection}><StudioWorldSelectionProvider value={worldSelection}>
         <DevelopmentNavigationProvider value={developmentNavigation}><StudioDataSelectionProvider value={dataSelection}><StudioTrainingSelectionProvider value={trainingSelection}><StudioDevelopmentSelectionProvider value={developmentSelection}><StudioLaunchSelectionProvider value={launchSelection}><StudioStaffingSelectionProvider value={staffingSelection}><StudioTaskActionsProvider value={mode === 'studio' ? taskActions : null}>

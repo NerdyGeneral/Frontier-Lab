@@ -1,3 +1,4 @@
+import { paidServiceBps } from './tier-rules';
 import type { CompanyAmbitionId, CompanyAmbitionWeek, CompanyAmbitionWeekMetrics, CompanyChapterProof } from '../contracts/company-progression';
 import type { ChapterId } from '../contracts/strategic-variety';
 import type { CampaignCriterion, GameContent, GameState, ModelVersion } from '../contracts/types';
@@ -58,7 +59,7 @@ export function connectedChapterCandidates(state: Readonly<GameState>, content: 
       if (installation) efficiency = { efficient: true, efficiencyReason: route ? 'Paid model routing reduces serving work by at least 5%' : 'A warm paid prefix cache reduces serving work by at least 5%',
         efficiencyInstallationId: installation.id, secondaryModelId: route?.secondaryModelId ?? null };
     }
-    add(product.name, 'product', product.id, model.id, usage.billedCents, usage.fulfillmentBps, efficiency);
+    add(product.name, 'product', product.id, model.id, usage.billedCents, paidServiceBps(usage), efficiency);
   }
   for (const contract of Object.values(state.slices.products.commercialContracts)) {
     if (contract.companyId !== owner || contract.lastUsage?.week !== state.week) continue;
@@ -132,7 +133,7 @@ export function captureCompanyAmbitionWeek(state: Readonly<GameState>, content: 
   // Include every current commitment in reliability, even a service that has no chapter-eligible model.
   for (const product of Object.values(state.slices.products.offers)) {
     const usage = state.slices.products.lastUsage[product.id];
-    if (product.companyId === owner && usage?.week === state.week && usage.paidAccounts > 0) service.push(usage.fulfillmentBps);
+    if (product.companyId === owner && usage?.week === state.week && usage.paidAccounts > 0) service.push(paidServiceBps(usage));
   }
   for (const contract of Object.values(state.slices.products.commercialContracts)) if (contract.companyId === owner && contract.lastUsage?.week === state.week) service.push(contract.lastUsage.serviceBps);
   let hardwareDeliveries = 0, hardwareRevenueCents = 0, hardwareCostCents = 0;

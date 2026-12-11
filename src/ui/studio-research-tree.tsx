@@ -564,6 +564,29 @@ export function StudioResearchTree({ game, canAct, onQueue, onOpenPanel, catalog
   </section>;
 }
 
+/** Explain when the first discoveries are useful. The authored description
+ * above each hint remains the source for exact unlock rules and costs. */
+const discoveryUse: Readonly<Record<string, string>> = {
+  R1: 'Compare candidates before replacing the model behind a paying offer.',
+  R1A: 'Investigate confident mistakes or unnecessary refusals before a launch.',
+  R1B: 'Check whether a cheaper model handles everyday cases well enough for routing.',
+  R2: 'Improve a dataset you expect to reuse across several training runs.',
+  R3: 'Protect progress on long runs when interruptions would be expensive.',
+  R4: 'Save training compute when you plan to adapt several existing models.',
+  R5: 'Improve how a model responds when you have suitable feedback data.',
+  R6: 'Ground a document service in a customer’s own index.',
+  R7: 'Reduce serving demand for a popular offer. Retest the compressed version before switching.',
+  R8: 'Keep a stronger model for difficult requests and move routine work to a cheaper one.',
+  R9: 'Turn repeatable support tasks into a workflow with explicit approval steps.',
+  R10: 'Bill for verified outcomes when a completed task matters more than the number of calls.',
+  R11: 'Let agents choose steps when a fixed workflow is too rigid.',
+  R12: 'Serve a private customer or plan a model release with less downtime.',
+  R13: 'Use a strong teacher to train a smaller candidate for a high-volume plan.',
+  R14: 'Explore larger foundation designs if your hardware can support them.',
+  R15: 'Speed up research when staff time is scarce and compute is available.',
+  R16: 'Use your serving history to compare custom hardware with your current fleet.',
+};
+
 function DiscoveryDetail({ game, canAct, onQueue, onOpenPanel, catalogLock, node, nodes, capacity, openEra, onFocus, detailRef, trialRef, highlightTrialId }: {
   game: GameState; canAct: boolean; onQueue: (payload: CommandPayload) => void; onOpenPanel: StudioResearchTreeProps['onOpenPanel']; catalogLock?: string | null;
   node: TreeNode; nodes: readonly TreeNode[]; capacity: ResearchCapacity; openEra: EraId; onFocus: (id: string) => void;
@@ -592,6 +615,10 @@ function DiscoveryDetail({ game, canAct, onQueue, onOpenPanel, catalogLock, node
       <span className={'discovery-status status-' + node.status}><StatusIcon status={node.status} />{STATUS_LABELS[node.status]}</span>
     </header>
     <p>{node.description}</p>
+    {node.status !== 'complete' && (discoveryUse[node.id] || link || successors.length > 0) && <p className="discovery-impact">
+      {discoveryUse[node.id] ? <><strong>When to use it</strong> · {discoveryUse[node.id]} </> : link ? <><strong>After unlocking</strong> · {link.label}. </> : null}
+      {successors.length > 0 && <>Opens a path to {successors.slice(0, 2).map(next => next.name).join(' and ')}{successors.length > 2 ? ' and ' + (successors.length - 2) + ' more' : ''}.</>}
+    </p>}
     {technology && <ResearchEvidence technology={technology} />}
 
     <section className="discovery-fund" aria-label="Fund it">

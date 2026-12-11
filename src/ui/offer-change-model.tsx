@@ -11,6 +11,7 @@ import { activeSafeRollout, getSafeRolloutStatus, liveTestSkipReason, type SafeR
 import { getModelReleaseGates, getModelTable, type ScorecardUnit } from '../modules/model-scorecard';
 import { previewModelReplacement, type ReplacementPath } from '../modules/offer-insights';
 import { getPreparedReleaseView } from '../modules/prepared-releases';
+import { OfferComparison } from './offer-comparison';
 import { ActionControl, nameResearchIds } from './components';
 import { useFitRows } from './fit-rows';
 import { WorkspacePager } from './workspace-views';
@@ -165,6 +166,8 @@ function ReplacementComparison({ game, canAct, onQueue, offer, preview }: Pick<P
       </tbody>
     </table></div>
     <ul className="offer-gates" aria-label="Release gates">{preview.gates.map(gate => <li key={gate.gate} data-passed={gate.passed}>{gate.passed ? <CircleCheck size={14} aria-hidden="true" /> : <CircleX size={14} aria-hidden="true" />}{gate.label}{gate.reason ? ': ' + gate.reason : ''}</li>)}</ul>
+    {swap.permitted && <OfferComparison key={preview.candidateModelId} game={game} canAct={canAct} offer={offer} onQueue={onQueue}
+      draft={swap.command} title={'Forecast swapping to ' + candidate.name + ' · includes deployment downtime'} />}
     <div className="offer-paths">
       <PathCard game={game} canAct={canAct} onQueue={onQueue} path={swap} title="Swap now" label={'Swap to ' + (candidate?.name ?? 'this model')}
         detail="Replaces the model next week. Service pauses while it deploys; subscriptions get credits for the gap." />
