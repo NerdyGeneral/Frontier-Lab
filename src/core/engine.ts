@@ -17,7 +17,7 @@ import { emptyIndustrySlice } from '../modules/industry-state';
 import { createInitialWorld } from '../modules/world-state';
 import { CONTENT } from '../content/catalog';
 import { validateContent } from '../content/validate';
-import { canonicalStateHash, freezeDeep, canonicalEqual } from './canonical';
+import { canonicalStateHash, cloneFrozenPlain, freezeDeep, canonicalEqual } from './canonical';
 import { createDefaultModules } from './foundation-modules';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
 import { isConditionalLoanPayoff, settledLoanFacts } from './finance';
@@ -337,8 +337,23 @@ function runWeek(state: GameState, content: GameContent, modules: readonly Domai
     // shared across module contexts while facts and resource grants evolve.
     const contentCopy = freezeDeep(structuredClone(content));
     const sharedContent = canReuseReadSnapshot(contentCopy) ? contentCopy : undefined;
+    // Frame entries are owned copies. Share frozen entry views between modules;
+    // the coordinator still builds a new array whenever a grant or fact is added.
+    const frameEntries = new WeakMap<object, object>();
+    const readEntries = <T extends object>(entries: T[]) => entries.map(entry => {
+      const cached = frameEntries.get(entry) as T | undefined;
+      if (cached) return cached;
+      const copy = cloneFrozenPlain(entry);
+      if (!copy) return structuredClone(entry);
+      frameEntries.set(entry, copy);
+      return copy as T;
+    });
     const contextFor = (m: DomainModule, phase: Phase): ModuleContext => freezeDeep({ week: next.week, phase,
-      content: sharedContent ?? structuredClone(content), facts: structuredClone(facts), resources: structuredClone(resources),
+      content: sharedContent ?? structuredClone(content), facts: readEntries(facts), resources: {
+        requests: readEntries(resources.requests), computeGrants: readEntries(resources.computeGrants), staffGrants: readEntries(resources.staffGrants),
+        ...(resources.materialRequests ? { materialRequests: readEntries(resources.materialRequests) } : {}),
+        ...(resources.materialGrants ? { materialGrants: readEntries(resources.materialGrants) } : {}),
+      },
       random: { draw: (key: string) => drawOnce(next.seed, m.id + ':' + key) } });
     for (const phase of PHASES) {
       const beforeFacts = facts.length, beforeEvents = next.nextId;

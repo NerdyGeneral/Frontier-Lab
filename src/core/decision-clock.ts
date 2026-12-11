@@ -192,6 +192,9 @@ export const CORE_DECISION_STOP_RULES: readonly DecisionStopRule[] = [
     return service ? { reason: `${state.slices.products.offers[service.productId].name} delivered less than 95% of paid demand. Review capacity.`, target: '#capacity-forecast' } : null;
   } },
   { id: 'business-service', order: 1500, policy: 'service', check: (state, _content, _policy, { before }) => {
+    const followOn = state.slices.campaign.pilotFollowOn, delivery = followOn?.deliveries.at(-1);
+    if (delivery?.week === state.week && delivery.paidCents === 0 && before.slices.campaign.pilotFollowOn?.deliveries.at(-1)?.paidCents !== 0)
+      return { reason: 'Alder & Finch missed its weekly service commitment. Review the signed model and serving capacity.', target: '#customer-briefs' };
     const business = Object.values(state.slices.products.commercialContracts).find(contract => contract.companyId === state.playerCompanyId
       && contract.lastUsage?.week === state.week && contract.lastUsage.grossCents > 0 && contract.lastUsage.serviceBps < 9500
       && (before.slices.products.commercialContracts[contract.id]?.lastUsage?.serviceBps ?? 10000) >= 9500);

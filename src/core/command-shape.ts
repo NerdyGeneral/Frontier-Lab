@@ -49,7 +49,7 @@ const COMMAND_KIND_TABLE: Readonly<Record<CommandPayload['kind'], true>> = {
   set_cloud_capacity: true, prepare_data: true, set_dataset_archived: true, start_training: true, evaluate_model: true, set_job_paused: true,
   rename_model: true, set_model_archived: true, set_models_archived: true, set_model_offline: true, queue_model_evaluations: true, set_model_pinned: true, set_model_housekeeping: true,
   cancel_lab_job: true, cancel_research_job: true, deploy_product: true,
-  set_product_terms: true, set_product_paused: true, buy_data: true, curate_data: true, deduplicate_data: true, start_research: true,
+  set_offer_access: true, accept_pilot_follow_on: true, set_product_terms: true, set_product_paused: true, buy_data: true, curate_data: true, deduplicate_data: true, start_research: true,
   set_research_paused: true, order_rack: true, install_rack: true, set_rack_parked: true, start_facility: true, fund_facility_stage: true,
   set_facility_paused: true, set_product_features: true, upgrade_product: true, start_agent_job: true, set_agent_job_paused: true,
   review_agent_job: true, recover_agent_job: true, cancel_agent_job: true, install_retrieval: true, sign_business_contract: true,
@@ -347,6 +347,16 @@ export function assertCommandShape(payload: CommandPayload, saved = false): void
       if (Object.keys(payload).sort().join() !== 'jobId,kind') throw new Error('Choose one exact job to cancel.');
       break;
     case 'deploy_product': id(payload.modelId); number(payload.priceCents); number(payload.allowance); if (payload.name !== undefined && !validProductName(payload.name)) throw new Error('Choose a product name of 1–48 characters.'); if (payload.workload !== undefined && !isProductWorkloadId(payload.workload)) throw new Error('Choose a listed customer workload.'); break;
+    case 'set_offer_access':
+      id(payload.productId);
+      if (payload.trialLimit !== null) number(payload.trialLimit);
+      if (payload.starter !== null) {
+        if (!payload.starter || Object.keys(payload.starter).sort().join() !== 'allowance,weeklyPriceCents') throw new Error('Starter requires a price and an allowance.');
+        number(payload.starter.weeklyPriceCents); number(payload.starter.allowance);
+      }
+      if (payload.invite !== undefined && payload.invite !== 'starter' && payload.invite !== 'pro') throw new Error('Choose a plan to invite existing customers to.');
+      break;
+    case 'accept_pilot_follow_on': id(payload.productId); break;
     case 'set_product_terms': id(payload.productId); number(payload.priceCents); number(payload.allowance); break;
     case 'set_product_paused': id(payload.productId); if (typeof payload.paused !== 'boolean') throw new Error('Pause flag is invalid.'); break;
     case 'buy_data': id(payload.catalogId); break;

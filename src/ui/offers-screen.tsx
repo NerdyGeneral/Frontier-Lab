@@ -15,6 +15,8 @@ import { getProductView } from '../modules/products';
 import { formatWorkPoints } from '../modules/workforce-points';
 import { ActionControl, Metric, Metrics } from './components';
 import { AssuredApiPanel } from './assured-api-panel';
+import { OfferAccessControls } from './offer-access-controls';
+import { OfferComparison } from './offer-comparison';
 import { BatchInferencePanel } from './batch-inference-panel';
 import { FeedbackPanel } from './feedback-panel';
 import { FeedbackReviewPanel } from './feedback-review-panel';
@@ -158,7 +160,7 @@ function GrowthFix({ limit, onTab, onOpenPanel }: { limit: GrowthLimit; onTab: (
   return <p className="offer-growth-fix">Cheapest fix: {sentence} {button && <button type="button" className="offer-link-button" onClick={button.run}>{button.label}</button>}</p>;
 }
 
-function OverviewPart({ game, row, onTab, onOpenPanel }: OfferPartProps) {
+function OverviewPart({ game, row, onTab, onOpenPanel, canAct, onQueue }: OfferPartProps) {
   const { offer, details, growth } = row;
   const insights = getProductGrowthInsights(game, details);
   const demand = useMemo(() => getOfferDemandBreakdown(game, offer.id, CONTENT), [game, offer.id]);
@@ -172,6 +174,8 @@ function OverviewPart({ game, row, onTab, onOpenPanel }: OfferPartProps) {
       <Metric label={'Billed revenue' + (usage ? ' · week ' + usage.week : '')}>{usage ? formatMoney(usage.billedCents) : 'None yet'}</Metric>
       <Metric label="Requests completed">{usage ? percent(usage.fulfillmentBps) : 'None yet'}</Metric>
     </Metrics>
+    {usage?.starterBill && <p className="small-note">Starter · {count(usage.starterBill.accounts)} paying · {count(usage.starterBill.rateLimitedRequests)} requests above plan limit · {formatMoney(usage.starterBill.grossCents)} before credits.</p>}
+    {offer.trialLimit !== undefined && <p className="small-note">{offer.trialLimit === 0 ? 'New signups closed. Current customers continue receiving service.' : 'Up to ' + count(offer.trialLimit) + ' new trials each week.'}</p>}
     <div className="offer-overview-columns"><div className="offer-overview-limits">
     {growth && limit && <section className="offer-growth" aria-label="Growth limited by" data-growth-limit={limit.id}>
       <h4>Growth limited by</h4>
@@ -205,6 +209,7 @@ function OverviewPart({ game, row, onTab, onOpenPanel }: OfferPartProps) {
       </details>)}
     </section>}
     </div>
+    {offer.status === 'active' && <OfferComparison key={offer.id} game={game} offer={offer} canAct={canAct} onQueue={onQueue} />}
   </div>;
 }
 
@@ -218,6 +223,7 @@ function SettingsPart(props: OfferPartProps) {
   return <div className="offer-part offer-settings" data-offer-part="settings">
     <div className="offer-settings-column">
       <section aria-labelledby={offer.id + '-terms'}><h4 id={offer.id + '-terms'}>Price and terms</h4><TermsForm key={offer.id + '-terms'} {...props} kind={offer.kind as PlayerProductKind} current={details} /></section>
+      {!deploying && <OfferAccessControls key={[offer.id, offer.trialLimit, offer.starter?.weeklyPriceCents, offer.starter?.allowance, offer.planInvitation?.week].join(':')} game={game} offer={offer} canAct={canAct} onQueue={onQueue} />}
       <section aria-labelledby={offer.id + '-status'} className="offer-status-actions"><h4 id={offer.id + '-status'}>Pause or retire</h4>
         {deploying ? <p className="small-note">Pausing opens when deployment finishes.</p>
           : <ActionControl game={game} payload={{ kind: 'set_product_paused', productId: offer.id, paused: offer.status !== 'paused' }} label={offer.status === 'paused' ? 'Resume ' + offer.name : 'Pause ' + offer.name} canAct={canAct} onQueue={onQueue} compact />}

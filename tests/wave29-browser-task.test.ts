@@ -137,3 +137,18 @@ test('W29-B07: deferred non-week work preserves partial clock progress without c
     clock.dispose();
   }
 });
+
+test('an in-flight background week keeps the gate until its result settles', async () => {
+  const deferred = new BrowserTaskGate();
+  let run!: () => void, complete!: () => void;
+  const work = new Promise<void>(resolve => { complete = resolve; });
+  const schedule = (next: () => void) => { run = next; return () => {}; };
+  assert.equal(deferred.start(schedule, () => work), true);
+  run();
+  assert.equal(deferred.busy, true);
+  assert.equal(deferred.cancel(), false);
+  assert.equal(deferred.start(schedule, () => {}), false);
+  complete();
+  await work;
+  assert.equal(deferred.busy, false);
+});

@@ -1,3 +1,4 @@
+import { validStarterBill } from '../modules/offer-access';
 import { validatedFacilityRate } from '../modules/facility-tariffs';
 import { CANARY_RULES as RULES } from '../content/wave27-canary';
 import { SEGMENT_BY_ID } from '../content/wave2-market';
@@ -141,13 +142,16 @@ export function assertCanaryReceipt(state: GameState, canary: CanaryRelease, rec
   const sourceMeter = canary.meter.source, candidateMeter = canary.meter.candidate;
   check(receipt.eligibleRequests === source.requestedRequests + candidate.requestedRequests
     && candidate.requestedRequests <= Math.floor(receipt.eligibleRequests * canary.shareBps / 10000), 'Canary traffic overlapped the incumbent or exceeded its permitted share.');
+  const starter = receipt.starterBill;
+  if (starter !== undefined) check(state.slices.products.offers[canary.productId]?.kind === 'basic-chat'
+    && validStarterBill(starter, receipt.paidAccounts, source.segments.find(row => row.segmentId === 'casual')?.accounts ?? 0), 'Invalid canary Starter bill.');
   let budget = Math.floor(receipt.candidateBudgetBeforeCUw / candidateMeter.work);
   for (const [index, row] of source.segments.entries()) {
     // The segment's requests are what its accounts asked for, within the stored allowance; the
     // candidate takes its share of them, capped by the remaining allowance.
     const other = candidate.segments[index], total = row.requestedRequests + other.requestedRequests;
     const selected = Math.min(Math.floor(total * canary.shareBps / 10000), budget); budget -= selected;
-    check(row.accounts === other.accounts && total <= row.accounts * canary.allowance && other.requestedRequests === selected,
+    check(row.accounts === other.accounts && total <= row.accounts * (starter && row.segmentId === 'casual' ? Math.max(canary.allowance, 49) : canary.allowance) && other.requestedRequests === selected,
       'Canary assignment changed its deterministic disjoint request cohort or budget cap.');
   }
   check(receipt.sourceRequestedWorkCUw === source.requestedWorkCUw + receipt.trialRequestedWorkCUw
@@ -167,7 +171,7 @@ export function assertCanaryReceipt(state: GameState, canary: CanaryRelease, rec
     const bill = meteredBill(tokens.input, tokens.output, tokens.internal, canary.prices.inputCentsPerMillion, canary.prices.outputCentsPerMillion, receipt.billCarryIn);
     check(receipt.billCarryIn < 1_000_000 && receipt.billCarryOut === bill.remainder && receipt.grossBillCents === bill.cents
       && receipt.creditsCents === 0 && receipt.billedCents === bill.cents, 'Canary API cohorts did not share one exact token-billing carry.');
-  } else check(receipt.billCarryIn === 0 && receipt.billCarryOut === 0 && receipt.grossBillCents === receipt.paidAccounts * canary.priceCents
+  } else check(receipt.billCarryIn === 0 && receipt.billCarryOut === 0 && receipt.grossBillCents === (receipt.paidAccounts - (starter?.accounts ?? 0)) * canary.priceCents + (starter?.grossCents ?? 0)
     && receipt.creditsCents === mulDiv(receipt.grossBillCents, 10000 - fulfillment, 10000, 'nearest')
     && receipt.billedCents === receipt.grossBillCents - receipt.creditsCents, 'Canary subscription was duplicated or its request-based service credit changed.');
   const retained = state.slices.compute.costReports?.[canary.companyId]?.find(item => item.week === receipt.week);
@@ -209,7 +213,7 @@ export function assertCanaryUsage(state: GameState, usage: WeeklyUsage, content:
   check(usage.errorBps === rate(outcomes.confidentError + outcomes.clarification)
     && same(usage.behavior, { confidentErrorBps: rate(outcomes.confidentError), falseRefusalBps: rate(outcomes.falseRefusal) })
     && usage.consumerSessions === undefined && usage.evidence === undefined && usage.guardrail === undefined, 'Canary behavior claimed unexecuted or unsupported protected traffic.');
-  check(usage.grossBillCents === receipt.grossBillCents && usage.creditsCents === receipt.creditsCents && usage.billedCents === receipt.billedCents
+  check(same(usage.starterBill ?? null, receipt.starterBill ?? null) && usage.grossBillCents === receipt.grossBillCents && usage.creditsCents === receipt.creditsCents && usage.billedCents === receipt.billedCents
     && same(usage.trialCompletedIds, receipt.trialCompletedIds), 'The canary observation and unified bill disagree.');
   const expectedSegments = source.segments.map((row, index) => {
     const other = candidate.segments[index], count = row.executedRequests + other.executedRequests;

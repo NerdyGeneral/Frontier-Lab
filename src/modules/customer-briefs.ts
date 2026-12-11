@@ -248,6 +248,10 @@ export function settleBrief(game: Readonly<GameState>, ctx: ModuleContext): Doma
   if (brief.qualifyingWeeks >= brief.requiredWeeks) {
     brief.status = 'completed';
     brief.finishedWeek = ctx.week;
+    if (brief.id === 'consultancy-pilot') {
+      const qualifiedId = ctx.resources.requests.find(request => request.id === PILOT_REQUEST)?.servingModels?.modelIds[0];
+      if (qualifiedId) brief.pilotModelId = qualifiedId;
+    }
     (result.facts ??= []).push({ id: briefPaymentId(game.playerCompanyId, brief.id), companyId: game.playerCompanyId, week: ctx.week, sourceId: 'customer-brief:' + brief.id,
       category: 'revenue', kind: 'receipt', amountCents: brief.feeCents, label: definition.title + ' · customer delivery fee' });
     result.messages = [{ category: 'delivery', message: definition.title + ' delivered. The client paid ' + formatMoney(brief.feeCents) + '.' }];

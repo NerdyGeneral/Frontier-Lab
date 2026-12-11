@@ -56,7 +56,7 @@ function session(t: TestContext) {
     key: (index: number) => [...values.keys()][index] ?? null,
     get length() { return values.size; },
   };
-  Object.defineProperty(globalThis, 'window', { configurable: true, value: { localStorage: storage } });
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: { localStorage: storage, clearTimeout } });
   t.after(() => {
     if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
     else Reflect.deleteProperty(globalThis, 'window');
@@ -95,6 +95,7 @@ function session(t: TestContext) {
 
 test('Next decision adopts guarded stop rules during continuous play and its stop control pauses the run', t => {
   const s = session(t);
+  s.closure.gameRef.current = submitCommand(s.closure.gameRef.current, { kind: 'prepare_data', packetId: 'starter-public' }).state;
   const decisionRunRef: { current: { policy: DecisionClockPolicy; startedWeek: number } | null } = { current: null };
   let active = false;
   let stop: DecisionStop | null = null;
@@ -102,7 +103,7 @@ test('Next decision adopts guarded stop rules during continuous play and its sto
     ...s.closure, CONTENT, decisionPolicy: { ...DEFAULT_DECISION_CLOCK_POLICY }, decisionStartGuard,
     decisionRunRef, setDecisionRunActive: (value: boolean) => { active = value; },
     setDecisionStop: (value: DecisionStop | null) => { stop = value; },
-    toggleRunning: s.toggle,
+    toggleRunning: s.toggle, instantDecision: false, instantTimer: { current: undefined }, setDecisionSummary: () => {},
   };
   const pause = bindCallback('pause', closure);
   const run = bindCallback('runToDecision', { ...closure, pause });
@@ -113,7 +114,8 @@ test('Next decision adopts guarded stop rules during continuous play and its sto
   assert.equal(s.closure.runningRef.current, true, 'Continuous play must stay running when adopting stop rules.');
   assert.equal(s.paused(), false);
   assert.equal(active, true);
-  assert.deepEqual(decisionRunRef.current, { policy: closure.decisionPolicy, startedWeek: s.closure.gameRef.current.week });
+  assert.deepEqual(decisionRunRef.current, { policy: closure.decisionPolicy, startedWeek: s.closure.gameRef.current.week, instant: false,
+    cash: s.closure.gameRef.current.slices.company.companies[s.closure.gameRef.current.playerCompanyId].cashCents, accounts: 0, revenue: 0 });
   assert.equal(stop, null);
   assert.equal(s.closure.gameRef.current.week, 0, 'Changing clock mode does not itself advance the simulation.');
   run();
@@ -223,6 +225,7 @@ test('a weekly result outside supported save capacity is not committed', t => {
   const step = bindCallback('step', {
     ...s.closure, CONTENT, advanceWeek, isBankrupt, SnapshotTooLargeError, persistCurrentGame: s.persist,
     assertSnapshotCapacity: () => { throw new SnapshotTooLargeError(); },
+    document: { hidden: false }, simulation: { current: { request: () => undefined } },
     setError: (value: string) => { message = value; },
     commit: () => assert.fail('The unsaveable weekly result must not replace the current game.'),
     runPaintTask: (_kind: string, _message: string, operation: (state: typeof previous) => void) => operation(previous),

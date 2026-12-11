@@ -85,7 +85,7 @@ export function getOfferDemandBreakdown(state: Readonly<GameState>, offerId: str
 // ---------------------------------------------------------------------------------------------
 // Growth limit
 
-export type GrowthLimitId = 'reach' | 'capacity' | 'price-value' | 'model-gate' | 'market-size';
+export type GrowthLimitId = 'reach' | 'capacity' | 'price-value' | 'model-gate' | 'market-size' | 'signup-limit';
 export interface GrowthLimit {
   id: GrowthLimitId; label: string;
   /** New trials a week this limit allows (null when it does not apply). */
@@ -147,10 +147,14 @@ export function getOfferGrowthLimit(state: Readonly<GameState>, offerId: string,
       fix: eligible.length === demand.segments.length ? null : { action: 'Serve a model that meets the missing segment requirements', liftsTrialsPerWeek: null } },
     { id: 'market-size', label: 'Market size', trialsPerWeek: outside, detail: `${outside} people in this offer’s segments are not yet customers or in a trial.`, fix: null },
   ];
+  if (offer.trialLimit !== undefined) limits.push({ id: 'signup-limit', label: 'Signup limit', trialsPerWeek: offer.trialLimit,
+    detail: offer.trialLimit === 0 ? 'New signups are closed. Paid service and existing trials continue.' : 'You allow up to ' + offer.trialLimit + ' new trials weekly.', fix: null });
   const pick = (trials: number, reach: number, requestedTrials: number, capacityTrials: number): GrowthLimitId | null => {
+    if (offer.trialLimit === 0) return 'signup-limit';
     if (!eligible.length) return 'model-gate';
     if (outside === 0) return 'market-size';
     const candidates: [GrowthLimitId, number][] = [['reach', reach], ['capacity', capacityTrials], ['price-value', requestedTrials]];
+    if (offer.trialLimit !== undefined && offer.trialLimit <= Math.min(reach, requestedTrials, capacityTrials)) return 'signup-limit';
     if (trials >= reach && reach <= requestedTrials) return 'reach';
     return candidates.sort((a, b) => a[1] - b[1])[0][0];
   };

@@ -1,3 +1,4 @@
+import { MAX_WEEKLY_TRIAL_LIMIT, validStarterTerms, validStarterBill } from '../modules/offer-access';
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import type { GameContent, GameState, UsageMeter, WeeklyUsage } from '../contracts/types';
 import { MARKET_SEGMENTS, SEGMENT_BY_ID } from '../content/wave2-market';
@@ -56,6 +57,12 @@ export function assertWave2MarketState(state: GameState, content: GameContent): 
   const { company, models, products, markets } = state.slices;
   const ownCompany = (id: string) => check(Object.hasOwn(company.companies, id), 'Market record has an unknown company.');
   for (const product of Object.values(products.offers)) {
+    if (product.trialLimit !== undefined) check(Number.isSafeInteger(product.trialLimit) && product.trialLimit >= 0 && product.trialLimit <= MAX_WEEKLY_TRIAL_LIMIT, 'Invalid weekly trial cap.');
+    if (product.starter !== undefined) check(product.kind === 'basic-chat' && validStarterTerms(product.starter), 'Invalid Starter plan.');
+    const invite = product.planInvitation;
+    if (invite !== undefined) check(invite && product.kind === 'basic-chat' && Object.keys(invite).sort().join() === 'target,week'
+      && (invite.target === 'pro' || (invite.target === 'starter' && product.starter))
+      && Number.isSafeInteger(invite.week) && invite.week >= product.createdWeek && invite.week <= state.week, 'Invalid paid plan invitation.');
     if (product.workload) { assertProductWorkloadReceipt(product.workload, state); check(product.workload.selectedWeek >= product.createdWeek, 'Customer workload predates its offer.'); }
     if (product.retiredWeek !== undefined) {
       checkedInteger(product.retiredWeek);
@@ -132,7 +139,7 @@ export function assertWave2MarketState(state: GameState, content: GameContent): 
           check(history!.accounts <= row.accounts && history!.tokens >= history!.accounts && history!.tokens <= history!.accounts * MARKET_HARD_LIMITS.sessionTokensPerAccount, 'Session usage exceeds its cohort or context ceiling.');
         } else check(!Object.hasOwn(row, 'sessionHistory'), 'Stateless traffic carried retained history.');
         bps(row.errorBps); check(row.accounts <= MARKET_HARD_LIMITS.segmentAccounts, 'Segment usage exceeds its entire market.');
-        check(row.requestedWork === row.requestedExchanges * meter.paidRequestWork && row.requestedExchanges <= row.accounts * meter.allowance,
+        check(row.requestedWork === row.requestedExchanges * meter.paidRequestWork && row.requestedExchanges <= row.accounts * (usage.starterBill && row.segmentId === 'casual' ? Math.max(meter.allowance, 49) : meter.allowance),
           'Feature or family costs disappeared from requested usage.');
         accounts = checkedAdd(accounts, row.accounts); requested = checkedAdd(requested, row.requestedWork); weightedError = checkedAdd(weightedError, row.accounts * row.errorBps);
       }
@@ -157,7 +164,9 @@ export function assertWave2MarketState(state: GameState, content: GameContent): 
         if (usage.week === state.week && tokens.billCarryOut !== undefined) check(contract.tokenBillRemainder === tokens.billCarryOut, 'Token contract lost its saved billing remainder.');
       } else check((tokens.billCarryIn ?? 0) === 0 && (tokens.billCarryOut ?? 0) === 0, 'A subscription contains an API billing carry.');
     }
-    if (product.kind !== 'developer-api') check(usage.grossBillCents === usage.paidAccounts * meter.weeklyPriceCents && usage.creditsCents <= usage.grossBillCents,
+    const starter = usage.starterBill;
+    if (starter !== undefined) check(product.kind === 'basic-chat' && validStarterBill(starter, usage.paidAccounts, usage.segments?.find(row => row.segmentId === 'casual')?.accounts ?? 0), 'Invalid Starter bill.');
+    if (product.kind !== 'developer-api') check(usage.grossBillCents === (usage.paidAccounts - (starter?.accounts ?? 0)) * meter.weeklyPriceCents + (starter?.grossCents ?? 0) && usage.creditsCents <= usage.grossBillCents,
       'Subscription credits do not match unserved usage.');
   }
   for (const invoice of products.invoices) {
@@ -186,7 +195,10 @@ export function assertWave2MarketState(state: GameState, content: GameContent): 
     check(segment && segmentForProduct(product.kind).some(item => item.id === segment.id), 'Customer cohort is assigned to an incompatible product market.');
     // A renewed cohort keeps the retained sessions of its surviving, actually served accounts.
     const usage = products.lastUsage[cohort.productId];
-    const renewed = cohort.id === 'renewals:' + product.id + ':' + segment.id && cohort.activeWeek === state.week;
+    const starter = cohort.starter;
+    if (starter !== undefined) check(product.kind === 'basic-chat' && segment.id === 'casual' && validStarterTerms(starter), 'Invalid Starter customer terms.');
+    const renewalId = 'renewals:' + product.id + ':' + segment.id + (starter ? ':starter:' + starter.weeklyPriceCents + ':' + starter.allowance : '');
+    const renewed = cohort.id === renewalId && cohort.activeWeek === state.week;
     const row = renewed && usage?.week === state.week && usage.consumerSessions && usage.paidRequestedWork ? usage.segments?.find(item => item.segmentId === segment.id) : undefined;
     const settled = row?.sessionHistory && row.accounts ? mulDiv(cohort.count, usage!.paidExecutedWork, usage!.paidRequestedWork) : 0;
     const history = cohort.sessionHistory;

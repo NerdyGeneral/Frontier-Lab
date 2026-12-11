@@ -5,7 +5,7 @@ export class BrowserTaskGate {
 
   get busy(): boolean { return this.current !== null; }
 
-  start(schedule: (run: () => void) => () => void, operation: () => void, onCancel?: () => void): boolean {
+  start(schedule: (run: () => void) => () => void, operation: () => unknown, onCancel?: () => void): boolean {
     if (this.current) return false;
     const task = { running: false, cancel: null as (() => void) | null, onCancel };
     this.current = task;
@@ -13,8 +13,15 @@ export class BrowserTaskGate {
       task.cancel = schedule(() => {
         if (this.current !== task) return;
         task.running = true;
-        try { operation(); }
-        finally { if (this.current === task) this.current = null; }
+        const finish = () => { if (this.current === task) this.current = null; };
+        try {
+          const work = operation();
+          if (work instanceof Promise) void work.then(finish, finish);
+          else finish();
+        } catch (error) {
+          finish();
+          throw error;
+        }
       });
     } catch (error) {
       if (this.current === task) this.current = null;

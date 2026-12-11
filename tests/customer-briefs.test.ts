@@ -10,6 +10,7 @@ import { advanceWeek, createInitialState, previewCommand, submitCommand, validat
 import { selectStudioResults } from '../src/core/studio-results';
 import { deserializeState, serializeState } from '../src/core/snapshot';
 import { briefPaymentId, getCustomerBriefSpotlight } from '../src/modules/customer-briefs';
+import { compareOfferChange, servingComparisonChange } from '../src/modules/offer-comparison';
 import { withPassiveWorkforce } from '../src/modules/workforce';
 
 const accept = (briefId: OptionalBriefId): CommandPayload => ({ kind: 'accept_customer_brief', briefId });
@@ -175,4 +176,50 @@ test('the consultancy is paid for delivered pilot work and an undelivered pilot 
   const delivery = selectStudioResults(s).find(result => result.kind === 'brief');
   assert.equal(delivery?.summary, 'Alder & Finch paid $8,000.');
   assert.deepEqual(delivery?.action?.target, { kind: 'intent', intent: { kind: 'panel', panel: 'customer-briefs' } });
+  s = step(queue(queue(s, { kind: 'accept_pilot_follow_on', productId: 'product:pilot-launch' }), { ...serving, serving: 4 * U, development: 0 }));
+  const started = s.slices.campaign.pilotFollowOn!;
+  assert.equal(started.modelId, modelId);
+  assert.deepEqual(started.deliveries, [{ week: s.week, served: 250, paidCents: 35_000 }]);
+  s = step(queue(reload(s), { ...serving, serving: 0 }));
+  assert.deepEqual(s.slices.campaign.pilotFollowOn!.deliveries.at(-1), { week: s.week, served: 0, paidCents: 0 });
+  assert.equal(previewCommand(s, { kind: 'accept_pilot_follow_on', productId: 'product:pilot-launch' }).accepted, false);
+});
+
+test('signup caps protect paid service and Starter contracts retain their own limits and billing', () => {
+  let s = firstSale();
+  const id = Object.values(s.slices.products.offers).find(offer => offer.companyId === s.playerCompanyId)!.id;
+  const access = { kind: 'set_offer_access', productId: id, trialLimit: 3, starter: { weeklyPriceCents: 400, allowance: 30 } } as const;
+  s = step(queue(s, access));
+  assert.ok(s.slices.markets.trials.filter(t => t.productId === id && t.createdWeek === s.week).reduce((sum, t) => sum + t.count, 0) <= 3);
+  assert.equal(s.slices.products.lastUsage[id].fulfillmentBps, 10_000);
+  s = until(s, state => state.slices.markets.cohorts.some(c => c.productId === id && c.starter), 16);
+  s = step(queue(s, { ...access, trialLimit: 0, starter: null }));
+  const usage = s.slices.products.lastUsage[id];
+  const starter = usage.starterBill!;
+  assert.ok(starter.accounts > 0);
+  assert.equal(starter.grossCents, starter.accounts * 400);
+  assert.equal(starter.rateLimitedRequests, starter.accounts * 20);
+  assert.equal(usage.grossBillCents, (usage.paidAccounts - starter.accounts) * 1200 + starter.grossCents);
+  assert.equal(usage.fulfillmentBps, 10_000);
+  assert.equal(s.slices.markets.trials.filter(t => t.productId === id && t.createdWeek === s.week).length, 0);
+  assert.equal(s.slices.products.offers[id].status, 'active');
+  assert.deepEqual(reload(s), s);
+  s = step(queue(queue(s, { kind: 'set_product_terms', productId: id, priceCents: 600, allowance: 100 }),
+    { kind: 'set_offer_access', productId: id, trialLimit: 0, starter: null, invite: 'pro' }));
+  assert.equal(s.slices.markets.cohorts.filter(c => c.productId === id && c.starter).length, 0);
+  assert.ok(s.slices.products.lastUsage[id].starterBill, 'The week of an invitation still bills the original plan.');
+  assert.equal(step(s).slices.products.lastUsage[id].starterBill, undefined);
+});
+
+test('offer what-if uses the same atomic cloud and allocation plan without mutating the save', async () => {
+  const initial = firstSale();
+  const id = Object.values(initial.slices.products.offers).find(offer => offer.companyId === initial.playerCompanyId)!.id;
+  const serialized = serializeState(initial);
+  const change = servingComparisonChange(initial, true)!;
+  const forecast = await compareOfferChange(initial, id, change, new AbortController().signal);
+  assert.equal(forecast.alternative.serving, forecast.current.serving + U);
+  assert.ok(forecast.alternative.totalTrials >= forecast.current.totalTrials);
+  assert.equal(serializeState(initial), serialized);
+  const applied = step(step(queue(initial, change)));
+  assert.equal(applied.slices.compute.fleets[initial.playerCompanyId].allocation.serving, forecast.alternative.serving);
 });

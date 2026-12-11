@@ -121,6 +121,8 @@ export type CommandPayload =
   | { kind: 'cancel_lab_job'; jobId: string }
   | { kind: 'cancel_research_job'; jobId: string }
   | { kind: 'deploy_product'; modelId: string; priceCents: number; allowance: number; productKind?: ProductKind; features?: ProductFeatures; workload?: import('./product-workloads').ProductWorkloadId; name?: string }
+  | { kind: 'set_offer_access'; productId: string; trialLimit: number | null; starter: import('./wave1').StarterTerms | null; invite?: 'starter' | 'pro' }
+  | { kind: 'accept_pilot_follow_on'; productId: string }
   | { kind: 'set_product_terms'; productId: string; priceCents: number; allowance: number }
   | { kind: 'set_product_paused'; productId: string; paused: boolean };
 export interface GameCommand { id: string; companyId: CompanyId; issuedForWeek: number; payload: CommandPayload; reservedCents?: number }

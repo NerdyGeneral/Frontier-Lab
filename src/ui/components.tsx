@@ -107,6 +107,8 @@ export function commandLabel(payload: CommandPayload): string {
     case 'cancel_research_experiment': return 'Cancel research experiment';
     case 'deploy_product': return payload.productKind === 'developer-api' ? 'Deploy Developer API' : payload.productKind === 'business-docs' ? 'Deploy Business Documents' : 'Deploy Basic Chat';
     case 'set_product_terms': return 'Change product terms';
+    case 'set_offer_access': return 'Change trial and Starter limits';
+    case 'accept_pilot_follow_on': return 'Accept the Alder & Finch follow-on';
     case 'set_product_paused': return payload.paused ? 'Pause product' : 'Resume product';
     case 'set_consumer_sessions': return 'Change customer chat history';
     case 'set_product_features': return 'Change product features';
@@ -294,6 +296,8 @@ function actionKey(payload: CommandPayload): string {
     case 'set_release_rehearsal_paused': return payload.kind + ':' + payload.rehearsalId;
     case 'set_prepared_release_paused': case 'discard_prepared_release': case 'promote_prepared_release': case 'start_release_rollback': return payload.kind + ':' + payload.releaseId;
     case 'set_product_strategy':
+    case 'accept_pilot_follow_on':
+    case 'set_offer_access':
     case 'set_product_terms':
     case 'set_consumer_sessions':
     case 'set_product_features':
