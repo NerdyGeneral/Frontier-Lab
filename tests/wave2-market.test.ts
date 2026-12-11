@@ -9,6 +9,8 @@ import { getGameView } from '../src/core/selectors';
 import { MARKET_HARD_LIMITS, assertWave2MarketState } from '../src/core/wave2-market-validation';
 import { createPlayerOnlyState } from './fixtures/player-only';
 import { behaviorMeter, createProductsModule, meteredBill, productDemand, requestMeter, taskScore } from '../src/modules/products';
+import { accuracyReliefBps } from '../src/modules/consumer-pricing';
+import { getOfferDemandBreakdown } from '../src/modules/offer-insights';
 import { conversionFactors, createMarketsModule, getMarketView, offerEligible } from '../src/modules/markets';
 
 const products = createProductsModule(CONTENT), markets = createMarketsModule(CONTENT);
@@ -283,4 +285,29 @@ test('W5-T03: a trial-only company cannot farm trust before actually serving pai
   assert.ok(state.slices.products.lastUsage.service.trialExecutedWork > 0);
   state.slices.compute.fleets[state.playerCompanyId].allocation.serving = 0;
   assert.equal(run(state, markets, 'market').slices.markets.trustBps, 5000);
+});
+
+test('professional Chat reports the actual quality hurdle and shares uncapped reach across audiences', () => {
+  const state = reference('basic-chat', 0);
+  const model = state.slices.models.versions[CONTENT.seedModel.id];
+  model.capabilityBps.conversation = 7890;
+  model.reliabilityBps = 9280;
+  const professional = () => getOfferDemandBreakdown(state, 'service')!.segments.find(row => row.segmentId === 'professional')!;
+  assert.equal(professional().eligible, false);
+  assert.match(professional().ineligibleReason!, /8% or less .*9.06%/);
+  model.reliabilityBps = 9423;
+  assert.equal(professional().eligible, true);
+  const admitted = run(execute(state, 0), markets, 'market').slices.markets.trials;
+  assert.ok(admitted.some(trial => trial.segmentId === 'professional'));
+  assert.ok(admitted.some(trial => trial.segmentId === 'heavy'));
+  assert.ok(admitted.some(trial => trial.segmentId === 'casual'));
+  assert.equal(admitted.reduce((n, trial) => n + trial.count, 0), 20);
+});
+
+test('answer quality reduces ordinary Chat churn only with at least 98% plan service', () => {
+  assert.equal(accuracyReliefBps(800, 9799), 0);
+  assert.equal(accuracyReliefBps(800, 9800), 3000);
+  assert.equal(accuracyReliefBps(900, 10000), 1500);
+  assert.equal(accuracyReliefBps(1000, 10000), 0);
+  assert.equal(accuracyReliefBps(0, 10000), 3000);
 });

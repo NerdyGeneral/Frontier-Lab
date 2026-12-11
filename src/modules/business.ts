@@ -1,3 +1,5 @@
+import { enterpriseTerms, expansionProofId } from './enterprise-terms';
+import { formatWorkPoints } from './workforce-points';
 import { servingModelBinding } from './serving-model-binding';
 import { FAMILY_SERVING_MULTIPLIER } from './model-design';
 import { aiSystemSessionMemory } from './ai-systems';
@@ -140,6 +142,21 @@ export function getBusinessView(state: Readonly<GameState>, content: GameContent
   };
 }
 
+type DealDraft = Pick<Extract<CommandPayload, { kind: 'sign_business_contract' }>, 'contractKind' | 'expanded' | 'workload'> & { modelId?: string };
+
+/** One calculation for the editable board, the captured review and the signed deal. */
+export function quoteEnterpriseDeal(state: Readonly<GameState>, customer: BusinessCustomerDefinition, p: DealDraft, week: number) {
+  const model = p.modelId ? state.slices.models.versions[p.modelId] : undefined;
+  const workload = p.workload ? createProductWorkloadReceipt(p.workload, week) : undefined;
+  const terms = enterpriseTerms(customer, p.contractKind, p.expanded, model?.modelDesign?.studio.retrievalNative?.upkeepStaff);
+  const baseWeeklyCents = workloadPrivatePrice(terms.weeklyPriceCents, workload);
+  const conductRule = BUSINESS_CONDUCT_RULES[customer.id], audit = conductRule && model && getMeasuredCharacterAudit(state, model.id);
+  const conductPremium = conductRule && audit && audit.alignment >= conductRule.minimumAlignmentBps
+    ? { ...conductRule, reportId: audit.reportId, alignmentBps: audit.alignment, baseWeeklyCents } : null;
+  const weeklyPriceCents = businessConductPrice(baseWeeklyCents, conductRule ?? null, conductPremium?.alignmentBps ?? null);
+  return { terms, workload, conductPremium, baseWeeklyCents, weeklyPriceCents };
+}
+
 function newContract(state: Readonly<GameState>, command: GameCommand, content: GameContent): CommercialContract {
   if (command.payload.kind !== 'sign_business_contract') throw new Error('Expected a business contract command.');
   const p = command.payload, customer = BUSINESS_BY_ID[p.customerId], model = state.slices.models.versions[p.modelId];
@@ -148,23 +165,18 @@ function newContract(state: Readonly<GameState>, command: GameCommand, content: 
   if (hosted && !evidence) throw new Error('A private contract needs its prepared document evidence.');
   const input = hosted ? 500 + evidence!.extraInputTokens : 0, output = hosted ? 100 : 0;
   const work = hosted ? mulDiv((input * 200 + output * 1000) * family(model), modelWorkBps(model), 10000) + evidence!.lookupWorkCUw * family(model) : 0;
-  const workload = p.workload ? createProductWorkloadReceipt(p.workload, state.week) : undefined;
-  const baseWeeklyCents = workloadPrivatePrice(hosted ? customer.hostedWeeklyCents : customer.licenseWeeklyCents, workload);
-  const conductRule = BUSINESS_CONDUCT_RULES[customer.id], audit = conductRule && getMeasuredCharacterAudit(state, model.id);
-  const conductPremium = conductRule && audit && audit.alignment >= conductRule.minimumAlignmentBps
-    ? { ...conductRule, reportId: audit.reportId, alignmentBps: audit.alignment, baseWeeklyCents } : null;
-  const weeklyPriceCents = businessConductPrice(baseWeeklyCents, conductRule ?? null, conductPremium?.alignmentBps ?? null);
+  const { terms, workload, conductPremium, weeklyPriceCents } = quoteEnterpriseDeal(state, customer, p, state.week);
   return { id, customerId: customer.id, companyId: command.companyId, modelId: model.id, contractKind: p.contractKind,
     generation: (previous?.generation ?? 0) + 1, signedWeek: state.week,
-    setupFeeCents: hosted ? customer.hostedSetupCents : customer.licenseSetupCents, setupFactId: 'business-setup:' + command.id,
-    status: 'building', requiredDeliveryStaff: hosted ? RULES.privateDeploymentStaff : RULES.licenseDeliveryStaff, ...commercialServiceTerms(customer),
+    ...(p.expanded ? { expanded: true as const } : {}), setupFeeCents: terms.setupFeeCents, setupFactId: 'business-setup:' + command.id,
+    status: 'building', requiredDeliveryStaff: terms.requiredDeliveryStaff, ...commercialServiceTerms(customer), slaBps: terms.slaBps,
     completedDeliveryStaff: 0, readyWeek: null, termStartedWeek: null, termEndsWeek: null, termIndex: 0, autoRenew: false,
     termWeeksServed: 0, termServiceBpsTotal: 0, breachWeeks: 0, endedWeek: null, lastBottleneck: 'Delivery of the fixed model and its integration needs Design points.',
     evidence, rights: getModelCommerceRights(state, model.id, content), weeklyPriceCents, conductPremium, ...(workload ? { workload } : {}),
-    weeklyRequests: hosted ? customer.weeklyRequests : 0, reservedWorkCUw: hosted ? customer.weeklyRequests * work : 0,
+    weeklyRequests: terms.weeklyRequests, reservedWorkCUw: terms.weeklyRequests * work,
     reservedMemoryMU: hosted ? checkedAdd(model.residentMU + nativeStoreMemory(model), checkedAdd(evidence!.indexMemoryMU, checkedAdd(RULES.privateSessionMemoryMU, aiSystemSessionMemory(model)))) : 0,
     servingHeadroomBps: hosted ? RULES.servingHeadroomBps : 0, inputTokensPerRequest: input, outputTokensPerRequest: output, workPerRequestCUw: work,
-    dataStaffPerWeek: hosted ? RULES.retrievalDataStaffPerOrganization + (model.modelDesign?.studio.retrievalNative?.upkeepStaff ?? 0) : 0, supportStaffPerWeek: RULES.supportStaffPerOrganization,
+    dataStaffPerWeek: terms.dataStaffPerWeek, supportStaffPerWeek: terms.supportStaffPerWeek,
     lifetimeBilledCents: previous?.companyId === command.companyId ? previous.lifetimeBilledCents : 0,
     lifetimeCreditsCents: previous?.companyId === command.companyId ? previous.lifetimeCreditsCents : 0, lastUsage: null };
 }
@@ -215,9 +227,10 @@ export function validateBusinessCommand(state: Readonly<GameState>, command: Gam
   const queued = state.queuedCommands.filter(c => c.id !== command.id && c.payload.kind === 'sign_business_contract');
   if (queued.some(c => c.payload.kind === 'sign_business_contract' && c.payload.customerId === p.customerId)) return rejection('ALREADY_ACTIVE', 'A contract for this customer is already queued.');
   if (outsideBusinessOrganizations(state) - queued.length - state.queuedCommands.filter(item => item.id !== command.id && ['sign_assurance_contract', 'accept_private_appliance_order'].includes(item.payload.kind)).length < 1) return rejection('CAPACITY_EXCEEDED', 'No business organization remains outside existing cohorts, trials, and commitments.');
+  const terms = enterpriseTerms(customer, p.contractKind, p.expanded);
   const model = state.slices.models.versions[p.modelId];
   if (!model || model.companyId !== command.companyId || !modelHasCommercialEvaluation(state, model.id)
-    || effectiveStudioSkill(model, customer.domain) < customer.minimumScoreBps || model.reliabilityBps < customer.minimumReliabilityBps) return rejection('NOT_READY', `${customer.name} needs an owned evaluated ${customer.domain} score of ${customer.minimumScoreBps / 100} and reliability of ${customer.minimumReliabilityBps / 100}.`);
+    || effectiveStudioSkill(model, customer.domain) < terms.minimumScoreBps || model.reliabilityBps < terms.minimumReliabilityBps) return rejection('NOT_READY', `${customer.name} needs an owned evaluated ${customer.domain} score of ${terms.minimumScoreBps / 100} and reliability of ${terms.minimumReliabilityBps / 100}.`);
   const policyRejection = commercialReleaseRejection(state, model.id); if (policyRejection) return policyRejection;
   if (p.workload) {
     const measured = getProductWorkloadMeasure(model, createProductWorkloadReceipt(p.workload, command.issuedForWeek))!;
@@ -261,8 +274,10 @@ export function quoteBusinessCommand(state: Readonly<GameState>, command: GameCo
     return { upfrontCostCents: 0, weeklyCostDeltaCents: 0, summary: p.renew ? `Enable renewal after a full ${term} term if delivered service meets this customer’s SLA.` : `End this agreement at its ${term} term boundary.` };
   }
   const contract = newContract(state, command, content), hosted = contract.contractKind === 'private-hosted';
-  const summary = hosted ? `Pay ${formatMoney(contract.setupFeeCents)} setup and deliver 80 Design points. Reserve ${formatUnits(contract.reservedWorkCUw)} CUw/week plus 10% headroom and ${formatUnits(contract.reservedMemoryMU)} MU. A ${weeksText(contract.termWeeks)} term bills ${formatMoney(contract.weeklyPriceCents)}/week after service credits; 2 Data and 5 Business points per week are required.`
-    : `Pay ${formatMoney(contract.setupFeeCents)} delivery setup and deliver 40 Design points. License these evaluated weights for ${weeksText(contract.termWeeks).replace('-week', ' weeks')} at ${formatMoney(contract.weeklyPriceCents)}/week with 5 Business points per week. The buyer supplies runtime compute; no company inference capacity or token bill is created.`;
+  const design = formatWorkPoints(contract.requiredDeliveryStaff), support = formatWorkPoints(contract.supportStaffPerWeek);
+  const summary = (contract.expanded ? 'Company-wide agreement. ' : '') + (hosted
+    ? `Pay ${formatMoney(contract.setupFeeCents)} setup and deliver ${design} Design points. Reserve ${formatUnits(contract.reservedWorkCUw)} CUw/week plus ${contract.servingHeadroomBps / 100}% headroom and ${formatUnits(contract.reservedMemoryMU)} MU. A ${weeksText(contract.termWeeks)} term bills ${formatMoney(contract.weeklyPriceCents)}/week before service credits. Allocate ${formatWorkPoints(contract.dataStaffPerWeek)} Data and ${support} Business points per week.`
+    : `Pay ${formatMoney(contract.setupFeeCents)} delivery setup and deliver ${design} Design points. License these evaluated weights for ${weeksText(contract.termWeeks).replace('-week', ' weeks')} at ${formatMoney(contract.weeklyPriceCents)}/week with ${support} Business points per week. The buyer supplies runtime compute.`);
   const premium = contract.conductPremium;
   return { upfrontCostCents: contract.setupFeeCents, weeklyCostDeltaCents: 0, summary: premium
     ? summary + ` The rate includes a ${premium.premiumBps / 100}% conduct premium based on the model’s audit.` : summary };
@@ -285,6 +300,8 @@ export function applyBusinessCommand(state: Readonly<GameState>, command: GameCo
   const contract = newContract(state, command, content); products.commercialContracts[contract.id] = contract;
   const facts: NonNullable<DomainResult['facts']> = [{ id: contract.setupFactId, companyId: command.companyId, week: state.week, sourceId: contract.id, category: 'operating', amountCents: contract.setupFeeCents,
     label: customerName(contract.customerId) + (contract.contractKind === 'private-hosted' ? ': private deployment setup' : ': weight delivery setup'), kind: 'expense' }];
+  if (contract.expanded) facts.push({ id: expansionProofId(contract), companyId: command.companyId, week: state.week, sourceId: contract.id,
+    category: 'operating', kind: 'expense', amountCents: 0, label: 'Accepted company-wide service and payment terms' });
   if (contract.workload) facts.push({ id: commercialWorkloadProofId(contract), companyId: command.companyId, week: state.week, sourceId: contract.id,
     category: 'operating', kind: 'expense', amountCents: 0, label: 'Accepted fixed customer workload and premium fee' });
   if (contract.conductPremium) facts.push({ id: commercialConductProofId(contract), companyId: command.companyId, week: state.week, sourceId: contract.id,

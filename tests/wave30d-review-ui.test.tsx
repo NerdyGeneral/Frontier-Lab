@@ -296,3 +296,19 @@ test('direct product replacement review explains deployment interruption separat
   assert.doesNotMatch(text, /current model keeps serving customers during rehearsal/);
   assert.ok(text.includes(product.id)); assert.ok(text.includes(current.modelId)); assert.ok(text.includes(candidate.id));
 });
+
+test('contract review shows company-wide delivery, workloads and rates for the exact hosting choice', () => {
+  const game = fixture();
+  const license = { kind: 'sign_business_contract', customerId: 'vector-studio', contractKind: 'customer-hosted',
+    expanded: true, modelId: CONTENT.seedModel.id, workload: 'verified' } as const;
+  assert.equal(fact(game, license, 'Delivery scope'), 'Company-wide');
+  assert.equal(fact(game, license, 'Weekly contract price'), '$2,660');
+  assert.equal(fact(game, license, 'Weekly support'), '10 Business points');
+  assert.equal(fact(game, license, 'Delivery staff'), '80 Design points');
+  assert.equal(fact(game, license, 'Service term'), '12 weeks · Customer GPUs · 99.5% SLA');
+  const hosted = { ...license, contractKind: 'private-hosted', customerId: 'aster-services', workload: 'general' } as const;
+  assert.equal(fact(game, hosted, 'Weekly contract price'), '$3,520');
+  assert.equal(fact(game, hosted, 'Service term'), '12 weeks · 6,000 requests / week · 99.5% SLA');
+  assert.equal(fact(game, hosted, 'Delivery staff'), '160 Design points');
+  assert.equal(fact(game, hosted, 'Weekly index upkeep'), '6 Data points');
+});

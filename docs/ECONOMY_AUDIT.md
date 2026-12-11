@@ -1,5 +1,7 @@
 # Frontier Lab alpha.16 · Campaign economy audit
 
+This audit records revision `46efecc`. See the [investment comparison](INVESTMENT_AUDIT.md) for the later premium model and enterprise pricing changes.
+
 **A $12 Chat plan was the strongest simple opening by Week 104.** With room to rent compute, all three origins made more cash at $12 than at any of the other single Chat prices tested. At Week 260 every origin had earned more by building a Developer API alongside Chat. The API route needed staff, research and cash to get through a much leaner second year.
 
 ## Decisions for this build

@@ -1,7 +1,7 @@
 import { apiQuote, commercialPressure } from './commercial-pricing';
 import { cancellationShares, noCancellations, settleReviews } from './offer-results';
 import { pilotFollowOnRequests } from './pilot-follow-on';
-import { consumerPriceChurn, consumerPriceFit, consumerValue, premiumBudget, reviewRenewals, signedValue, switchRate } from './consumer-pricing';
+import { accuracyReliefBps, consumerPriceChurn, consumerPriceFit, consumerValue, premiumBudget, reviewRenewals, signedValue, switchRate } from './consumer-pricing';
 import type { OfferMovement } from '../contracts/offer-results';
 import { paidServiceBps, weakestServiceBps, effectiveTerms, planKey } from './tier-rules';
 import { newStarterTerms, planInvitation } from './offer-access';
@@ -27,7 +27,7 @@ import { EVIDENCE_LINKS } from '../content/wave6-evidence';
 import { evidenceGoodForTrust, evidenceWithheldBps } from './retrieval-evidence';
 import { audienceAcquisitionBps } from './product-strategy';
 import { marketOpportunityDemandMultiplierBps } from './market-opportunities';
-import { workloadAcquisitionBps, workloadChurnReliefBps, workloadErrorToleranceBps } from './product-workloads';
+import { workloadErrorBps, workloadAcquisitionBps, workloadChurnReliefBps, workloadErrorToleranceBps } from './product-workloads';
 import { clientRelationshipAcquisitionBps } from './systems-client-relationships';
 import { getCompanyWorld } from './company-progression';
 import { getResearchProgramLevel } from './research-programs';
@@ -48,10 +48,14 @@ function billFit(product: ProductOffer, price: number, segment: SegmentDefinitio
   return Math.min(15000, mulDiv(segment.referencePriceCents, 10000, Math.max(1, expectedProductBill(product, price, meter))));
 }
 
-function customerFeatureBonus(demand: ReturnType<typeof productDemand>, segment: SegmentDefinition) {
+export function customerFeatureBonus(demand: ReturnType<typeof productDemand>, segment: SegmentDefinition) {
   return (demand.features.deepReasoning ? 1000 : 0)
     + (demand.features.extendedContext && (segment.market !== 'consumer' || segment.id === 'professional') ? 500 : 0)
     + (segment.market === 'business' ? demand.documentBonusBps : 0);
+}
+
+export function marketErrorBps(d: ReturnType<typeof productDemand>, segment: SegmentDefinition) {
+  return d.workload ? d.segments.find(row => row.segmentId === segment.id)!.errorBps : executionErrorBps(d.model, segment, d.features);
 }
 
 export function offerEligible(state: Readonly<GameState>, product: ProductOffer, segment: SegmentDefinition, content: GameContent): boolean {
@@ -62,7 +66,7 @@ export function offerEligible(state: Readonly<GameState>, product: ProductOffer,
     || effectiveStudioSkill(d.model, 'documents') + bonus < segment.minDocumentsBps
     || effectiveStudioSkill(d.model, 'coding') + bonus < segment.minCodingBps
     || d.model.reliabilityBps < segment.minReliabilityBps) return false;
-  if (segment.market === 'consumer' && (d.workload ? d.segments.find(row => row.segmentId === segment.id)!.errorBps : executionErrorBps(d.model, segment, d.features)) > workloadErrorToleranceBps(segment, product.workload)) return false;
+  if (segment.market === 'consumer' && marketErrorBps(d, segment) > workloadErrorToleranceBps(segment, product.workload)) return false;
   if (segment.market === 'business') return (state.slices.research.completedByCompany[product.companyId] ?? []).some(id => id === 'R6' || id === 'R12') && getWorkforce(state, product.companyId, state.week).capacity.commercial >= RESOURCE_SCALE / 4 && (state.slices.products.lastUsage[product.id]?.fulfillmentBps ?? 10000) >= 9800;
   return true;
 }
@@ -279,7 +283,8 @@ export function createMarketsModule(content: GameContent): DomainModule {
             const c = carry(market, p.companyId, segment.id);
             const sessionRow = u.consumerSessions || u.canary || u.workload || u.plans ? u.segments?.find(row => row.segmentId === segment.id) : undefined;
             const tolerance = workloadErrorToleranceBps(segment, p.workload);
-            const excess = clamp((sessionRow?.errorBps ?? executionErrorBps(d.model, segment, d.features, d.documentBonusBps)) - tolerance);
+            const segmentError = sessionRow?.errorBps ?? executionErrorBps(d.model, segment, d.features, d.documentBonusBps);
+            const excess = clamp(segmentError - tolerance);
             const pressure = commercialPressure(d.contract.weeklyPriceCents, segment, d);
             const overprice = clamp(mulDiv(d.contract.weeklyPriceCents, 10000, segment.referencePriceCents) - 10000);
             const behavior = scopedBehavior ? productBehaviorMeter(d.model, u.errorBps, u.evidence, u.guardrail, sensitiveCharacterTraffic(segment) ? 10000 : 0) : u.behavior;
@@ -335,7 +340,12 @@ export function createMarketsModule(content: GameContent): DomainModule {
                 const priceChurn = p.kind === 'basic-chat' ? consumerPriceChurn(actual.weeklyPriceCents,
                   premiumBudget(actual.weeklyPriceCents, segment.referencePriceCents, value)) : mulDiv(200, overprice, 10000) + mulDiv(pressure, pressure, 10000);
                 const planAllowancePressure = terms ? 10000 - mulDiv(actual.allowance, 10000, segment.exchanges) : lowAllowance;
-                const turnover = baseChurn - sessionChurnRelief(u, segment, baseChurn) - workloadChurnReliefBps(baseChurn, u.workload) - supportRelief;
+                const ordinary = baseChurn - sessionChurnRelief(u, segment, baseChurn) - workloadChurnReliefBps(baseChurn, u.workload) - supportRelief;
+                // Split plans can serve different models in the same segment.
+                const plan = u.plans && u.plans.starter.modelId !== u.plans.pro.modelId ? (terms ? u.plans.starter : u.plans.pro) : undefined;
+                const error = plan ? workloadErrorBps(executionErrorBps(state.slices.models.versions[plan.modelId], segment, d.features), u.workload) : segmentError;
+                const relief = p.kind === 'basic-chat' ? accuracyReliefBps(error, 10000 - planUnmet) : 0;
+                const turnover = ordinary - mulDiv(Math.max(0, ordinary), relief, 10000);
                 const service = mulDiv(600, planUnmet, 10000) + mulDiv(1600, dissatisfaction, 10000);
                 const quality = mulDiv(400, excess, 10000) + behaviorFriction;
                 const limits = mulDiv(600, planAllowancePressure, 10000);
@@ -421,16 +431,19 @@ export function createMarketsModule(content: GameContent): DomainModule {
         }
         const transient = (): GameState => ({ ...state, slices: { ...state.slices, markets: market } });
         const outside = (segment: SegmentDefinition) => segmentOutsideCount(state, market, segment, ctx.week);
-        const reach: Record<string, number> = {}, bindingCaps = new Set<string>();
+        const reach: Record<string, number> = {}, sharedReach = new Set<string>();
         for (const p of offers) {
           if (p.trialLimit === 0 || !productRuntimeActive(state, p)) continue;
           const granted = ctx.resources.staffGrants.find(g => g.requestId === 'acquire-company:' + p.companyId)?.grants.find(g => g.role === 'commercial')?.staffWeeks ?? 0;
           const c = carry(market, p.companyId, 'reach:' + p.kind);
           const numerator = offerReachTerms(state, offers, p, granted).numerator + c.reach;
-          if (p.trialLimit && p.trialLimit < Math.floor(numerator / RESOURCE_SCALE)) bindingCaps.add(p.id);
+          // Even without a manual cap, professional offers have finite weekly reach.
+          // Give smaller audiences a share before casual shoppers fill the queue.
+          if ((p.trialLimit && p.trialLimit < Math.floor(numerator / RESOURCE_SCALE))
+            || (p.kind === 'basic-chat' && offerEligible(state, p, SEGMENT_BY_ID.professional, content))) sharedReach.add(p.id);
           reach[p.id] = Math.min(p.trialLimit ?? Infinity, Math.floor(numerator / RESOURCE_SCALE)); c.reach = numerator % RESOURCE_SCALE;
         }
-        // A positive cap belongs to the whole offer. Reserve each segment's share
+        // Reach belongs to the whole offer. Reserve each segment's share
         // before admitting anyone, then let later segments take unused places.
         const quotas = new Map<string, Map<string, number>>();
         const remaining = (p: ProductOffer, segment: SegmentDefinition) => quotas.get(p.id)?.get(segment.id) ?? reach[p.id] ?? 0;
@@ -458,7 +471,7 @@ export function createMarketsModule(content: GameContent): DomainModule {
         // Preserve the authored 40-person opening waitlist, within the regular population.
         const opening = offers.find(p => p.companyId === state.playerCompanyId && p.kind === 'basic-chat' && p.trialLimit !== 0 && offerEligible(state, p, SEGMENT_BY_ID.regular, content) && conversionRate(state, market, p, SEGMENT_BY_ID.regular, content) > 0);
         if (opening && market.waitlistRemaining > 0) market.waitlistRemaining -= admit(opening, SEGMENT_BY_ID.regular, market.waitlistRemaining);
-        const capped = offers.filter(p => bindingCaps.has(p.id) && reach[p.id] > 0);
+        const capped = offers.filter(p => sharedReach.has(p.id) && reach[p.id] > 0);
         for (const p of capped) {
           const weights = segmentForProduct(p.kind).map(segment => {
             const list = segmentShortlist(state, market, offers, segment, content);

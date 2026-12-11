@@ -271,6 +271,8 @@ function OverviewPart({ game, row, onTab, onOpenPanel, canAct, onQueue }: OfferP
     </div>
     {demand && <section className="offer-demand" aria-label="Demand by customer segment">
       <h4>Demand by customer segment</h4>
+      {demand.segments.some(segment => segment.segmentId === 'professional' && segment.eligible) &&
+        <p className="small-note">Professional customers can join. Trial places follow each group’s demand. At 98% fulfillment or better, error rates below 10% reduce ordinary cancellations by up to 30%.</p>}
       <div className="table-scroll"><table className="compact-table offer-demand-table">
         <caption className="visually-hidden">Shoppers, share and conversion for each segment</caption>
         <thead><tr><th scope="col">Segment</th><th scope="col">Shoppers</th><th scope="col">Your share</th><th scope="col">Trials asked</th><th scope="col">Trial to paid</th><th scope="col">Last week</th></tr></thead>

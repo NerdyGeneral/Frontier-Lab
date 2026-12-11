@@ -1,3 +1,4 @@
+import { expansionProofId } from '../modules/enterprise-terms';
 import { assertProductWorkloadReceipt, isProductWorkloadId } from '../modules/product-workloads';
 import type { CommercialContract, CommercialServiceTerms, RetrievalEvidence } from '../contracts/wave3-commerce';
 import type { ProductWorkloadUsage } from '../contracts/product-workloads';
@@ -71,6 +72,7 @@ export function assertWave3CommerceState(state: GameState, content: GameContent)
   const ownCompany = (companyId: string) => check(Object.hasOwn(company.companies, companyId), 'Commercial record has an unknown company.');
   // Looked up once: every posted workload proof, and the ledger by fact id.
   const workloadFacts = Object.keys(company.postedFacts).filter(id => id.startsWith('business-workload:'));
+  const expansionFacts = Object.keys(company.postedFacts).filter(id => id.startsWith('business-expanded:'));
   const conductFacts = Object.keys(company.postedFacts).filter(id => id.startsWith('business-conduct:'));
   const workloadProofsOf = (companyId: string, contractId: string, generation: number) => {
     const prefix = `business-workload:${companyId}:${contractId}:${generation}:`;
@@ -135,6 +137,11 @@ export function assertWave3CommerceState(state: GameState, content: GameContent)
       // accepted workload, model and premium price.
       check(company.postedFacts[commercialWorkloadProofId(contract)] === true, 'Private workload or premium fee lost its qualified, fixed acceptance proof.');
     }
+    const scopePrefix = `business-expanded:${contract.companyId}:${contract.id}:${contract.generation}:`;
+    const proofs = expansionFacts.filter(id => id.startsWith(scopePrefix));
+    check(contract.expanded === undefined ? proofs.length === 0
+      : contract.expanded === true && proofs.length === 1 && company.postedFacts[expansionProofId(contract)] === true,
+      'Company-wide delivery terms differ from the signed agreement.');
     const conduct = contract.conductPremium;
     const conductPrefix = `business-conduct:${contract.companyId}:${contract.id}:${contract.generation}:`;
     check(conduct !== undefined && conductFacts.filter(id => id.startsWith(conductPrefix)).length === (conduct ? 1 : 0),

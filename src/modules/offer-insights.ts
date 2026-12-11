@@ -6,13 +6,13 @@ import { RESOURCE_SCALE as U } from '../contracts/types';
 import { mulDiv } from '../core/math';
 import { createComputeModule } from './compute';
 import { getInfrastructureOperatingStaff, getInstalledOwnedCU, getResourceCoverage, infrastructureOperationsId } from './compute-pools';
-import { conversionFactors, offerEligible, offerReachTerms, offerTrialSlots, segmentOutsideCount, segmentShortlist } from './markets';
+import { customerFeatureBonus, marketErrorBps, conversionFactors, offerEligible, offerReachTerms, offerTrialSlots, segmentOutsideCount, segmentShortlist } from './markets';
 import { marketOpportunityDemandMultiplierBps } from './market-opportunities';
 import { archivedModelReason } from './model-library';
 import { compareModels, getModelReleaseGates, getModelScoreValues, type ComparisonRow, type ScorecardGate } from './model-scorecard';
 import { productRuntimeActive } from './product-runtime-availability';
 import { createProductsModule, productDemand, segmentForProduct } from './products';
-import { createProductWorkloadReceipt } from './product-workloads';
+import { createProductWorkloadReceipt, workloadErrorToleranceBps } from './product-workloads';
 import { effectiveStudioSkill } from './studio-quirks';
 import { getAvailableRoleCapacity, getWorkforce } from './workforce';
 
@@ -25,11 +25,16 @@ function offerOf(state: Readonly<GameState>, offerId: string): ProductOffer | un
 const liveOffers = (state: Readonly<GameState>) => Object.values(state.slices.products.offers).filter(offer => offer.retiredWeek === undefined).sort((a, b) => a.id.localeCompare(b.id));
 
 function segmentRequirementGaps(state: Readonly<GameState>, offer: ProductOffer, segment: SegmentDefinition, content: GameContent): string[] {
-  const model = productDemand(state, offer, content, state.week).model, gaps: string[] = [];
-  if (effectiveStudioSkill(model, 'conversation') < conversationAdmissionBps(segment)) gaps.push(`conversation ${conversationAdmissionBps(segment) / 100}`);
-  if (effectiveStudioSkill(model, 'documents') < segment.minDocumentsBps) gaps.push(`documents ${segment.minDocumentsBps / 100}`);
-  if (effectiveStudioSkill(model, 'coding') < segment.minCodingBps) gaps.push(`coding ${segment.minCodingBps / 100}`);
+  const demand = productDemand(state, offer, content, state.week), gaps: string[] = [];
+  const model = demand.model, bonus = customerFeatureBonus(demand, segment);
+  if (effectiveStudioSkill(model, 'conversation') + bonus < conversationAdmissionBps(segment)) gaps.push(`conversation ${conversationAdmissionBps(segment) / 100}`);
+  if (effectiveStudioSkill(model, 'documents') + bonus < segment.minDocumentsBps) gaps.push(`documents ${segment.minDocumentsBps / 100}`);
+  if (effectiveStudioSkill(model, 'coding') + bonus < segment.minCodingBps) gaps.push(`coding ${segment.minCodingBps / 100}`);
   if (model.reliabilityBps < segment.minReliabilityBps) gaps.push(`reliability ${segment.minReliabilityBps / 100}`);
+  if (segment.market === 'consumer') {
+    const tolerance = workloadErrorToleranceBps(segment, offer.workload), error = marketErrorBps(demand, segment);
+    if (error > tolerance) gaps.push(`an error rate of ${tolerance / 100}% or less (currently ${error / 100}%)`);
+  }
   return gaps;
 }
 
@@ -178,7 +183,8 @@ export interface ModelReplacementPreview {
   offerId: string; currentModelId: string; candidateModelId: string;
   /** Scorecard rows side by side: values[0] current, values[1] candidate. */
   rows: ComparisonRow[];
-  demand: { segmentId: string; name: string; current: { eligible: boolean; conversionBps: number; expectedTrials: number }; candidate: { eligible: boolean; conversionBps: number; expectedTrials: number } }[];
+  demand: { segmentId: string; name: string; current: Pick<SegmentDemand, 'eligible' | 'conversionBps' | 'expectedTrials' | 'ineligibleReason'>;
+    candidate: Pick<SegmentDemand, 'eligible' | 'conversionBps' | 'expectedTrials' | 'ineligibleReason'> }[];
   gates: ScorecardGate[];
   paths: ReplacementPath[];
 }
@@ -204,8 +210,8 @@ export function previewModelReplacement(state: Readonly<GameState>, offerId: str
   const before = getOfferDemandBreakdown(state, offerId, content)!, after = getOfferDemandBreakdown(withModel(state, offer, candidateModelId), offerId, content)!;
   return { offerId, currentModelId, candidateModelId, rows,
     demand: before.segments.map((row, index) => ({ segmentId: row.segmentId, name: row.name,
-      current: { eligible: row.eligible, conversionBps: row.conversionBps, expectedTrials: row.expectedTrials },
-      candidate: { eligible: after.segments[index].eligible, conversionBps: after.segments[index].conversionBps, expectedTrials: after.segments[index].expectedTrials } })),
+      current: { eligible: row.eligible, ineligibleReason: row.ineligibleReason, conversionBps: row.conversionBps, expectedTrials: row.expectedTrials },
+      candidate: { eligible: after.segments[index].eligible, ineligibleReason: after.segments[index].ineligibleReason, conversionBps: after.segments[index].conversionBps, expectedTrials: after.segments[index].expectedTrials } })),
     gates: getModelReleaseGates(state, candidateModelId, content).filter(gate => gate.productKind === offer.kind),
     paths: [assessPath(state, offer, 'swap', { kind: 'upgrade_product', productId: offer.id, modelId: candidateModelId }, content),
       assessPath(state, offer, 'rollout', { kind: 'start_release_rehearsal', productId: offer.id, candidateModelId }, content)] };

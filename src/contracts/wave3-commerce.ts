@@ -57,6 +57,8 @@ export interface CommercialServiceTerms {
   breachLimit: number;
 }
 export interface CommercialContract extends CommercialServiceTerms {
+  /** Larger delivery scope. Earlier saves and ordinary agreements omit this flag. */
+  expanded?: true;
   workload?: import('./product-workloads').ProductWorkloadReceipt;
   id: string; customerId: string; companyId: string; modelId: string;
   contractKind: CommercialContractKind; generation: number; signedWeek: number;
@@ -85,7 +87,7 @@ export interface Wave3CommerceFields {
 }
 export type Wave3CommerceCommand =
   | { kind: 'install_retrieval'; productId: string; packetId: string }
-  | { kind: 'sign_business_contract'; customerId: string; modelId: string; contractKind: CommercialContractKind; packetId?: string; workload?: import('./product-workloads').ProductWorkloadId }
+  | { kind: 'sign_business_contract'; expanded?: boolean; customerId: string; modelId: string; contractKind: CommercialContractKind; packetId?: string; workload?: import('./product-workloads').ProductWorkloadId }
   | { kind: 'set_business_renewal'; contractId: string; renew: boolean };
 
 export interface BusinessView {

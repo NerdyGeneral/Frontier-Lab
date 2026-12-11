@@ -165,6 +165,10 @@ function ReplacementComparison({ game, canAct, onQueue, offer, preview }: Pick<P
         <td>{row.current.eligible ? row.current.expectedTrials : 'Not served'}</td><td>{row.candidate.eligible ? row.candidate.expectedTrials : 'Not served'}</td></tr>)}
       </tbody>
     </table></div>
+    {preview.demand.filter(row => row.segmentId === 'professional').map(row =>
+      <p className="small-note" key={row.segmentId}><strong>Professional customers · </strong>{row.candidate.eligible
+        ? row.current.eligible ? 'Both models qualify.' : 'The replacement opens this segment. Weekly trial places are shared across eligible audiences.'
+        : row.candidate.ineligibleReason}</p>)}
     <ul className="offer-gates" aria-label="Release gates">{preview.gates.map(gate => <li key={gate.gate} data-passed={gate.passed}>{gate.passed ? <CircleCheck size={14} aria-hidden="true" /> : <CircleX size={14} aria-hidden="true" />}{gate.label}{gate.reason ? ': ' + gate.reason : ''}</li>)}</ul>
     {swap.permitted && <OfferComparison key={preview.candidateModelId} game={game} canAct={canAct} offer={offer} onQueue={onQueue}
       draft={swap.command} title={'Forecast swapping to ' + candidate.name + ' · includes deployment downtime'} />}

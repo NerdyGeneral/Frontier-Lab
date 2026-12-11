@@ -1,7 +1,8 @@
 import { CUSTOMER_BRIEFS } from '../content/customer-briefs';
 import { CONTENT } from '../content/catalog';
 import { DATA_CATALOG } from '../content/wave2-lab';
-import { BUSINESS_BY_ID, COMMERCE_RULES } from '../content/wave3-commerce';
+import { quoteEnterpriseDeal } from '../modules/business';
+import { BUSINESS_BY_ID } from '../content/wave3-commerce';
 import { AGENT_TOOLS } from '../content/wave3-agents';
 import { EFFICIENCY_RULES, SYSTEM_RULES, VARIANT_RULES } from '../content/wave4-research';
 import { CHIP_RULES, chipDesignValues, chipNativeExperts, chipNativePrecision, chipSpecificationValues, chipPrototypeValues } from '../content/wave4-hardware';
@@ -196,9 +197,14 @@ export function getStudioManagementReview(game: GameState, payload: CommandPaylo
     const buyer = BUSINESS_BY_ID[payload.customerId];
     field('customerId', 'Customer', identity('customer', payload.customerId, buyer?.name));
     if (buyer) {
-      add('Service term', `${buyer.termWeeks} weeks · ${buyer.weeklyRequests.toLocaleString()} requests / week · ${percent(buyer.slaBps)} SLA`);
-      add('Weekly contract price', formatMoney(payload.contractKind === 'private-hosted' ? buyer.hostedWeeklyCents : buyer.licenseWeeklyCents));
-      add('Delivery staff', staffEffort(payload.contractKind === 'private-hosted' ? COMMERCE_RULES.privateDeploymentStaff : COMMERCE_RULES.licenseDeliveryStaff));
+      const { terms, weeklyPriceCents } = quoteEnterpriseDeal(game, buyer, payload, game.week + 1);
+      const hosting = payload.contractKind === 'private-hosted' ? `${terms.weeklyRequests.toLocaleString('en-US')} requests / week` : 'Customer GPUs';
+      field('expanded', 'Delivery scope', payload.expanded ? 'Company-wide' : 'Team');
+      add('Service term', `${buyer.termWeeks} weeks · ${hosting} · ${percent(terms.slaBps)} SLA`);
+      add('Weekly contract price', formatMoney(weeklyPriceCents));
+      add('Delivery staff', staffEffort(terms.requiredDeliveryStaff, 'ml'));
+      add('Weekly support', staffEffort(terms.supportStaffPerWeek, 'commercial'));
+      if (terms.dataStaffPerWeek) add('Weekly index upkeep', staffEffort(terms.dataStaffPerWeek, 'data'));
     }
   }
   if ('contractId' in payload) {

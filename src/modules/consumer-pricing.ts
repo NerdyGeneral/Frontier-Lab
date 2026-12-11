@@ -39,6 +39,12 @@ export function consumerPriceChurn(price: number, value: number) {
   return Math.min(9000, Math.max(0, Math.floor((ratio - 10000) / 50)) + Math.max(0, Math.floor((ratio - 15000) / 45)) + Math.max(0, Math.floor((ratio - 29000) / 4)));
 }
 
+/** Reliable answers reduce ordinary turnover only. A bad service week,
+ * price pressure and short allowances still carry their full penalties. */
+export function accuracyReliefBps(errorBps: number, serviceBps: number) {
+  return serviceBps < 9800 ? 0 : Math.min(3000, Math.max(0, 1000 - errorBps) * 15);
+}
+
 export function switchRate(from: { weeklyPriceCents: number; allowance: number }, to: { weeklyPriceCents: number; allowance: number }, upgrade: boolean, limited: boolean) {
   if (upgrade && to.allowance <= from.allowance) return 0;
   if (!upgrade && to.weeklyPriceCents >= from.weeklyPriceCents) return 0;

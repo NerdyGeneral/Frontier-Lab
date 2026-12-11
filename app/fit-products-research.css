@@ -93,14 +93,15 @@
   .studio-mode .studio-content .offer-model-columns:has(.offer-comparison) { grid-template-columns: minmax(620px, 4fr) minmax(0, 7fr); grid-template-rows: auto auto 1fr; }
   .studio-mode .studio-content .offer-model-columns > .offer-change-model { display: contents; }
   .studio-mode .studio-content .offer-model-columns > :is(.offer-current-model, .offer-model-side), .studio-mode .studio-content .offer-model-columns .offer-change-pick { grid-column: 1; }
-  .studio-mode .studio-content .offer-model-columns .offer-comparison { grid-column: 2; grid-row: 1 / span 3; grid-template-columns: minmax(450px, 5fr) minmax(0, 6fr); grid-template-rows: auto 1fr; gap: 6px 16px; }
-  .studio-mode .studio-content .offer-comparison > .table-scroll { grid-row: 1 / span 2; }
+  .studio-mode .studio-content .offer-model-columns .offer-comparison { grid-column: 2; grid-row: 1 / span 3; grid-template-columns: minmax(450px, 5fr) minmax(0, 6fr); grid-template-rows: auto auto auto 1fr; gap: 6px 16px; }
+  .studio-mode .studio-content .offer-comparison > .table-scroll { grid-row: 1 / -1; }
   .studio-mode .studio-content .offer-comparison > .offer-gates { display: grid; gap: 2px; }
   .studio-mode .studio-content .offer-comparison > .offer-paths { grid-template-columns: minmax(0, 1fr); gap: 6px; align-content: start; }
-  .studio-mode .studio-content .offer-compare-table th:nth-child(n+2) { white-space: normal; }
+  .studio-mode .studio-content .offer-compare-table :is(caption, th) { white-space: normal; overflow-wrap: anywhere; }
   .studio-mode .studio-content .offer-model-picker :is(th, td) { height: 34px; box-sizing: border-box; padding: 0 0 0 10px; vertical-align: middle; white-space: nowrap; }
   .studio-mode .studio-content .offer-model-picker :is(th, td):first-child { padding-left: 0; }
-  .studio-mode .studio-content .offer-model-picker .offer-row-button { min-height: 28px; }
+  .studio-mode .studio-content .offer-model-picker .offer-row-button { min-height: 28px; white-space: normal; overflow-wrap: anywhere; line-height: 1.15; }
+  .studio-mode .studio-content .offer-model-picker thead th { white-space: normal; line-height: 1.2; }
   .studio-mode .studio-content .offer-change-pick .focused-view-pager { margin: 0; }
   .studio-mode .studio-content .offer-comparison { gap: 6px; padding: 8px 10px; }
   .studio-mode .studio-content .offer-compare-table :is(th, td) { padding-block: 2px; line-height: 1.35; font-size: 13px; }
@@ -145,14 +146,14 @@
 
 /* A narrower desktop window: the comparison table stays beside the list; the release gates sit under the list and the two ways to switch run across below. */
 @media (min-width: 1180px) and (max-width: 1699px) and (min-height: 700px) {
-  .studio-mode .studio-content .offer-model-columns:has(.offer-comparison) { grid-template-columns: minmax(0, 11fr) minmax(0, 9fr); grid-template-rows: auto auto auto 1fr auto; }
+  .studio-mode .studio-content .offer-model-columns:has(.offer-comparison) { grid-template-columns: minmax(0, 11fr) minmax(0, 9fr); grid-template-rows: auto auto auto auto auto 1fr auto; }
   .studio-mode .studio-content .offer-model-columns .offer-comparison { display: contents; }
-  .studio-mode .studio-content .offer-comparison > .table-scroll { grid-column: 2; grid-row: 1 / span 4; }
+  .studio-mode .studio-content .offer-comparison > .table-scroll { grid-column: 2; grid-row: 1 / -2; }
   .studio-mode .studio-content .offer-comparison > .offer-gates { grid-column: 1; display: flex; flex-wrap: wrap; gap: 2px 18px; }
-  .studio-mode .studio-content .offer-comparison > .offer-paths { grid-column: 1 / -1; grid-row: 5; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .studio-mode .studio-content .offer-model-columns:has(.offer-comparison) > .offer-model-side { grid-row: 4; }
+  .studio-mode .studio-content .offer-comparison > .offer-paths { grid-column: 1 / -1; grid-row: -2; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .studio-mode .studio-content .offer-model-columns:has(.offer-comparison) > .offer-model-side { grid-row: -3; }
   .studio-mode .studio-content .offer-model-picker :is(th, td) { padding-left: 6px; }
-  .studio-mode .studio-content .offer-model-picker thead th { white-space: normal; line-height: 1.2; }
+  .studio-mode .studio-content .offer-compare-table :is(th, td) { padding-inline: 6px; }
   /* The offers table fits the window: the kind sits under the name and the growth limit may run to a second line. */
   .studio-mode .studio-content .offers-table :is(th, td) { padding-inline: 8px; }
   .studio-mode .studio-content .offers-table .offer-kind { display: block; margin-left: 0; padding-left: 22px; line-height: 1.2; }

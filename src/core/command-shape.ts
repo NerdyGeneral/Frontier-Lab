@@ -406,7 +406,9 @@ export function assertCommandShape(payload: CommandPayload, saved = false): void
     case 'recover_agent_job': id(payload.jobId); number(payload.maxSteps); number(payload.workBudget); if (payload.maxSteps < 4 || payload.maxSteps > 24 || payload.workBudget < 10_000_000 || payload.workBudget > 32_000_000_000) throw new Error('Recovery ceilings must be 4–24 steps and 0.01–32 CUw.'); break;
     case 'cancel_agent_job': id(payload.jobId); break;
     case 'install_retrieval': id(payload.productId); id(payload.packetId); break;
-    case 'sign_business_contract': id(payload.customerId); id(payload.modelId); if (!['private-hosted','customer-hosted'].includes(payload.contractKind)) throw new Error('Business hosting choice is invalid.'); if (payload.packetId !== undefined) id(payload.packetId); break;
+    case 'sign_business_contract':
+      if (payload.expanded !== undefined && typeof payload.expanded !== 'boolean') throw new Error('Invalid enterprise delivery scope.');
+      id(payload.customerId); id(payload.modelId); if (!['private-hosted','customer-hosted'].includes(payload.contractKind)) throw new Error('Business hosting choice is invalid.'); if (payload.packetId !== undefined) id(payload.packetId); break;
     case 'set_business_renewal': id(payload.contractId); if (typeof payload.renew !== 'boolean') throw new Error('Renewal flag is invalid.'); break;
     case 'create_model_variant': id(payload.modelId); if (!['compression','memory-format'].includes(payload.variant)) throw new Error('Unknown deployment variant.'); break;
     case 'install_product_efficiency':
