@@ -239,6 +239,21 @@ export function selectStudioResults(game: GameState): readonly StudioResult[] {
       action: { label: 'Review experiment evidence', target: { kind: 'intent', intent: { kind: 'research-experiment', experimentId: experiment.id } } },
     });
   }
+  for (const review of game.slices.markets.reviews ?? []) {
+    const { through: week, projected, actual, offerId, commandId, start, weeks } = review;
+    if (week !== start + weeks || !realWeek(week)) continue;
+    const offer = own(game.slices.products.offers, offerId);
+    const deployment = offer && own(game.slices.products.deployments, offer.deploymentId);
+    const delta = actual.profit - projected.profit;
+    const comparison = (key: keyof typeof actual, format = formatMoney) => format(projected[key]) + ' forecast · ' + format(actual[key]) + ' actual';
+    add({ key: resultKey('finance', commandId, week, offerId), kind: 'finance', sourceId: commandId, week,
+      title: (offer?.name ?? 'Offer') + ' · Forecast review',
+      summary: 'Weeks ' + (start + 1) + '–' + week + ' · Lab operating profit ' + (delta ? formatMoney(Math.abs(delta)) + (delta > 0 ? ' above' : ' below') + ' forecast' : 'matched forecast'),
+      details: [{ label: 'Paying customers', value: comparison('accounts', String) }, { label: 'New trials', value: comparison('trials', String) },
+        { label: 'Offer revenue', value: comparison('bills') }, { label: 'Lab operating profit', value: comparison('profit') },
+        { label: 'Lab cash change', value: comparison('cash') }],
+      action: deployment ? { label: 'Review offer', target: { kind: 'product', productId: offerId, deploymentId: deployment.id, modelId: deployment.modelId } } : null });
+  }
   for (const deployment of Object.values(game.slices.products.deployments)) {
     // readyWeek is the recorded activation week, not an inferred completion date.
     if (deployment.companyId !== owner || deployment.status !== 'active' || !realWeek(deployment.readyWeek)) continue;
@@ -315,6 +330,23 @@ export function selectStudioAttention(game: GameState, projects: readonly Studio
     add({ key: 'finance:cash-crisis', title: 'Cash crisis', tone: 'warning',
       detail: `${formatMoney(company.arrearsCents)} unpaid. Recovery deadline is Week ${company.crisis?.deadlineWeek ?? game.week}.`,
       action: { label: 'Open recovery financing', target: { kind: 'intent', intent: { kind: 'task', task: 'raise-capital' } } } });
+  }
+  const company = game.slices.company.companies[owner];
+  const burn = company.lastWeek.operatingExpenseCents - company.lastWeek.revenueCents;
+  if (!inCashCrisis(game, owner) && burn > 0 && company.cashCents < burn * 4) add({
+    key: 'finance:short-runway', title: 'Under four weeks of cash', tone: 'warning',
+    detail: formatMoney(company.cashCents) + ' available. Last week’s operating loss was ' + formatMoney(burn) + '.',
+    action: { label: 'Review funding', target: { kind: 'intent', intent: { kind: 'task', task: 'raise-capital' } } },
+  });
+  for (const u of Object.values(game.slices.products.lastUsage)) {
+    const p = game.slices.products.offers[u.productId];
+    if (p?.companyId !== owner || u.week !== game.week || !u.paidAccounts || p.retiredWeek !== undefined) continue;
+    const tier = u.plans && (u.plans.starter.fulfillmentBps < u.plans.pro.fulfillmentBps ? 'starter' : 'pro');
+    const fill = tier ? u.plans![tier].fulfillmentBps : u.fulfillmentBps;
+    if (fill < 9500) add({ key: 'service:' + p.id, title: p.name + (tier ? tier === 'starter' ? ' · Starter' : ' · Pro' : '') + ' needs service', tone: 'warning',
+      detail: Math.floor(fill / 100) + '% fulfilled this week. ' + formatMoney(u.creditsCents) + ' in offer credits.',
+      action: { label: 'Review capacity', target: { kind: 'intent', intent: { kind: 'panel', panel: 'compute' } } },
+    });
   }
   const compromises = getModelCompromiseSalesAlerts(game);
   if (compromises.length || game.slices.world.containment.threat) {

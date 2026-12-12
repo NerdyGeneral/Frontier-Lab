@@ -10,7 +10,7 @@ import { useStudioFleetSelection, useStudioStaffingSelection } from './studio-in
 import { applyStudioStaffingSelection, createStaffingDraft, StudioStaffingForm } from './studio-staffing';
 
 export interface PanelProps {
-  game: GameState; view: GameView; canAct: boolean; onQueue: (payload: CommandPayload) => void;
+  game: GameState; view: GameView; canAct: boolean; onQueue: (payload: CommandPayload, review?: import('../contracts/offer-results').OfferExpectation) => void;
 }
 
 export { CompanyFinanceWorkspace as BusinessPanel } from './finance-workspace';

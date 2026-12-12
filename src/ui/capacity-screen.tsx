@@ -24,22 +24,24 @@ import { parseFixed, parseWhole } from './components';
 import { getGameSectionVisibility } from './guide-links';
 import { NextWeekReports, nextWeekWarnings } from './next-week-forecast';
 import type { NextWeekReportTab } from './next-week-forecast';
+import { AutomationPart } from './offer-operations';
 import { ScreenTabs, screenPanel, useScreenTab } from './screen-tabs';
 import { useTabForHashLinks } from './screen-tab-links';
-import { useStudioCommandFlow, useStudioEntryTask, useStudioTaskActions } from './studio-interaction-context';
+import { useStudioCommandFlow, useStudioEntryTask, useStudioLaunchSelection, useStudioTaskActions } from './studio-interaction-context';
 import { getStudioPanelLock } from './studio-navigation';
 import type { StudioSectionScreenProps } from './studio-section-screens';
 
 /** The parts of the Capacity screen. Each is one tab and keeps its own anchor id; the old
  * panel ids that this screen replaced open the matching tab. */
-export type CapacityPart = 'now' | 'change' | 'staff' | 'forecast' | 'costs' | 'sell';
+export type CapacityPart = 'automation' | 'now' | 'change' | 'staff' | 'forecast' | 'costs' | 'sell';
 export const CAPACITY_PART_IDS: Readonly<Record<CapacityPart, string>> = {
-  now: 'compute', change: 'capacity-change', staff: 'capacity-staff', forecast: 'capacity-forecast', costs: 'compute-costs', sell: 'cloud-sales',
+  automation:'capacity-automation', now: 'compute', change: 'capacity-change', staff: 'capacity-staff', forecast: 'capacity-forecast', costs: 'compute-costs', sell: 'cloud-sales',
 };
 /** The row of tabs, left to right. `title` is the part's full heading, read out by screen readers. */
 export const CAPACITY_TABS: readonly { id: CapacityPart; label: string; title: string }[] = [
   { id: 'now', label: 'Now and next week', title: 'Now and next week' },
   { id: 'change', label: 'Change capacity', title: 'Change capacity and allocation' },
+  { id:'automation',label:'Automation',title:'Operating rules' },
   { id: 'forecast', label: 'Forecast', title: 'Forecast' },
   { id: 'costs', label: 'Costs', title: 'Costs' },
   { id: 'sell', label: 'Sell spare capacity', title: 'Sell spare capacity' },
@@ -161,6 +163,23 @@ export function CapacityChange({ game, canAct, paused, onApplyPlan, onWithdraw }
   const withdrawal = useMemo(() => selectCapacityWithdrawal(game, CONTENT), [game]);
   const fleet = game.slices.compute.fleets[game.playerCompanyId];
   const total = view.proposed.totalCU, shown = view.proposed.allocation;
+  const affected: string[] = [];
+  function warn(category: keyof Allocation, title: string) {
+    if (shown[category] >= view.current.allocation[category]) return;
+    affected.push(title + (shown[category] === 0 ? ' will have no compute.' : ' may slow down as capacity falls to ' + formatUnits(shown[category]) + ' CU.'));
+  }
+  for (const job of Object.values(game.slices.research.projects)) {
+    if (job.companyId === game.playerCompanyId && job.status === 'running' && job.completedWork < job.requiredWork)
+      warn('research', CONTENT.research.find(item => item.id === job.researchId)?.name ?? 'Research');
+  }
+  for (const run of Object.values(game.slices.models.trainingRuns)) {
+    if (run.companyId === game.playerCompanyId && run.status === 'running' && run.completedWork < run.requiredWork)
+      warn('development', 'Training from ' + (game.slices.models.versions[run.baseModelId]?.name ?? run.id));
+  }
+  for (const run of Object.values(game.slices.models.evaluationRuns)) {
+    if (run.companyId === game.playerCompanyId && run.status === 'running' && run.completedWork < run.requiredWork)
+      warn('development', 'Evaluation of ' + (game.slices.models.versions[run.modelId]?.name ?? run.id));
+  }
   const bounds = computeAllocationBounds(total, shown);
   const idleCU = Math.max(0, total - allocationTotal(shown));
   const effectiveWeek = game.week + 1;
@@ -261,6 +280,7 @@ export function CapacityChange({ game, canAct, paused, onApplyPlan, onWithdraw }
         <div className="table-scroll"><table className="compact-table capacity-compare"><caption className="visually-hidden">This week compared with next week</caption>
           <thead><tr><th scope="col">Compute</th><th scope="col">This week</th><th scope="col">Week {effectiveWeek}</th></tr></thead>
           <tbody>{rows.map(row => <tr key={row.label} data-changed={row.changed || undefined}><th scope="row">{row.label}</th><td>{row.before}</td><td><strong>{row.after}</strong></td></tr>)}</tbody></table></div>
+        {affected.length > 0 && <ul className="capacity-warnings" aria-label="Affected projects">{affected.map((message, i) => <li key={i}>{message}</li>)}</ul>}
         {view.autoReduction && <p className="capacity-fit-note" role="status"><Info size={15} aria-hidden="true" />{view.autoReduction}</p>}
         {view.contractShortfallCU > 0 && <p className="bottleneck">Signed contracts need about {formatUnits(view.contractedServingCU)} CU of serving; this leaves them {formatUnits(view.contractShortfallCU)} CU short.</p>}
         {view.changed && rentDelta !== 0 && <p className="capacity-cost-change">Cloud rent {rentDelta > 0 ? 'rises' : 'falls'} by <strong>{formatMoney(Math.abs(rentDelta))}</strong> a week, to {formatMoney(view.weeklyRentAfterCents)}. Known weekly bills: {formatMoney(view.weeklyCostAfterCents)}.</p>}
@@ -325,15 +345,16 @@ function HardwareDetails({ game }: { game: GameState }) {
 
 /** Operations → Capacity: one row of tabs. Status now and next week, the one form that rents and
  * allocates compute, then the forecast, costs, cloud sales and the operations staff who run owned hardware. */
-export function CapacityScreen({ game, view, canAct, onQueue, paused, requestedPanel, intent, requestId, onOpenPanel, onApplyPlan, onWithdraw }: StudioSectionScreenProps) {
+export function CapacityScreen({ game, automation, view, canAct, onQueue, paused, requestedPanel, intent, requestId, onOpenPanel, onApplyPlan, onWithdraw }: StudioSectionScreenProps) {
   const entryTask = useStudioEntryTask() as StudioTaskId | null;
   const actions = useStudioTaskActions();
+  const launch = useStudioLaunchSelection();
   const status = useMemo(() => selectCapacityStatus(game, CONTENT), [game]);
   const sections = getGameSectionVisibility(game, view);
   const reportsLock = getStudioPanelLock('capacity-forecast', sections), salesLock = getStudioPanelLock('cloud-sales', sections);
   const rootRef = useRef<HTMLDivElement>(null);
   const intentTask = intent?.kind === 'task' ? intent.task : null;
-  const part = capacityPartFor(requestedPanel, intentTask ?? entryTask);
+  const part = automation ? 'automation' : capacityPartFor(requestedPanel, intentTask ?? entryTask);
   const hireOperations = () => actions?.hireStaff ? actions.hireStaff('infrastructure', status.limit.kind === 'operations' ? status.limit.sentence : undefined) : onOpenPanel('people');
   // A panel id, deep link or task opens its tab, also when the same one is asked for again.
   const tabs = CAPACITY_TABS.filter(item => item.id !== 'staff' || status.operations);
@@ -360,7 +381,9 @@ export function CapacityScreen({ game, view, canAct, onQueue, paused, requestedP
     <header className="capacity-screen-heading"><h2>Capacity</h2><p>How much compute you have, where it goes, and what changes next week. Rent and allocate here; everything else that uses compute links back to this page.</p></header>
     <ScreenTabs label="Capacity" className="capacity-tabs" tabs={tabs} value={tab} onChange={setTab} panelId={id => CAPACITY_PART_IDS[id]} />
     {part_('now', <><CapacityNow status={status} week={game.week} onHireOperations={hireOperations} onOpenPanel={onOpenPanel} /><HardwareDetails game={game} /></>)}
-    {part_('change', <CapacityChange game={game} canAct={canAct} paused={paused} onApplyPlan={onApplyPlan} onWithdraw={onWithdraw} />)}
+    {part_('change', <>{launch?.offerDraft && <div className="studio-journey-actions"><button type="button" className="studio-surface-button" onClick={() => onOpenPanel('product')}>Back to Basic Chat draft</button></div>}
+      <CapacityChange game={game} canAct={canAct} paused={paused} onApplyPlan={onApplyPlan} onWithdraw={onWithdraw} /></>)}
+    {part_('automation', tab==='automation' && <AutomationPart key={JSON.stringify(game.slices.products.operatingRules??null)} game={game} canAct={canAct} onQueue={onQueue} plans={()=>onOpenPanel('product')} />)}
     {part_('forecast', reportsLock ? <p className="planned-note">{reportsLock}</p> : <CapacityForecastSection game={game} canAct={canAct} onQueue={onQueue} />)}
     {part_('costs', reportsLock ? <p className="planned-note">{reportsLock}</p> : <CapacityCostsSection game={game} canAct={canAct} onQueue={onQueue} />)}
     {part_('sell', salesLock ? <p className="planned-note">{salesLock}</p> : <CloudSalesSection game={game} canAct={canAct} onQueue={onQueue} />)}

@@ -1,3 +1,4 @@
+import { paidServiceBps } from './tier-rules';
 import { EXCHANGE_INCIDENT_TYPE_IDS, INCIDENT_RESPONSES, INCIDENT_RULES, INCIDENT_TYPES, PRODUCT_SENSITIVITY_BPS, SERVICE_FAILURE_RULES, TRUST_RULES } from '../content/incidents';
 import type { IncidentTypeId } from '../content/incidents';
 import { REVIEW_RULES, SLOT_DEFINITIONS, SLOT_EFFECT_RULES } from '../content/slots';
@@ -33,7 +34,7 @@ function modelIncidentRates(model: ModelVersion, exchanges: number, sensitivityB
   const unsafe = usage?.guardrail?.guardedUnsafeComplianceBps ?? model.policy?.currentUnsafeComplianceBps ?? POLICY_BASELINE_UNSAFE_COMPLIANCE_BPS;
   const reliabilityGap = Math.max(0, SERVICE_FAILURE_RULES.reliabilityFloorBps - model.reliabilityBps);
   const rate = (type: IncidentTypeId, value: number) => incidentRateMicro(type, value, exchanges, sensitivityBps, reductionBps, oversightRiskBps);
-  const unmet = usage?.paidAccounts ? Math.max(0, SERVICE_FAILURE_RULES.fulfillmentFloorBps - usage.fulfillmentBps) : 0;
+  const unmet = usage?.paidAccounts ? Math.max(0, SERVICE_FAILURE_RULES.fulfillmentFloorBps - paidServiceBps(usage)) : 0;
   return { 'unsafe-answer': rate('unsafe-answer', unsafe), 'confident-error': rate('confident-error', behavior.confidentErrorBps),
     'over-refusal': rate('over-refusal', behavior.falseRefusalBps),
     'service-failure': checkedAdd(rate('service-failure', reliabilityGap), mulDiv(unmet * SERVICE_FAILURE_RULES.perBpsMicro, BPS - reductionBps, BPS)) };

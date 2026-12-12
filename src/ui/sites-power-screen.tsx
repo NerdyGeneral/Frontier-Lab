@@ -25,6 +25,7 @@ import { ModelSlotCard } from './model-slot-card';
 import { IncludeMaterialsChoice } from './order-materials';
 import type { PanelProps } from './panels';
 import { RackRelocationControls } from './rack-relocation-controls';
+import { ReliabilityPanel } from './reliability-panel';
 import { researchPercent as percent } from './research-era-view';
 import { RivalRackSaleControl, RivalRackSaleHistory } from './rival-deal-controls';
 import { SiteMemory } from './site-memory';
@@ -412,7 +413,7 @@ function ElectricityHistory({ game, active }: { game: GameState; active: boolean
  * The screen.
  * ------------------------------------------------------------------------- */
 
-const ENTRY_FOCUS: Record<string, SitesScreenState['focus']> = { 'site-decision': 'build', 'infrastructure-decision': 'build', 'energy-decision': 'energy', 'campus-decision': 'table', 'reliability-decision': 'table' };
+const ENTRY_FOCUS: Record<string, SitesScreenState['focus']> = { 'site-decision': 'build', 'infrastructure-decision': 'build', 'energy-decision': 'energy', 'campus-decision': 'table', 'reliability-decision': 'reliability' };
 /** What a link scrolls to once its tab is open. The map and the table start their tabs, so opening the tab is enough for them. */
 const FOCUS_TARGET: Partial<Record<Exclude<SitesScreenState['focus'], null>, string>> = { region: 'sites-region-detail', energy: 'sites-energy', build: 'sites-build-form' };
 
@@ -446,7 +447,9 @@ export function SitesPowerScreen(props: StudioSectionScreenProps) {
   const supplyOpen = getSupplyView(game, game.playerCompanyId).purchaseReady;
   const toggle = (rowId: string) => setState(current => ({ ...current, expanded: current.expanded === rowId ? null : rowId, highlight: null, focus: null }));
   const openRow = (rowId: string) => { setState(current => ({ ...current, expanded: rowId, highlight: null, focus: 'table' })); setJump(value => value + 1); };
-  const tabs = SITES_TABS.filter(item => item.id === 'electricity' ? !!sections.industryEnergy : item.id === 'help' ? !locked : true)
+  const showReliability = !!sections.hardwareReliability || requestedPanel === 'reliability';
+  const tabs = SITES_TABS.filter(item => item.id === 'electricity' ? !!sections.industryEnergy
+    : item.id === 'reliability' ? showReliability : item.id === 'help' ? !locked : true)
     .map(item => ({ id: item.id, label: item.id === 'table' && rows.length ? item.label + ' · ' + rows.length : item.label }));
   const tab = tabs.some(item => item.id === chosen) ? chosen : 'map';
 
@@ -479,6 +482,11 @@ export function SitesPowerScreen(props: StudioSectionScreenProps) {
         renderDetail={rowId => <SiteRowDetail game={game} view={view} canAct={canAct} onQueue={onQueue} rowId={rowId} infrastructure={infrastructure} highlight={state.highlight} onOpenPanel={panel => onOpenPanel(panel as StudioPanelId)} />} />
         : <p className="small-note">{locked ? 'Nothing here yet. Your compute is rented in the cloud; plan it under Operations → Capacity.' : 'No racks or sites yet. Choose a region under Map & regions to buy a rack or build your first data center.'}</p>}
     </section>
+    {showReliability && <section className="sites-section" {...screenPanel(sitesTabPanel('reliability'), tab === 'reliability')}>
+      <h3 id="sites-reliability-heading" className="visually-hidden">Capacity &amp; upkeep</h3>
+      {sections.hardwareReliability ? <ReliabilityPanel game={game} requestId={requestId} />
+        : <StudioLockNote status>Install a rack or complete Industrial operations to review hardware upkeep.</StudioLockNote>}
+    </section>}
     {sections.industryEnergy && <ElectricityHistory game={game} active={tab === 'electricity'} />}
     {!locked && <section className="sites-section" {...screenPanel(sitesTabPanel('help'), tab === 'help')}>
       <h3 id="sites-slots-heading" className="visually-hidden">Model help</h3>

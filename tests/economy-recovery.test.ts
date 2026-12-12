@@ -20,6 +20,7 @@ test('a paid consultancy pilot adds cash without turning a nonpaying service int
   const modelId = lab.train({ baseModelId: CONTENT.seedModel.id, packetId: CONTENT.starterData.id });
   lab.evaluate(modelId, 'basic-conversation-1');
   lab.queue({ kind: 'deploy_product', modelId, priceCents: 1200, allowance: 100 });
+  lab.queue({ kind: 'allocate_compute', serving: 4 * U, development: 0, research: 0 });
   lab.until(state => state.slices.campaign.customerBriefs?.['consultancy-pilot']?.status === 'completed', 2);
 
   const fee = CUSTOMER_BRIEFS['consultancy-pilot'].feeCents, view = getGameView(lab.state);

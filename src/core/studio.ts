@@ -115,7 +115,7 @@ function queuedStation(payload: CommandPayload): StudioStationId | null {
     case 'start_facility_specialization': case 'set_facility_specialization_paused': case 'start_chip_successor': case 'retire_chip_design':
     case 'sell_rack_to_rival': case 'order_rack': case 'install_rack': case 'set_rack_parked': case 'start_facility': case 'fund_facility_stage':
     case 'buy_materials': case 'dispatch_freight': return 'compute';
-    case 'accept_systems_brief': case 'accept_customer_brief': case 'deploy_product': case 'set_product_terms': case 'set_product_paused':
+    case 'accept_systems_brief': case 'accept_customer_brief': case 'accept_pilot_follow_on': case 'deploy_product': case 'schedule_transition': case 'set_market_strategy': case 'fund_distribution': case 'set_operating_rules': case 'win_back': case 'set_offer_access': case 'set_product_terms': case 'set_product_paused':
     case 'start_release_canary': case 'stop_release_canary': case 'accept_private_appliance_order': return 'product';
     default: return null;
   }
@@ -214,10 +214,10 @@ export function getStudioView(state: GameState, content: GameContent = CONTENT):
   for (const deployment of mine(state.slices.products.deployments)) {
     const product = state.slices.products.offers[deployment.productId];
     projects.push({ id: deployment.id, title: `Release ${product?.name ?? 'model'}`, kind: 'deployment',
-      status: deployment.status === 'active' ? 'complete' : deployment.status === 'ready' ? 'waiting'
+      status: deployment.status === 'active' ? 'complete' : deployment.status === 'ready' ? deployment.lastBottleneck ? 'blocked' : 'waiting'
         : jobStatus('running', deployment.completedStaff, deployment.lastBottleneck),
       progressBps: percent(deployment.completedStaff, deployment.requiredStaff),
-      detail: deployment.status === 'ready' ? `Activates in Week ${deployment.readyWeek}`
+      detail: deployment.status === 'ready' ? deployment.lastBottleneck ? 'Deployment work complete' : `Activates in Week ${deployment.readyWeek}`
         : deployment.status === 'active' ? 'Deployed and available for service'
           : `${formatWorkPoints(deployment.completedStaff)} / ${formatWorkPoints(deployment.requiredStaff)} Design points`,
       bottleneck: deployment.lastBottleneck, targetPanel: product?.kind === 'developer-api' ? 'developer-api' : 'product',

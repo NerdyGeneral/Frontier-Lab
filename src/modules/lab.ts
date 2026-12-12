@@ -1,4 +1,5 @@
 import { servingModelBinding } from './serving-model-binding';
+import { basicChatOpeningBlocker, scheduledBasicChatOpening } from './basic-chat-opening';
 import { ordinaryCharterDesignAt, studioTrainedDesignAt } from './studio-charter-training';
 import { characterForecast, characterRangeBps } from './studio-character';
 import { isModelChallengeSuite, validateModelChallengeAdmission, createModelChallengeAdmission } from './model-challenges';
@@ -186,8 +187,14 @@ function applyTrainingWork(run: TrainingRun, work: number): void {
   }
   if (remaining) throw new Error('Training grant could not be assigned to its frozen work plan.');
 }
+// A weekly execution mutates the job records. Model versions and reports are
+// append-only here. Resolution replaces individual entries on reveal or completion.
+function weeklyModels(state:Readonly<GameState>) {
+  const {versions,reports,...jobs}=state.slices.models;
+  return {...structuredClone(jobs),versions:{...versions},reports:{...reports}};
+}
 function advanceLab(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
-  const data = structuredClone(state.slices.data), models = structuredClone(state.slices.models);
+  const data = structuredClone(state.slices.data), models = weeklyModels(state);
   advanceModelApplications(models, state, ctx);
   advanceStudioModelExperiments(models, state, ctx);
   advanceSandboxRuns(models, ctx);
@@ -274,7 +281,7 @@ function makeModel(state: Readonly<GameState>, run: TrainingRun, work: number, w
   return model;
 }
 function resolveLab(state: Readonly<GameState>, ctx: ModuleContext, content: GameContent): DomainResult {
-  const data = structuredClone(state.slices.data), models = structuredClone(state.slices.models), messages: NonNullable<DomainResult['messages']> = [];
+  const data = structuredClone(state.slices.data), models = weeklyModels(state), messages: NonNullable<DomainResult['messages']> = [];
   messages.push(...resolveFleetData(data, state, ctx.week));
   messages.push(...resolveModelApplications(models, state, ctx));
   messages.push(...resolveStudioModelExperiments(models, state, ctx));
@@ -440,7 +447,7 @@ export function createLabModule(content: GameContent): DomainModule {
     },
     handlers: {
       commit(state, ctx) {
-        const due = state.scheduled.filter(item => item.kind === 'model_release' && item.dueWeek === ctx.week);
+        const due = state.scheduled.filter(item => item.kind === 'model_release' && item.dueWeek === ctx.week && !scheduledBasicChatOpening(state, item));
         const feedbackDue = Object.values(state.slices.data.feedbackReviews ?? {}).some(review => review.status === 'ready' && review.availableWeek !== null && review.availableWeek <= ctx.week);
         const syntheticDue = Object.values(state.slices.data.syntheticJobs ?? {}).some(job => job.phase === 'ready' && job.availableWeek !== null && job.availableWeek <= ctx.week);
         const experimentsDue = experimentLogsPending(state, ctx.week);
@@ -460,7 +467,16 @@ export function createLabModule(content: GameContent): DomainModule {
         }
         return { updates: { ...(models ? { models } : {}), ...(data ? { data } : {}) }, fulfilledScheduleIds: due.map(item => item.id), messages: [...messages, ...releasing.map(item => ({ companyId: item.companyId, category: 'delivery' as const, message: `${models!.versions[item.targetId].name} is released at this weekly boundary.` }))] };
       },
-      reserve: state => ({ workRequests: labRequests(state, content) }), execute: advanceLab,
+      reserve(state, ctx) {
+        const workRequests = labRequests(state, content);
+        const due = state.scheduled.filter(item => item.dueWeek === ctx.week && scheduledBasicChatOpening(state, item));
+        if (!due.length) return { workRequests };
+        const models = structuredClone(state.slices.models);
+        for (const item of due) {
+          if (!basicChatOpeningBlocker(state, scheduledBasicChatOpening(state, item)!, content)) models.versions[item.targetId].status = 'released';
+        }
+        return { workRequests, updates: { models }, fulfilledScheduleIds: due.map(item => item.id) };
+      }, execute: advanceLab,
       resolve: (state, ctx) => resolveLab(state, ctx, content),
       settle: resolveStudioCustomerReveals,
     },

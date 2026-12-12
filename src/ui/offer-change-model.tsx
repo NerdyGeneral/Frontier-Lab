@@ -3,6 +3,7 @@
 import { useMemo, useState, type ReactElement } from 'react';
 import { CircleCheck, CircleX, LoaderCircle } from 'lucide-react';
 import type { GameState, ProductOffer } from '../contracts/types';
+import { serviceFit } from '../modules/service-fit';
 import { CONTENT } from '../content/catalog';
 import { SAFE_ROLLOUT_RULES } from '../content/safe-rollout';
 import { SEGMENT_BY_ID } from '../content/wave2-market';
@@ -11,6 +12,7 @@ import { activeSafeRollout, getSafeRolloutStatus, liveTestSkipReason, type SafeR
 import { getModelReleaseGates, getModelTable, type ScorecardUnit } from '../modules/model-scorecard';
 import { previewModelReplacement, type ReplacementPath } from '../modules/offer-insights';
 import { getPreparedReleaseView } from '../modules/prepared-releases';
+import { OfferComparison } from './offer-comparison';
 import { ActionControl, nameResearchIds } from './components';
 import { useFitRows } from './fit-rows';
 import { WorkspacePager } from './workspace-views';
@@ -148,6 +150,7 @@ function ReplacementComparison({ game, canAct, onQueue, offer, preview }: Pick<P
   offer: ProductOffer; preview: NonNullable<ReturnType<typeof previewModelReplacement>>;
 }) {
   const current = game.slices.models.versions[preview.currentModelId], candidate = game.slices.models.versions[preview.candidateModelId];
+  const fit=serviceFit(game,offer,preview.candidateModelId);
   const rows = preview.rows.filter(row => row.group !== 'latency' || row.values.some(item => item.value !== null));
   const swap = preview.paths.find(path => path.kind === 'swap')!, rollout = preview.paths.find(path => path.kind === 'rollout')!;
   const rawSkip = liveTestSkipReason(game, offer.companyId, offer.id, preview.candidateModelId), skip = rawSkip ? nameResearchIds(rawSkip) : rawSkip;
@@ -160,11 +163,22 @@ function ReplacementComparison({ game, canAct, onQueue, offer, preview }: Pick<P
         return <tr key={row.key}><th scope="row">{row.label}</th><td>{formatScore(row.unit, row.key, now.value)}</td>
           <td data-better={better === null ? undefined : String(better)}>{formatScore(row.unit, row.key, next.value)}{better !== null && <span className="visually-hidden">{better ? ' (better)' : ' (worse)'}</span>}</td></tr>;
       })}
-      {preview.demand.map(row => <tr key={'demand:' + row.segmentId} className="offer-compare-demand"><th scope="row">Trials a week · {segmentName(row.segmentId)}</th>
+      {preview.demand.map(row => <tr key={'demand:' + row.segmentId} className="offer-compare-demand"><th scope="row">Initial interest · {segmentName(row.segmentId)}</th>
         <td>{row.current.eligible ? row.current.expectedTrials : 'Not served'}</td><td>{row.candidate.eligible ? row.candidate.expectedTrials : 'Not served'}</td></tr>)}
       </tbody>
     </table></div>
+    {preview.demand.filter(row => row.segmentId === 'professional').map(row =>
+      <p className="small-note" key={row.segmentId}><strong>Professional customers · </strong>{row.candidate.eligible
+        ? row.current.eligible ? 'Both models qualify.' : 'The replacement opens this segment. Weekly trial places are shared across eligible audiences.'
+        : row.candidate.ineligibleReason}</p>)}
     <ul className="offer-gates" aria-label="Release gates">{preview.gates.map(gate => <li key={gate.gate} data-passed={gate.passed}>{gate.passed ? <CircleCheck size={14} aria-hidden="true" /> : <CircleX size={14} aria-hidden="true" />}{gate.label}{gate.reason ? ': ' + gate.reason : ''}</li>)}</ul>
+    <div className={fit.fits?'service-fit':'service-fit bottleneck'}>
+      <strong>{fit.fits?'Current workload fits':'Capacity warning'} · about {fit.capacity.toLocaleString()} paid accounts</strong>
+      <p>At the current request mix, {fit.accounts} accounts and queued trials need {formatUnits(fit.requiredMU)} MU in one pool and {formatUnits(fit.work)} CUw with headroom. The best compatible pool has {formatUnits(fit.memory)} MU available.</p>
+      <p>Direct deployment puts about {formatMoney(fit.revenue)} in current weekly sales at risk for each week offline. Run the swap forecast for credits, lost customers and payback.</p>
+    </div>
+    {swap.permitted && <OfferComparison key={preview.candidateModelId} game={game} canAct={canAct} offer={offer} onQueue={onQueue}
+      draft={swap.command} title={'Forecast swapping to ' + candidate.name + ' · includes deployment downtime'} />}
     <div className="offer-paths">
       <PathCard game={game} canAct={canAct} onQueue={onQueue} path={swap} title="Swap now" label={'Swap to ' + (candidate?.name ?? 'this model')}
         detail="Replaces the model next week. Service pauses while it deploys; subscriptions get credits for the gap." />

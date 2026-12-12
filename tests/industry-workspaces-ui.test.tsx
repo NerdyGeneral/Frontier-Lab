@@ -66,7 +66,9 @@ test('A rack deep link opens its site row on Sites & power, with no maintenance 
   const view = renderToStaticMarkup(<SitesPowerScreen {...screen(game, { kind: 'industry-asset', assetKey: 'rack:' + rack.id })} />);
   assert.match(view, new RegExp('id="sites-row-' + rack.location + '"'));
   assert.match(view, /data-expanded="true"/);
-  assert.doesNotMatch(view, /maintenance|overhaul/i);
+  const siteRows = view.split('id="sites-table-heading"')[1].split('id="sites-reliability-heading"')[0];
+  assert.match(view, /Capacity &amp; upkeep/);
+  assert.doesNotMatch(siteRows, /maintenance|overhaul/i);
   assert.ok(!view.replace(/<[^>]*>/g, ' ').includes(rack.id), 'The rack id stays out of visible text');
   assert.equal(canonicalStateHash(game), before);
 });

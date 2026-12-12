@@ -1,5 +1,6 @@
 'use client';
 
+import { PILOT_FOLLOW_ON_TERMS, pilotFollowOnOffers } from '../modules/pilot-follow-on';
 import { useId, useState } from 'react';
 
 import { CUSTOMER_BRIEFS } from '../content/customer-briefs';
@@ -32,6 +33,7 @@ export function CustomerBriefsPanel(props: PanelProps) {
   const [page, setPage] = useState<BriefWorkspaceView>('offers');
   const [selectedOffer, setSelectedOffer] = useState('');
   const [historyPage, setHistoryPage] = useState(0);
+  const [pilotOfferId, setPilotOfferId] = useState('');
   const records = game.slices.campaign.customerBriefs ?? {};
   const active = Object.values(records).find(b => b.status === 'active');
   const systemsActive = activeSystemsBrief(game);
@@ -74,6 +76,20 @@ export function CustomerBriefsPanel(props: PanelProps) {
       {systemsActive && <div><strong>{systemsActive.terms.client} · Due Week {systemsActive.deadlineWeek}</strong><p className="small-note" role="status">{systemsActive.feedback}</p></div>}
       <button type="button" onClick={() => setPage('active')}>Open active work</button>
     </aside>}
+    {records['consultancy-pilot']?.status === 'completed' && (() => {
+      const agreement = game.slices.campaign.pilotFollowOn;
+      const candidates = pilotFollowOnOffers(game);
+      const target = candidates.find(offer => offer.id === pilotOfferId) ?? candidates[0];
+      return <section aria-label="Alder and Finch follow-on" className="project-row">
+        <h3>Alder &amp; Finch follow-on</h3>
+        <p className="small-note">{formatMoney(PILOT_FOLLOW_ON_TERMS.weeklyFeeCents)} per qualifying week for {PILOT_FOLLOW_ON_TERMS.weeks} weeks. Deliver at least 95% of {PILOT_FOLLOW_ON_TERMS.requests} weekly requests on the signed model.</p>
+        {agreement ? <p role="status">{agreement.deliveries.length < agreement.terms.weeks ? 'Ends Week ' + agreement.endsWeek : 'Term ended'} · {formatMoney(agreement.deliveries.reduce((sum, week) => sum + week.paidCents, 0))} received
+          {agreement.deliveries.at(-1) && ' · Last week ' + agreement.deliveries.at(-1)!.served + '/' + agreement.terms.requests + ' served'}</p>
+          : target ? <><label className="line-control">Serve with<select value={target.id} onChange={event => setPilotOfferId(event.target.value)}>{candidates.map(offer => <option key={offer.id} value={offer.id}>{offer.name}</option>)}</select></label>
+            <ActionControl game={game} canAct={canAct} onQueue={onQueue} payload={{ kind: 'accept_pilot_follow_on', productId: target.id }} label="Accept follow-on" compact /></>
+            : <p className="small-note">Bring a live offer with a pilot-qualified model back online to accept.</p>}
+      </section>;
+    })()}
     <WorkspaceTabs id={id} label="Customer briefs" items={[{ id: 'offers', label: 'Available work' }, { id: 'active', label: 'Active work' }, { id: 'relationships', label: 'Relationships' }, { id: 'history', label: 'Delivery history' }]} value={page} onChange={setPage} />
     {(['offers', 'active', 'relationships', 'history'] as const).map(view => <div key={view} className={view === 'offers' ? 'brief-offers-layout' : undefined} role="tabpanel" tabIndex={0} id={id + '-panel-' + view} aria-labelledby={id + '-tab-' + view} hidden={page !== view}>
       <SystemsBriefsPanel game={game} canAct={canAct} onQueue={onQueue} view={view} />

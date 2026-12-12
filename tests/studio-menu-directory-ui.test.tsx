@@ -219,6 +219,8 @@ test('arrows select ranked rows, Enter opens the exact result, and Escape keeps 
     ['Results', 'utility:results', { kind: 'utility', utility: 'results' }],
     ['Queued changes', 'utility:queued-changes', { kind: 'utility', utility: 'queued-changes' }],
     ['hardware upkeep', 'panel:reliability', { kind: 'panel', panel: 'reliability' }],
+    ['buy data', 'data-catalog', { kind: 'data-catalog' }],
+    ['Data catalog', 'data-catalog', { kind: 'data-catalog' }],
   ] as const) {
     directory.change('input', query);
     assert.equal(active(), id);
@@ -227,7 +229,7 @@ test('arrows select ranked rows, Enter opens the exact result, and Escape keeps 
     assert.deepEqual(directory.navigations.at(-1), { target, id });
     assert.equal(directory.controls().query, query, 'Only the shell clears search after successful navigation.');
   }
-  assert.equal(directory.navigations.length, 3);
+  assert.equal(directory.navigations.length, 5);
 });
 
 test('browse recents open exact known destinations in their supplied order and ignore stale IDs', () => {

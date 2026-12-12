@@ -107,6 +107,13 @@ export function commandLabel(payload: CommandPayload): string {
     case 'cancel_research_experiment': return 'Cancel research experiment';
     case 'deploy_product': return payload.productKind === 'developer-api' ? 'Deploy Developer API' : payload.productKind === 'business-docs' ? 'Deploy Business Documents' : 'Deploy Basic Chat';
     case 'set_product_terms': return 'Change product terms';
+    case 'fund_distribution': return 'Fund distribution';
+    case 'set_market_strategy': return 'Set commercial strategy';
+    case 'schedule_transition': return payload.weeks ? payload.to ? 'Schedule migration' : 'Schedule retirement' : 'Cancel retirement';
+    case 'set_operating_rules': return payload.rules ? 'Update operating rules' : 'Disable operating rules';
+    case 'win_back': return 'Invite former customers back';
+    case 'set_offer_access': return 'Change trial and Starter limits';
+    case 'accept_pilot_follow_on': return 'Accept the Alder & Finch follow-on';
     case 'set_product_paused': return payload.paused ? 'Pause product' : 'Resume product';
     case 'set_consumer_sessions': return 'Change customer chat history';
     case 'set_product_features': return 'Change product features';
@@ -145,6 +152,7 @@ export function commandLabel(payload: CommandPayload): string {
     case 'cancel_agent_job': return 'Cancel support job';
     case 'install_retrieval': return 'Install document retrieval index';
     case 'sign_business_contract': return payload.contractKind === 'customer-hosted' ? 'Sign customer-hosted model license' : 'Sign private-hosted business contract';
+    case 'propose_renewal': return payload.bid ? 'Offer new renewal terms' : 'Withdraw renewal offer';
     case 'set_business_renewal': return payload.renew ? 'Enable business contract renewal' : 'End business contract at term';
     case 'create_model_variant': return payload.variant === 'compression' ? 'Apply model compression' : 'Apply compact memory format';
     case 'install_product_efficiency': return 'Install ' + EFFICIENCY_RULES[payload.method].name.toLowerCase();
@@ -294,6 +302,12 @@ function actionKey(payload: CommandPayload): string {
     case 'set_release_rehearsal_paused': return payload.kind + ':' + payload.rehearsalId;
     case 'set_prepared_release_paused': case 'discard_prepared_release': case 'promote_prepared_release': case 'start_release_rollback': return payload.kind + ':' + payload.releaseId;
     case 'set_product_strategy':
+    case 'accept_pilot_follow_on':
+    case 'fund_distribution': case 'set_market_strategy':
+    case 'set_operating_rules': return payload.kind;
+    case 'schedule_transition':
+    case 'win_back':
+    case 'set_offer_access':
     case 'set_product_terms':
     case 'set_consumer_sessions':
     case 'set_product_features':
@@ -306,7 +320,7 @@ function actionKey(payload: CommandPayload): string {
     case 'cancel_agent_job': return payload.kind + ':' + payload.jobId;
     case 'install_retrieval': return payload.kind + ':' + payload.productId;
     case 'sign_business_contract': return payload.kind + ':' + payload.customerId;
-    case 'set_business_renewal': return payload.kind + ':' + payload.contractId;
+    case 'propose_renewal': case 'set_business_renewal': return payload.kind + ':' + payload.contractId;
     case 'create_model_variant': return payload.kind + ':' + payload.modelId + ':' + payload.variant;
     case 'install_product_efficiency':
     case 'set_product_efficiency_enabled': return payload.kind + ':' + payload.productId + ':' + payload.method;
@@ -367,9 +381,10 @@ export function nameResearchIds(message: string): string {
 /** A panel's primary action. In Studio it acts in place: a command that earns
  * a confirmation expands one directly beneath the button, and the outcome
  * stays beside the button while the form remains usable for the next action. */
-export function ActionControl({ game, payload, label, canAct, onQueue, emptyReason, extraDisabled = false, compact = false, taskAction }: {
+export function ActionControl({ game, payload, label, canAct, onQueue, review, emptyReason, extraDisabled = false, compact = false, taskAction }: {
   game: GameState; payload: CommandPayload | null; label: string; canAct: boolean;
-  onQueue: (payload: CommandPayload) => void; emptyReason?: string; extraDisabled?: boolean; compact?: boolean;
+  review?: import('../contracts/offer-results').OfferExpectation;
+  onQueue: (payload: CommandPayload, review?: import('../contracts/offer-results').OfferExpectation) => void; emptyReason?: string; extraDisabled?: boolean; compact?: boolean;
   /** Names the job this control performs (for example "hire-staff"). */
   taskAction?: string;
 }) {
@@ -398,10 +413,10 @@ export function ActionControl({ game, payload, label, canAct, onQueue, emptyReas
   useEffect(() => { if (confirmationOpen) confirmRef.current?.focus({ preventScroll: true }); }, [confirmationOpen]);
 
   async function schedule(next: CommandPayload, quotedState: GameState) {
-    if (!flow) { onQueue(next); return; }
+    if (!flow) { onQueue(next, review); return; }
     setPending(true); setOutcome(null);
     try {
-      const acknowledgement = await flow.submit(next, quotedState);
+      const acknowledgement = await flow.submit(next, quotedState, review);
       if (acknowledgement.status === 'accepted') {
         setConfirming(null);
         setOutcome({ status: 'accepted', commandId: acknowledgement.commandId, effectiveWeek: acknowledgement.effectiveWeek, label: commandLabel(next) });
@@ -412,7 +427,7 @@ export function ActionControl({ game, payload, label, canAct, onQueue, emptyReas
 
   function press() {
     if (!payload) return;
-    if (!flow) { onQueue(payload); return; }
+    if (!flow) { onQueue(payload, review); return; }
     setOutcome(null);
     if (reviewReason) {
       flow.pause();

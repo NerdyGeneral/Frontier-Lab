@@ -33,7 +33,7 @@ test('origins have authored opening budgets, payroll, competitive positions and 
     assert.equal(markets.cohorts.find(cohort => cohort.id === 'rival-harbor-cohort-business')!.count, origin === 'consultancy' ? 12 : 8);
     const pilot = campaign.customerBriefs?.['consultancy-pilot'];
     if (origin === 'consultancy') {
-      assert.equal(pilot?.deadlineWeek, 8);
+      assert.equal(pilot?.deadlineWeek, 12);
       assert.equal(pilot?.status, 'active');
     } else assert.equal(pilot, undefined);
     seeds.add(game.seed);

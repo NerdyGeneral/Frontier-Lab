@@ -15,6 +15,14 @@ import { makeBankrupt } from './fixtures/bankrupt';
 
 const policy = { ...DEFAULT_DECISION_CLOCK_POLICY, cashReserveCents: 0, opportunities: false };
 
+test('Next decision waits for a lab to choose opening work before it spends a week', () => {
+  const game = createInitialState();
+  assert.deepEqual(decisionStartGuard(game, policy), { reason: 'Prepare your training data. Choose your next action before running ahead.', target: '#data' });
+  const queued = submitCommand(game, { kind: 'prepare_data', packetId: CONTENT.starterData.id });
+  assert.ok(queued.accepted, queued.reason?.message);
+  assert.equal(decisionStartGuard(queued.state, policy), null);
+});
+
 test('decision run observes real paid completion without changing weekly engine results', () => {
   let game = createInitialState();
   const queued = submitCommand(game, { kind: 'prepare_data', packetId: CONTENT.starterData.id });

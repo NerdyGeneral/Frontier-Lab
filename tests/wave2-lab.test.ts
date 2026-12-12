@@ -138,7 +138,8 @@ test('W2-L04: authored document and preference recipes preserve separate capabil
   f.asyncResearch('R5');
   const behaviorId = f.train(packetId, 'behavior-reliability', documentId, 'preferences');
   assert.deepEqual(f.modelSlice.versions[behaviorId].capabilityBps, f.modelSlice.versions[documentId].capabilityBps);
-  assert.equal(f.modelSlice.versions[behaviorId].reliabilityBps, 9160);
+  // 90% quality closes 90% of the gap from the 70 baseline to the 95.5 target.
+  assert.equal(f.modelSlice.versions[behaviorId].reliabilityBps, 9295);
   assert.equal(lab.validateCommand!(f.state, f.command({ kind: 'start_training', baseModelId: behaviorId, packetId, recipeId: 'behavior-reliability' }), CONTENT)?.code, 'NO_IMPROVEMENT');
   assertWave2LabState(f.state, CONTENT);
 });

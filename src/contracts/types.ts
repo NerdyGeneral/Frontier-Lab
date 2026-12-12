@@ -60,6 +60,8 @@ export type WorkCategory = 'serving' | 'development' | 'research';
 export type ReasonCode = 'INVALID_COMMAND' | 'INVALID_NAME' | 'INVALID_ALLOCATION' | 'CAPACITY_EXCEEDED' | 'UNKNOWN_COMPANY' | 'DUPLICATE_COMMAND' | 'INVALID_STATE' | 'INVALID_CONTENT' | 'INVALID_VERSION' | 'INSUFFICIENT_FUNDS' | 'ARREARS' | 'QUEUE_FULL' | 'FOREIGN_SLICE_WRITE' | 'DUPLICATE_MODULE' | 'INVALID_FACT' | 'INVARIANT_FAILED' | 'NOT_READY' | 'MISSING_STAFF' | 'MISSING_MEMORY' | 'ALREADY_ACTIVE' | 'NO_IMPROVEMENT' | 'COMMAND_FAILED' | 'WITHDRAWN' | 'BANKRUPT';
 export interface Rejection { code: ReasonCode; message: string }
 export type CommandPayload =
+  | import('./operations').OperationsCommand
+  | import('./strategy').StrategyCommand
   | FleetCommand
   | IndustryCommand
   | import('./sandbox-runs').SandboxCommand
@@ -121,6 +123,8 @@ export type CommandPayload =
   | { kind: 'cancel_lab_job'; jobId: string }
   | { kind: 'cancel_research_job'; jobId: string }
   | { kind: 'deploy_product'; modelId: string; priceCents: number; allowance: number; productKind?: ProductKind; features?: ProductFeatures; workload?: import('./product-workloads').ProductWorkloadId; name?: string }
+  | { kind: 'set_offer_access'; productId: string; tierPolicy?: import('./wave1').TierPolicy | null; trialLimit: number | null; starter: import('./wave1').StarterTerms | null; invite?: 'starter' | 'pro'; autoInvite?: boolean }
+  | { kind: 'accept_pilot_follow_on'; productId: string }
   | { kind: 'set_product_terms'; productId: string; priceCents: number; allowance: number }
   | { kind: 'set_product_paused'; productId: string; paused: boolean };
 export interface GameCommand { id: string; companyId: CompanyId; issuedForWeek: number; payload: CommandPayload; reservedCents?: number }

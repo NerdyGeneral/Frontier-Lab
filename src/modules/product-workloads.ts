@@ -93,6 +93,7 @@ export function activePortfolio(state: Readonly<GameState>, companyId: string): 
 export function productRetirementObligationReason(state: Readonly<GameState>, productId: string): string | undefined {
   const products = state.slices.products;
   if (Object.values(products.assuranceContracts ?? {}).some(contract => contract.productId === productId && ['building', 'ready', 'active'].includes(contract.status))) return 'Finish or cancel the accepted assurance commitment before retiring its offer.';
+  if (state.slices.campaign.pilotFollowOn?.productId === productId && state.slices.campaign.pilotFollowOn.endsWeek >= state.week && state.slices.campaign.pilotFollowOn.deliveries.length < state.slices.campaign.pilotFollowOn.terms.weeks) return 'Complete the Alder & Finch follow-on before retiring its offer.';
   if (Object.values(products.batchJobs ?? {}).some(job => job.productId === productId && ['active', 'paused'].includes(job.status))) return 'Finish or explicitly cancel accepted batch work before retiring its offer.';
   if (Object.values(products.releaseRehearsals ?? {}).some(rehearsal => rehearsal.productId === productId && rehearsal.status !== 'complete')) return 'Finish the paid release comparison before retiring its offer.';
   if ([...Object.values(products.efficiencyInstalls), ...Object.values(products.runtimeGuardrails ?? {}), ...Object.values(products.retrievalInstalls)]

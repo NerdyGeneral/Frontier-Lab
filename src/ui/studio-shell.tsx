@@ -1,5 +1,6 @@
 'use client';
 
+import { AttentionPanel } from './attention';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, MouseEvent, ReactNode } from 'react';
 import { Activity, ArrowUpRight, Check, CheckCircle2, ChevronRight, Circle, ClipboardCheck, Database, FlaskConical, Inbox, LayoutGrid, ListTodo, LockKeyhole, Pause, Pin, Play, Rocket, Save, Server, SlidersHorizontal, Sparkles, Settings, Users, Wallet, X } from 'lucide-react';
@@ -48,7 +49,7 @@ import { getStudioTaskForPanel, industryIntentPanel, isIndustryIntent, isStudioP
 import type { StudioCommandAcknowledgement, StudioIntent, StudioPanelId, StudioReturnTarget, StudioScreen, StudioTaskId } from '../core/studio-tasks';
 import { StudioContextMenu, StudioInspector, StudioResultCard, StudioSurface } from './studio-surfaces';
 import { DevelopmentNavigationProvider, StudioDevelopmentSelectionProvider, StudioCommandFlowProvider, StudioDataSelectionProvider, StudioLaunchSelectionProvider, StudioModelSelectionProvider, StudioResearchApplicationProvider, StudioStaffingSelectionProvider, StudioTaskActionsProvider, StudioEntryTaskProvider, StudioTrainingSelectionProvider } from './studio-interaction-context';
-import type { StudioCommandFlow, StudioDataSelection, StudioDevelopmentSelection, StudioTrainingSelection, StudioModelSelection, StudioLaunchSelection, StudioResearchApplicationSelection, StudioStaffingSelection, StudioTaskActions } from './studio-interaction-context';
+import type { StudioBasicChatDraft, StudioCommandFlow, StudioDataSelection, StudioDevelopmentSelection, StudioTrainingSelection, StudioModelSelection, StudioLaunchSelection, StudioResearchApplicationSelection, StudioStaffingSelection, StudioTaskActions } from './studio-interaction-context';
 import { StudioFleetSelectionProvider, StudioIncidentSelectionProvider, StudioTechnologyTrialSelectionProvider, StudioPatentSelectionProvider, StudioIndustrySelectionProvider, StudioWorldSelectionProvider,
   type StudioFleetSelection, type StudioIncidentSelection, type StudioIndustrySelection, type StudioPatentSelection, type StudioTechnologyTrialSelection, type StudioWorldSelection } from './studio-interaction-context';
 import { StudioCommandReview } from './studio-command-review';
@@ -99,8 +100,8 @@ interface StudioShellProps {
   saveKind?: 'waiting' | 'dirty' | 'saving' | 'saved' | 'failed' | 'memory';
   onToggleRunning: () => void; onStep: () => void; onSpeed: (speed: 1 | 2 | 5) => void;
   plannerEpoch: number; onPause: () => void;
-  onQueue: (payload: CommandPayload) => void;
-  onSubmitTask?: (payload: CommandPayload, expectedState?: GameState) => Promise<StudioCommandAcknowledgement>;
+  onQueue: (payload: CommandPayload, review?: import('../contracts/offer-results').OfferExpectation) => void;
+  onSubmitTask?: (payload: CommandPayload, expectedState?: GameState, review?: import('../contracts/offer-results').OfferExpectation) => Promise<StudioCommandAcknowledgement>;
   onApplyPlan: (draft: StudioPlanDraft, sourceHash: string) => { accepted: boolean; message?: string };
   results?: StudioResultsInbox;
   children: ReactNode;
@@ -136,6 +137,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     if (!isController && results?.ready) issues.push({ key: 'session:observer', title: 'Another tab controls this lab', detail: 'You can look around, but another tab is running the lab. Open Save to take control here.', tone: 'info', action: { label: 'Open session controls', target: { kind: 'save' } } });
     return selectStudioAttention(game, studio.projects, issues);
   }, [game, studio.projects, saveKind, saveMessage, isController, results?.ready]);
+  const priorities = resultAttention.filter(issue => issue.tone === 'warning' && issue.action).slice(0, 3);
   const developmentPlan = useMemo(() => activeDevelopmentPlan(game) ?? Object.values(game.slices.models.developmentPlans ?? {}).filter(plan => plan.status === 'review').at(-1), [game]);
   const brief = useMemo(() => getCustomerBriefSpotlight(game), [game]);
   const gameView = useMemo(() => getGameView(game, CONTENT), [game]);
@@ -179,7 +181,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   const [navigationMessage, setNavigationMessage] = useState('');
   // Every navigation into a section is a new request for a registered section
   // screen, carrying the deep-link intent that caused it, if any.
-  const [sectionRequest, setSectionRequest] = useState<{ id: number; intent: StudioIntent | null }>({ id: 0, intent: null });
+  const [sectionRequest, setSectionRequest] = useState<{ automation?:boolean; id: number; intent: StudioIntent | null }>({ id: 0, intent: null });
   const pendingSectionIntent = useRef<StudioIntent | null>(null);
   const requestSection = useCallback(() => {
     const intent = pendingSectionIntent.current;
@@ -675,6 +677,9 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
       if (target.utility === 'results') openResults();
       else viewQueuedDecision();
     } else if (target.kind === 'screen') selectScreen(target.screen);
+    else if (target.kind === 'data-catalog') openTrainingDataLibrary();
+    else if (target.kind === 'operational-logs') openTrainingDataLibrary('slot');
+    else if (target.kind === 'panel' && target.panel === 'compute') openPlanner();
     else if (target.kind === 'panel' && target.panel === 'rival-intelligence') openNavigationIntent({ kind: 'world-intelligence' });
     else if (target.kind === 'panel') openPanel(target.panel);
     else openNamedTask(target.task);
@@ -791,6 +796,11 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
 
   function openPlanner() { openPlannerWithContext(); }
 
+  function openLaunchCapacity(offerDraft: StudioBasicChatDraft, modelId: string | null, reportId?: string) {
+    if (forceSaveOpen || busy || inFlight.current) return;
+    setLaunchSelection({ intentId: nextIntentId.current++, productKind: 'basic-chat', modelId, reportId, offerDraft });
+    openPlanner();
+  }
 
   function applyReturnTarget(target: StudioReturnTarget) {
     setScreen(target.panel ? getStudioDestinationForPanel(target.panel) : getStudioScreenTarget(target.screen).screen); setPanel(target.panel);
@@ -926,9 +936,9 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     openResultTask('train-model', { kind: 'training-base', baseModelId });
   }
 
-  function openTrainingDataLibrary() {
+  function openTrainingDataLibrary(view: 'catalog' | 'slot' = 'catalog') {
     if (forceSaveOpen || busy || inFlight.current) return;
-    setDataSelection({ intentId: nextIntentId.current++, view: 'catalog' });
+    setDataSelection({ intentId: nextIntentId.current++, view });
     onPause(); openPanel('data'); revealClassicPanel('data');
   }
 
@@ -992,8 +1002,8 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
 
   /** The in-place command path behind every panel's primary button. It checks
    * the quote against the state the player saw, pauses, and queues. */
-  async function submitInPlace(payload: CommandPayload, quotedState: GameState): Promise<StudioCommandAcknowledgement> {
-    if (!onSubmitTask) { onQueue(payload); return { status: 'cancelled', reason: '' }; }
+  async function submitInPlace(payload: CommandPayload, quotedState: GameState, review?: import('../contracts/offer-results').OfferExpectation): Promise<StudioCommandAcknowledgement> {
+    if (!onSubmitTask) { onQueue(payload, review); return { status: 'cancelled', reason: '' }; }
     if (!canAct || busy || forceSaveOpen || inFlight.current) {
       return { status: 'rejected', reason: 'Wait for the current action to finish, then try again. This action was not scheduled.' };
     }
@@ -1004,13 +1014,16 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     onPause(); setCommandError('');
     const request = {}; inFlight.current = request; setSubmitting(true);
     try {
-      const acknowledgement = await onSubmitTask(payload, quotedState);
+      const acknowledgement = await onSubmitTask(payload, quotedState, review);
       if (acknowledgement.status === 'accepted') {
         const command = { id: acknowledgement.commandId, effectiveWeek: acknowledgement.effectiveWeek, payload };
         if (payload.kind === 'prepare_data') setJourneyFocus({ packetId: payload.packetId, command });
         if (payload.kind === 'start_training') setJourneyFocus({ packetId: payload.packetId, trainingRunId: 'training-' + acknowledgement.commandId, command });
         if (payload.kind === 'evaluate_model') setJourneyFocus({ candidateId: payload.modelId, command });
-        if (payload.kind === 'deploy_product' && (!payload.productKind || payload.productKind === 'basic-chat')) setJourneyFocus({ candidateId: payload.modelId, command });
+        if (payload.kind === 'deploy_product' && (!payload.productKind || payload.productKind === 'basic-chat')) {
+          setJourneyFocus({ candidateId: payload.modelId, command });
+          setLaunchSelection(current => current?.offerDraft ? null : current);
+        }
       }
       return acknowledgement;
     } catch {
@@ -1026,7 +1039,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   flowHandlers.current = { submit: submitInPlace, pause: onPause, viewQueue: viewQueuedDecision, withdraw: onWithdraw, launchSelection };
   const canWithdraw = !!onWithdraw;
   const commandFlow = useMemo<StudioCommandFlow>(() => ({
-    submit: (payload, quotedState) => flowHandlers.current.submit(payload, quotedState),
+    submit: (payload, quotedState, review) => flowHandlers.current.submit(payload, quotedState, review),
     pause: () => flowHandlers.current.pause(),
     viewQueue: () => flowHandlers.current.viewQueue(),
     ...(canWithdraw ? { withdraw: (commandId: string) => flowHandlers.current.withdraw?.(commandId) } : {}),
@@ -1045,8 +1058,8 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     openDataLibrary: () => developmentHandlers.current.openDataLibrary(),
   }), []);
 
-  const actionHandlers = useRef<StudioTaskActions>({ prepareData: prepareSelectedData, evaluateModel: modelId => openTask('evaluate-model', { kind: 'model', modelId }), launchBasicChat, openProductForModel, reviewReport: reportId => openEntity({ kind: 'report', reportId }), reviewResources: openPlanner, hireStaff, assignStaff, openTask: openNamedTask, openResearch: openResearchMethod, openResearchApplication, applyResearch: openResearchPanel, openModelDesigner, delegateTraining, editTraining, resetModelDesign });
-  actionHandlers.current = { prepareData: prepareSelectedData, evaluateModel: modelId => openTask('evaluate-model', { kind: 'model', modelId }), launchBasicChat, openProductForModel, reviewReport: reportId => openEntity({ kind: 'report', reportId }), reviewResources: openPlanner, hireStaff, assignStaff, openTask: openNamedTask, openResearch: openResearchMethod, openResearchApplication, applyResearch: openResearchPanel, openModelDesigner, delegateTraining, editTraining, resetModelDesign };
+  const actionHandlers = useRef<StudioTaskActions>({ prepareData: prepareSelectedData, evaluateModel: modelId => openTask('evaluate-model', { kind: 'model', modelId }), launchBasicChat, openProductForModel, reviewReport: reportId => openEntity({ kind: 'report', reportId }), reviewResources: openPlanner, openLaunchCapacity, hireStaff, assignStaff, openTask: openNamedTask, openResearch: openResearchMethod, openResearchApplication, applyResearch: openResearchPanel, openModelDesigner, delegateTraining, editTraining, resetModelDesign });
+  actionHandlers.current = { prepareData: prepareSelectedData, evaluateModel: modelId => openTask('evaluate-model', { kind: 'model', modelId }), launchBasicChat, openProductForModel, reviewReport: reportId => openEntity({ kind: 'report', reportId }), reviewResources: openPlanner, openLaunchCapacity, hireStaff, assignStaff, openTask: openNamedTask, openResearch: openResearchMethod, openResearchApplication, applyResearch: openResearchPanel, openModelDesigner, delegateTraining, editTraining, resetModelDesign };
   const taskActions = useMemo<StudioTaskActions>(() => ({
     prepareData: packetId => actionHandlers.current.prepareData(packetId),
     evaluateModel: modelId => actionHandlers.current.evaluateModel(modelId),
@@ -1054,6 +1067,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     openProductForModel: (kind, modelId, reportId) => actionHandlers.current.openProductForModel?.(kind, modelId, reportId),
     reviewReport: reportId => actionHandlers.current.reviewReport?.(reportId),
     reviewResources: () => actionHandlers.current.reviewResources(),
+    openLaunchCapacity: (draft, modelId, reportId) => actionHandlers.current.openLaunchCapacity?.(draft, modelId, reportId),
     hireStaff: (role, reason) => actionHandlers.current.hireStaff(role, reason),
     assignStaff: (staffId, reason) => actionHandlers.current.assignStaff(staffId, reason),
     openTask: taskId => actionHandlers.current.openTask?.(taskId),
@@ -1122,6 +1136,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   const scrollScope = menusOpen ? 'menus' : resultsOpen ? 'results' : `${screen}:${panel ?? projectTab}`;
   const expandedStudio = studio.roomTier !== 'garage';
   const campusStudio = studio.roomTier === 'campus';
+  const consultancyPaid = game.slices.campaign.customerBriefs?.['consultancy-pilot']?.status === 'completed';
   const regionStudio = studio.roomTier === 'region-map';
   const pendingCommands = game.queuedCommands.filter(command => command.companyId === game.playerCompanyId);
   const queuedChanges = pendingCommands;
@@ -1192,6 +1207,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
         <StudioNavigation screen={screen} disabled={forceSaveOpen || submitting} projectCount={individualCounts.active + planCounts.active} onSelect={selectWorkspace} />
         <StudioMoreNavigation screen={screen} panel={panel} sections={sections} onSection={navigateMenuTarget} navigationDisabled={forceSaveOpen || submitting} utilitiesDisabled={forceSaveOpen || busy} unreadCount={results?.unreadCount ?? 0} menusOpen={menusOpen}
           settingsItems={preferenceItems.filter(item => item.id !== 'results' && item.id !== 'save')} onSelect={selectWorkspace} onAllMenus={menusOpen ? closeMenus : openMenus} onResults={openResults} onSave={() => openPanel('save')} />
+        <AttentionPanel game={game} disabled={forceSaveOpen || busy || submitting} onOpen={openPanel} />
         <div className="studio-utilities" aria-label="Lab utilities"><button type="button" className="studio-all-menus-toggle" aria-expanded={menusOpen} aria-controls="studio-menu-directory" aria-keyshortcuts="Control+K Meta+K" onClick={menusOpen ? closeMenus : openMenus} disabled={forceSaveOpen || busy}><LayoutGrid size={17} />All menus</button><button type="button" className="studio-results-toggle" onClick={openResults} disabled={forceSaveOpen || busy} aria-label={'Open Results, ' + (results?.unreadCount ?? 0) + ' unreviewed'}><Inbox size={17} />Results<strong>{results?.unreadCount ?? 0}</strong></button>
           <button type="button" onClick={() => openPanel('save')}><Save size={15} />Save</button>
           <StudioContextMenu label="Settings and utilities" trigger={<button type="button" aria-label="Settings and utilities"><Settings size={15} />Settings</button>} items={preferenceItems} />
@@ -1220,7 +1236,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
       <div className="studio-world studio-only" data-studio-scroll-region={screen === 'studio' ? 'studio-home' : undefined}>
         {screen === 'studio' && <>
           <div className="studio-scene-heading"><div><span className="studio-eyebrow">{regionStudio ? 'CHAPTER 04 / GOVERNANCE' : campusStudio ? 'CHAPTER 03 / THE CAMPUS' : expandedStudio ? 'CHAPTER 02 / THE STUDIO' : 'CHAPTER 01 / THE GARAGE'}</span><h1>{regionStudio ? 'Your regions' : campusStudio ? 'Your campus' : expandedStudio ? 'Your studio' : 'Your garage'}</h1></div><div className="studio-room-controls"><span className="studio-room-label"><span />{studio.companyName}</span><div className="studio-room-view" role="group" aria-label="Workstation view"><button type="button" aria-pressed={sceneVisible} onClick={() => setSceneVisible(true)}><LayoutGrid size={15} />{regionStudio ? 'Map' : 'Room'}</button><button type="button" aria-pressed={!sceneVisible} onClick={() => setSceneVisible(false)}><ListTodo size={15} />List</button></div></div></div>
-          <div className="studio-room-progress"><span><Sparkles size={13} />{regionStudio ? 'Act IV · Govern regional access and safety' : campusStudio ? isActComplete(game, 'II') ? 'Act III · Build and operate your campus' : 'Your own data center unlocked the Campus' : expandedStudio ? 'Your first sale unlocked the Studio' : 'Make your first sale to unlock the larger Studio'}</span><button type="button" onClick={openPlanner}>Review capacity<ArrowUpRight size={13} /></button></div>
+          <div className="studio-room-progress"><span><Sparkles size={13} />{regionStudio ? 'Act IV · Govern regional access and safety' : campusStudio ? isActComplete(game, 'II') ? 'Act III · Build and operate your campus' : 'Your own data center unlocked the Campus' : expandedStudio ? consultancyPaid ? 'The paid client pilot unlocked the Studio' : 'Your first sale unlocked the Studio' : 'Earn your first customer payment to unlock the larger Studio'}</span><button type="button" onClick={openPlanner}>Review capacity<ArrowUpRight size={13} /></button></div>
           {regionStudio && <div className="world-home-viewport" id="studio-workstations" tabIndex={-1} aria-label="Workstations">
             <StudioWorldHomeScene game={game} showMap={sceneVisible} onOpenRegion={regionId => openNavigationIntent({ kind: 'world-region', regionId })} />
           </div>}
@@ -1306,7 +1322,12 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
             {resultIntent && <StudioResultCard title={inspectedProject.kind === 'training' ? 'Model ready' : 'Test complete'} identity={inspectedProject.title} summary={inspectedProject.kind === 'training' ? 'Your trained model is ready to inspect. Test it before choosing where to launch.' : 'See this model and its test results.'} action={{ label: inspectedProject.kind === 'training' ? 'View this model' : 'View this report', onClick: () => openEntity(resultIntent) }} />}
             {resultIntent?.kind === 'training-result' && <button type="button" className="studio-surface-button studio-surface-primary" onClick={() => openEntity(resultIntent, true)} disabled={busy}>Test this model<ArrowUpRight size={15} /></button>}
             {finishedModelId && !trainingBaseUnavailableReason(game, finishedModelId) && <button type="button" className="studio-surface-button" onClick={() => continueTraining(finishedModelId)} disabled={busy}>Continue training this version</button>}
-          </StudioInspector> : studio.nextAction.stage !== 'grow' ? <StudioOpeningJourney journey={journey} milestones={studio.milestones} paused={paused} disabled={forceSaveOpen || busy} weeklyBaseCostCents={s.weeklyBaseCostCents} onAction={followJourney} onChooseCandidate={candidateId => setJourneyFocus({ candidateId })} /> : <section className="studio-next-move studio-home-next-move"><span className="studio-eyebrow">YOUR NEXT MOVE</span><div className="studio-next-icon"><Sparkles size={24} strokeWidth={1.5} /></div><h2>{studio.nextAction.title}</h2><p>{studio.nextAction.detail}</p><button className="studio-primary" type="button" onClick={() => { const nextTask = taskForPanel(studio.nextAction.targetPanel); if (nextTask) openTask(nextTask); else openPanel(studio.nextAction.targetPanel); }}>{studio.nextAction.actionLabel}<ArrowUpRight size={16} /></button>{!studio.milestones.every(item => item.complete) && <div className="studio-journey"><h3>{studio.nextAction.stage === 'grow' ? 'Your first launch' : 'The road to your first sale'}</h3><ol>{studio.milestones.map((item, index) => <li key={item.id} className={item.complete ? 'is-done' : ''}><button type="button" onClick={() => openPanel(item.targetPanel)}><span className="studio-journey-step">{item.complete ? <Check size={12} /> : String(index + 1).padStart(2, '0')}</span><span>{item.label}</span>{item.complete ? <CheckCircle2 size={14} /> : <ChevronRight size={14} />}</button></li>)}</ol></div>}<div className="studio-weekly-cost"><Wallet size={17} /><span>Keep the lights on<strong>{formatMoney(s.weeklyBaseCostCents)}<small> / week base costs</small></strong></span></div></section>}
+          </StudioInspector> : studio.nextAction.stage !== 'grow' ? <StudioOpeningJourney journey={journey} milestones={studio.milestones} paused={paused} disabled={forceSaveOpen || busy} weeklyBaseCostCents={s.weeklyBaseCostCents} onAction={followJourney} onChooseCandidate={candidateId => setJourneyFocus({ candidateId })} /> : <section className="studio-next-move studio-home-next-move"><span className="studio-eyebrow">YOUR NEXT MOVE</span><div className="studio-next-icon"><Sparkles size={24} strokeWidth={1.5} /></div><h2>{studio.nextAction.title}</h2><p>{studio.nextAction.detail}</p><button className="studio-primary" type="button" onClick={() => { const nextTask = taskForPanel(studio.nextAction.targetPanel); if (nextTask) openTask(nextTask); else openPanel(studio.nextAction.targetPanel); }}>{studio.nextAction.actionLabel}<ArrowUpRight size={16} /></button>
+            {priorities.length > 0 && <div className="studio-priorities"><h3>Needs attention</h3>{priorities.map(issue =>
+              <button type="button" key={issue.key} onClick={() => followResult(issue.action!.target)}>
+                <strong>{issue.title}</strong><span>{issue.detail}</span><span>{issue.action!.label} <ArrowUpRight size={13} aria-hidden="true" /></span>
+              </button>)}</div>}
+            {!studio.milestones.every(item => item.complete) && <div className="studio-journey"><h3>{studio.nextAction.stage === 'grow' ? 'Your first launch' : 'The road to your first sale'}</h3><ol>{studio.milestones.map((item, index) => <li key={item.id} className={item.complete ? 'is-done' : ''}><button type="button" onClick={() => openPanel(item.targetPanel)}><span className="studio-journey-step">{item.complete ? <Check size={12} /> : String(index + 1).padStart(2, '0')}</span><span>{item.label}</span>{item.complete ? <CheckCircle2 size={14} /> : <ChevronRight size={14} />}</button></li>)}</ol></div>}<div className="studio-weekly-cost"><Wallet size={17} /><span>Keep the lights on<strong>{formatMoney(s.weeklyBaseCostCents)}<small> / week base costs</small></strong></span></div></section>}
         </div>
         <StudioEntryTaskProvider value={activeEntryTask}><StudioResearchApplicationProvider value={researchApplicationSelection}><StudioModelSelectionProvider value={modelSelection}><StudioFleetSelectionProvider value={fleetSelection}><StudioIncidentSelectionProvider value={incidentSelection}><StudioTechnologyTrialSelectionProvider value={technologyTrialSelection}><StudioPatentSelectionProvider value={patentSelection}><StudioIndustrySelectionProvider value={industrySelection}><StudioWorldSelectionProvider value={worldSelection}>
         <DevelopmentNavigationProvider value={developmentNavigation}><StudioDataSelectionProvider value={dataSelection}><StudioTrainingSelectionProvider value={trainingSelection}><StudioDevelopmentSelectionProvider value={developmentSelection}><StudioLaunchSelectionProvider value={launchSelection}><StudioStaffingSelectionProvider value={staffingSelection}><StudioTaskActionsProvider value={mode === 'studio' ? taskActions : null}>
@@ -1315,7 +1336,8 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
             <div className="studio-workbench-content" hidden={resultsOpen}>
               <div className="studio-content">{sectionScreenId && SectionScreen && location.section && <StudioSectionScreenHost screen={SectionScreen} game={game} view={gameView}
                 canAct={canAct} onQueue={onQueue} paused={paused} section={location.section} requestedPanel={panel}
-                intent={sectionRequest.intent} requestId={sectionRequest.id} onOpenPanel={openPanel} onApplyPlan={onApplyPlan} onWithdraw={onWithdraw} />}{children}<StudioWorkbenchPanel panelId="accreditation"><AccreditationPanel game={game} canAct={canAct} onQueue={onQueue} selection={accreditationSelection} /></StudioWorkbenchPanel></div>
+                intent={sectionRequest.intent} requestId={sectionRequest.id} automation={sectionRequest.automation}
+                onOpenAutomation={()=>{openPanel('compute');setSectionRequest(r=>({...r,automation:true}));}} onOpenPanel={openPanel} onApplyPlan={onApplyPlan} onWithdraw={onWithdraw} />}{children}<StudioWorkbenchPanel panelId="accreditation"><AccreditationPanel game={game} canAct={canAct} onQueue={onQueue} selection={accreditationSelection} /></StudioWorkbenchPanel></div>
             </div>
             <div hidden={!resultsOpen}>{resultsOpen && <>{resultActionError && <p className="error-message" role="alert">{resultActionError}</p>}<StudioResultsPanel results={resultEntries} flags={results?.flags ?? {}} attention={resultAttention} ready={results?.ready ?? false} persistenceNotice={results?.notice} disabled={busy || forceSaveOpen} onReview={keys => results?.markReviewed(keys)} onDismiss={key => results?.dismiss(key)} onRestore={key => results?.restore(key)} onAction={followResult} /></>}</div>
           </StudioSurface>

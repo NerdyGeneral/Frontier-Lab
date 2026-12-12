@@ -1,3 +1,4 @@
+import { serviceFit } from './service-fit';
 import { isOpenResearchJob } from './research-jobs';
 import { datasetAvailableForNewWork } from './dataset-availability';
 import type { CommandPayload, DomainModule, DomainResult, GameContent, GameState, ModelVersion, ModuleContext, ProductOffer, StaffMember } from '../contracts/types';
@@ -46,7 +47,7 @@ export function planRivals(state: Readonly<GameState>, ctx: ModuleContext): Doma
 /** Frozen historical policy for saves that have not adopted the market calendar. */
 function planLegacyRivals(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
   const lab = createLabModule(ctx.content);
-  const markets = structuredClone(state.slices.markets), commands: NonNullable<DomainResult['commands']> = [];
+  const markets = { ...state.slices.markets, rivals: structuredClone(state.slices.markets.rivals) }, commands: NonNullable<DomainResult['commands']> = [];
   for (const rival of Object.values(markets.rivals)) {
     const company = state.slices.company.companies[rival.companyId], fleet = state.slices.compute.fleets[rival.companyId];
     if (company.arrearsCents > 0) { rival.withdrawn = true; rival.publicActivity = 'Operations suspended after unpaid bills.'; continue; }
@@ -200,6 +201,13 @@ function campaignAchieved(state: Readonly<GameState>, rival: RivalState, live: P
  * its owner module accepts. Every one is on the crisis allow-list, and the engine still
  * admits it through the same gates as the player's. There is no budget check: a company
  * in a crisis has no spare cash, and these commands are how it gets out. */
+function rentalFloor(state: Readonly<GameState>, id:string, content: GameContent) {
+  const f=state.slices.compute.fleets[id];
+  const memory = Object.values(state.slices.products.offers).filter(p=>p.companyId===id && p.status!=='paused' && !p.retiredWeek)
+    .reduce((n,p)=>n+productDemand(state,p,content,state.week+1).memory,0);
+  return Math.min(f.cloudCU,Math.ceil(Math.max(memory,f.lastReservedMemoryMU)/(2*RESOURCE_SCALE))*RESOURCE_SCALE);
+}
+
 function rivalCrisisStep(state: Readonly<GameState>, ctx: ModuleContext, companyId: string, owners: readonly DomainModule[]): CommandPayload | undefined {
   const fleet = state.slices.compute.fleets[companyId];
   const candidate = (kind: typeof RIVAL_FINANCE_RULES.crisisOrder[number]): CommandPayload | undefined => {
@@ -210,7 +218,7 @@ function rivalCrisisStep(state: Readonly<GameState>, ctx: ModuleContext, company
       case 'set_cloud_capacity': {
         const step = RIVAL_FINANCE_RULES.crisisCloudStepCU;
         // Development and research shrink automatically when the reservation drops; keep serving.
-        const needed = Math.max(0, fleet.allocation.serving - fleet.ownedCU);
+        const needed = Math.max(0, fleet.allocation.serving - fleet.ownedCU, rentalFloor(state,companyId,ctx.content));
         const cu = Math.max(RIVAL_FINANCE_RULES.crisisMinCloudCU, Math.ceil(needed / step) * step);
         return cu < fleet.cloudCU ? { kind, cu } : undefined;
       }
@@ -248,7 +256,7 @@ function rivalCrisisStep(state: Readonly<GameState>, ctx: ModuleContext, company
 
 /** A campaign persists across review intervals. Each step is still an ordinary paid command. */
 function planRivalCampaigns(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
-  const markets = structuredClone(state.slices.markets), commands: NonNullable<DomainResult['commands']> = [];
+  const markets = { ...state.slices.markets, rivals: structuredClone(state.slices.markets.rivals) }, commands: NonNullable<DomainResult['commands']> = [];
   const messages: NonNullable<DomainResult['messages']> = [];
   const announcement = marketOpportunityAnnouncement(state, ctx.week);
   if (announcement) messages.push({ category: 'market', message: announcement });
@@ -274,13 +282,33 @@ function planRivalCampaigns(state: Readonly<GameState>, ctx: ModuleContext): Dom
         message: `${company.name} announced “${rival.campaign.systems ? RIVAL_SYSTEMS_RULES[rival.campaign.systems.focus].name : RIVAL_CAMPAIGN_RULES[rival.campaign.kind].name}”${rival.campaign.tactics ? ' · ' + RIVAL_TACTIC_RULES[rival.campaign.tactics.focus].name : ''}, with a strategy review in Week ${rival.campaign.reviewWeek}. Plans depend on its ordinary budget and delivered results.` });
     }
     const campaign = rival.campaign;
+    const usageNow = live && state.slices.products.lastUsage[live.id];
+    const shrinking = !!usageNow && (usageNow.paidAccounts < (rival.lastPaid ?? 0) ||
+      usageNow.billedCents < (rival.lastBill ?? 0) || usageNow.fulfillmentBps < 9900);
+    const test = rival.serviceReview;
+    const current = live && state.slices.products.deployments[live.deploymentId]?.modelId;
+    const undo = test && live && current===test.candidate && usageNow &&
+      (usageNow.fulfillmentBps < 9000 || test.start+3<=ctx.week && (usageNow.paidAccounts < test.paid*.72 || usageNow.billedCents < test.revenue*.65));
+    if (test && !undo && live && (test.start+7<=ctx.week || current!==test.candidate)) delete rival.serviceReview;
+    if (rival.avoid && ctx.week >= rival.avoid.until) delete rival.avoid;
     campaign.status = company.cashCents < financial.reserve ? 'protecting-cash' : campaignAchieved(state, rival, live, ctx.content) ? 'completed' : 'pursuing';
-    if (rival.nextPlanWeek > ctx.week || state.queuedCommands.some(command => command.companyId === company.id)) continue;
+    if ((!undo && rival.nextPlanWeek > ctx.week) || state.queuedCommands.some(command => command.companyId === company.id)) continue;
+    if (usageNow) { rival.lastPaid=usageNow.paidAccounts; rival.lastBill=usageNow.billedCents; }
     // Tactical steps may advance every two weeks; strategic direction lasts a full campaign.
     rival.nextPlanWeek = ctx.week + Math.min(2, rival.interval);
     let action: CommandPayload | undefined, activity = '';
     const propose = (payload: CommandPayload, label: string, speculative = false): boolean => {
       if (action || speculative && (campaign.status === 'protecting-cash' || financial.budget < financial.base * 2)) return false;
+      if (payload.kind==='upgrade_product' && live && !(undo && payload.modelId===test?.previous)) {
+        if (rival.serviceReview || rival.avoid?.modelId===payload.modelId || !usageNow || !current) return false;
+        const fit = serviceFit(state,live,payload.modelId,ctx.content);
+        if (!fit.fits || !fit.viable || financial.budget < usageNow.billedCents) return false;
+        // A document specialist avoids downtime near contracted renewals. A low-cost lab
+        // must be able to keep its current unit economics after switching.
+        if (rival.style==='enterprise' && state.slices.markets.cohorts.some(c=>c.productId===live.id && (c.renewalWeek??Infinity)<=ctx.week+2)) return false;
+        if (rival.style==='efficient' && fit.weeklyCost > serviceFit(state,live,current,ctx.content).weeklyCost*1.05) return false;
+      }
+      if (payload.kind==='set_cloud_capacity' && payload.cu < fleet.cloudCU && payload.cu < rentalFloor(state,company.id,ctx.content)) return false;
       const owner = owners.find(module => module.commandKinds?.includes(payload.kind));
       if (!owner?.validateCommand || !owner.quoteCommand) return false;
       const command = { id: `rival-preview-${company.id}-${ctx.week}`, companyId: company.id, issuedForWeek: ctx.week + 1, payload };
@@ -289,8 +317,14 @@ function planRivalCampaigns(state: Readonly<GameState>, ctx: ModuleContext): Dom
       // Include eight weeks of a new recurring obligation; ordinary overhead remains reserved.
       const newCapital = payload.kind === 'take_term_loan' ? payload.amountCents : 0;
       if (quote.upfrontCostCents + Math.max(0, quote.weeklyCostDeltaCents) * 8 > financial.budget + newCapital) return false;
+      if (payload.kind==='upgrade_product' && live && current && usageNow && !undo)
+        rival.serviceReview={previous:current,candidate:payload.modelId,start:ctx.week,paid:usageNow.paidAccounts,revenue:usageNow.billedCents};
       action = payload; activity = label; return true;
     };
+    if (undo && test && live && propose({kind:'upgrade_product',productId:live.id,modelId:test.previous},'Restoring the previous release after a service or revenue regression.')) {
+      rival.avoid={modelId:test.candidate,until:ctx.week+52};
+      delete rival.serviceReview;
+    }
     proposeRivalGovernance(state, rival, live, propose);
     const licensed = licensedResearchToStart(state, company.id);
     if (licensed) propose({ kind: 'start_research', researchId: licensed }, 'Started research on a technology it licensed.');
@@ -317,8 +351,14 @@ function planRivalCampaigns(state: Readonly<GameState>, ctx: ModuleContext): Dom
     // Grow the engineering floor once ordinary commands have actually funded work;
     // keep the small prospective budget while saving for the next prerequisite.
     const minimumResearch = campaign.tactics && (researching || campaign.status === 'pursuing') ? (campaign.systems && researching ? 2 : 1) * RESOURCE_SCALE : 0;
-    const minimumDevelopment = campaign.tactics && (developing || campaign.status === 'pursuing') ? (campaign.systems && developing ? 4 : 1) * RESOURCE_SCALE : 0;
+    const developmentFloor = campaign.tactics && (developing || campaign.status === 'pursuing') ? (campaign.systems && developing ? 4 : 1) * RESOURCE_SCALE : 0;
     const desiredServing = Math.ceil(pressure * (campaign.tactics ? 1.25 : 1.1) / (RESOURCE_SCALE / 4)) * (RESOURCE_SCALE / 4);
+    // Use already rented spare capacity to finish a funded enterprise foundation.
+    // The extra allocation can never trigger a rental or displace paid service.
+    const spare = Math.max(0,fleet.cloudCU+fleet.ownedCU-desiredServing-minimumResearch);
+    const minimumDevelopment = rival.style==='enterprise' && developing && campaign.systems &&
+      Object.values(state.slices.models.trainingRuns).some(run=>run.companyId===company.id && run.status==='running')
+      ? Math.max(developmentFloor,Math.min(6*RESOURCE_SCALE,spare)) : developmentFloor;
     const failing = offers.some(product => (state.slices.products.lastUsage[product.id]?.paidAccounts ?? 0) > 0
       && (state.slices.products.lastUsage[product.id]?.fulfillmentBps ?? 10000) < 9800);
     const needsCapacity = campaign.tactics ? failing || pressure > fleet.allocation.serving * 0.95
@@ -348,14 +388,31 @@ function planRivalCampaigns(state: Readonly<GameState>, ctx: ModuleContext): Dom
       if (research + development > 0 && (serving !== fleet.allocation.serving || research !== fleet.allocation.research || development !== fleet.allocation.development))
         propose({ kind: 'allocate_compute', serving, research, development }, 'Reused funded capacity to preserve paid engineering while new rentals are unaffordable.');
     }
-    if (!action && campaign.status === 'protecting-cash' && live && ctx.week - rival.lastPriceWeek >= 8) {
+    // A cheaper player offer can trigger one counterbid. A loss-making lab or
+    // a strained service keeps its price. The ordinary eight-week cooldown still applies.
+    if (!action && live && rival.style!=='enterprise' && usageNow?.paidAccounts && usageNow.fulfillmentBps>=9900 &&
+        ctx.week-rival.lastPriceWeek>=8 && campaign.status!=='protecting-cash' && company.lastWeek.revenueCents>financial.base) {
+      const terms=state.slices.products.contracts[live.contractId];
+      const discounted=Object.values(state.slices.products.offers).some(o=>o.companyId===state.playerCompanyId && o.kind===live.kind &&
+        o.status==='active' && o.lastPriceCutWeek!==undefined && o.lastPriceCutWeek>=ctx.week-3 &&
+        state.slices.products.contracts[o.contractId].weeklyPriceCents<terms.weeklyPriceCents);
+      if (discounted) {
+        const price=Math.floor(terms.weeklyPriceCents*(rival.style==='efficient' ? 0.95 : 0.97));
+        if (usageNow.billedCents*price>financial.base*terms.weeklyPriceCents &&
+            propose({kind:'set_product_terms',productId:live.id,priceCents:price,allowance:terms.allowance},
+              'Answered a competitor’s discount while keeping the service profitable.')) rival.lastPriceWeek=ctx.week;
+      }
+    }
+    if (!action && campaign.status === 'protecting-cash' && live && !shrinking && usageNow?.paidAccounts && ctx.week - rival.lastPriceWeek >= 8) {
       const demand = productDemand(state, live, ctx.content, ctx.week), maximum = live.kind === 'basic-chat' ? 10000 : 100000;
-      const price = Math.min(maximum, Math.ceil(demand.contract.weeklyPriceCents * 1.1));
+      const step = rival.style==='efficient' ? 1.02 : rival.style==='enterprise' ? 1.05 : 1.03;
+      const reference = live.kind==='basic-chat' ? 1200 : live.kind==='developer-api' ? 6000 : 30000;
+      const price = Math.min(maximum, Math.floor(reference*(rival.style==='enterprise'?1.2:1.08)), Math.ceil(demand.contract.weeklyPriceCents * step));
       if (price > demand.contract.weeklyPriceCents && propose({ kind: 'set_product_terms', productId: live.id, priceCents: price, allowance: demand.contract.allowance }, 'Protected operating runway with a revised public price.')) rival.lastPriceWeek = ctx.week;
     }
     // A tight budget stops new projects; it does not erase or restart already-paid work.
     if (!action && campaign.status === 'protecting-cash' && !unfinished) {
-      const target = Math.min(fleet.cloudCU, Math.max(4 * RESOURCE_SCALE, Math.ceil((desiredServing + 2 * RESOURCE_SCALE) / RESOURCE_SCALE) * RESOURCE_SCALE));
+      const target = Math.min(fleet.cloudCU, Math.max(rentalFloor(state,company.id,ctx.content), 4 * RESOURCE_SCALE, Math.ceil((desiredServing + 2 * RESOURCE_SCALE) / RESOURCE_SCALE) * RESOURCE_SCALE));
       // The release shrinks development and research automatically, as it does for the player.
       if (target < fleet.cloudCU) propose({ kind: 'set_cloud_capacity', cu: target }, 'Released idle cloud capacity to reduce ongoing costs.');
     }

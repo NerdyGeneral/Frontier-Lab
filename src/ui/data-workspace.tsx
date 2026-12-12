@@ -294,23 +294,24 @@ export function DataPanel({ game, canAct, onQueue }: PanelProps) {
   const [views, setViews] = useState<Record<string, ItemViews>>({});
   const [appliedIntent, setAppliedIntent] = useState<number | null>(null), [explicitSelection, setExplicitSelection] = useState(false), [selectionProblem, setSelectionProblem] = useState<string | undefined>();
   const [pageSize, setPageSize] = useState(4), frame = useRef<HTMLDivElement>(null);
-  const incoming = intent !== null && intent.intentId !== appliedIntent, incomingPacket = incoming && intent.view !== 'catalog';
+  const incoming = intent !== null && intent.intentId !== appliedIntent, incomingPacket = incoming && !intent.view;
   const requestedId = incomingPacket ? intent.packetId : packetId;
   const requested = packets.find(item => item.id === requestedId);
   const activeCollection = requested ? packetCollection(requested) : collection;
   const library = packets.filter(item => packetCollection(item) === activeCollection);
   const packet = requested ?? (incomingPacket || explicitSelection ? undefined : library[0]);
-  const activeArea = incoming ? intent.view === 'catalog' ? 'catalog' : 'library' : area;
+  const activeArea = incoming ? intent.view ?? 'library' : area;
   if (activeCollection !== collection) {
     setCollection(activeCollection);
     if (requested) setLastSelected(previous => ({ ...previous, [activeCollection]: requested.id }));
   }
   if (incoming) {
-    if (intent.view !== 'catalog') {
+    if (!intent.view) {
       setPacketId(intent.packetId ?? ''); setExplicitSelection(true); setSelectionProblem(intent.unavailableReason);
       if (requested?.archived) setBrowsing(previous => ({ ...previous, archived: { query: '', page: Math.floor(library.indexOf(requested) / pageSize) } }));
     }
-    setArea(intent.view === 'catalog' ? 'catalog' : 'library'); setAppliedIntent(intent.intentId);
+    if (intent.view === 'slot') setSlotVisited(true);
+    setArea(intent.view ?? 'library'); setAppliedIntent(intent.intentId);
   }
   useEffect(() => {
     if (!frame.current || typeof ResizeObserver === 'undefined') return;

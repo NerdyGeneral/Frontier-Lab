@@ -14,5 +14,6 @@ import { createWorldModule } from '../modules/world';
 /** One writer per durable slice; the coordinator owns ordering and settlement. */
 export function createDefaultModules(content: GameContent): readonly DomainModule[] {
   return [createCompanyModule(content), createComputeModule(content), createFleetModule(), createIndustryModule(), createWorldModule(), createLabModule(content),
-    createResearchModule(content), createProductsModule(content), createAgentsModule(content), createMarketsModule(content), createCampaignModule()];
+    // Price renewals must precede the reservation of paid product work.
+    createResearchModule(content), createMarketsModule(content), createProductsModule(content), createAgentsModule(content), createCampaignModule()];
 }

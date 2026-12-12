@@ -9,7 +9,9 @@ import { getGameView } from '../src/core/selectors';
 import { MARKET_HARD_LIMITS, assertWave2MarketState } from '../src/core/wave2-market-validation';
 import { createPlayerOnlyState } from './fixtures/player-only';
 import { behaviorMeter, createProductsModule, meteredBill, productDemand, requestMeter, taskScore } from '../src/modules/products';
-import { createMarketsModule, getMarketView } from '../src/modules/markets';
+import { accuracyReliefBps } from '../src/modules/consumer-pricing';
+import { getOfferDemandBreakdown } from '../src/modules/offer-insights';
+import { conversionFactors, createMarketsModule, getMarketView, offerEligible } from '../src/modules/markets';
 
 const products = createProductsModule(CONTENT), markets = createMarketsModule(CONTENT);
 const emptyResources = (): ResourceFrame => ({ requests: [], staffGrants: [], computeGrants: [] });
@@ -46,6 +48,22 @@ function assertPopulation(state: GameState): void {
     assert.ok(used <= segment.population, segment.name + ' must remain finite.');
   }
 }
+
+test('regular consumers consider starter chats below 48 with a gradual conversion penalty', () => {
+  const state = reference('basic-chat', 0), segment = SEGMENT_BY_ID.regular;
+  const model = state.slices.models.versions[CONTENT.seedModel.id], offer = state.slices.products.offers.service;
+  const checkScore = (score: number) => {
+    model.capabilityBps.conversation = score;
+    const conversion = conversionFactors(state, state.slices.markets, offer, segment, CONTENT);
+    return [offerEligible(state, offer, segment, CONTENT), conversion.factors.find(factor => factor.id === 'starter-conversation')?.bps ?? 10000];
+  };
+  assert.equal(checkScore(4499)[0], false);
+  assert.deepEqual(checkScore(4500), [true, 4000]);
+  assert.deepEqual(checkScore(4650), [true, 7000]);
+  assert.deepEqual(checkScore(4799), [true, 9980]);
+  assert.deepEqual(checkScore(4800), [true, 10000]);
+  assert.equal(offerEligible(state, offer, SEGMENT_BY_ID.heavy, CONTENT), false);
+});
 
 test('W2-M01: input, output, internal tokens and model family scale work once', () => {
   const state = reference(), model = state.slices.models.versions[CONTENT.seedModel.id];
@@ -267,4 +285,54 @@ test('W5-T03: a trial-only company cannot farm trust before actually serving pai
   assert.ok(state.slices.products.lastUsage.service.trialExecutedWork > 0);
   state.slices.compute.fleets[state.playerCompanyId].allocation.serving = 0;
   assert.equal(run(state, markets, 'market').slices.markets.trustBps, 5000);
+});
+
+test('professional Chat reports the actual quality hurdle and shares uncapped reach across audiences', () => {
+  const state = reference('basic-chat', 0);
+  const model = state.slices.models.versions[CONTENT.seedModel.id];
+  model.capabilityBps.conversation = 7890;
+  model.reliabilityBps = 9280;
+  const professional = () => getOfferDemandBreakdown(state, 'service')!.segments.find(row => row.segmentId === 'professional')!;
+  assert.equal(professional().eligible, false);
+  assert.match(professional().ineligibleReason!, /8% or less .*9.06%/);
+  model.reliabilityBps = 9423;
+  assert.equal(professional().eligible, true);
+  const admitted = run(execute(state, 0), markets, 'market').slices.markets.trials;
+  assert.ok(admitted.some(trial => trial.segmentId === 'professional'));
+  assert.ok(admitted.some(trial => trial.segmentId === 'heavy'));
+  assert.ok(admitted.some(trial => trial.segmentId === 'casual'));
+  assert.equal(admitted.reduce((n, trial) => n + trial.count, 0), 20);
+});
+
+test('answer quality reduces ordinary Chat churn only with at least 98% plan service', () => {
+  assert.equal(accuracyReliefBps(800, 9799), 0);
+  assert.equal(accuracyReliefBps(800, 9800), 3000);
+  assert.equal(accuracyReliefBps(900, 10000), 1500);
+  assert.equal(accuracyReliefBps(1000, 10000), 0);
+  assert.equal(accuracyReliefBps(0, 10000), 3000);
+});
+
+test('win-back invitations round once across odd-sized segments and remain in the finite market', () => {
+  const state = reference('basic-chat', 0);
+  state.slices.products.offers.service.winBackWeek = state.week;
+  state.slices.markets.audience = { service: {
+    departures: { casual: 9, regular: 9 }, returned: 0, won: 0, switched: 0, saved: 0,
+  } };
+  state.slices.markets.returnedNextWeek = { casual: 9, regular: 9 };
+  const after = run(execute(state, 0), markets, 'market');
+  const winBack = after.slices.markets.trials.filter(t => t.winBack);
+  assert.equal(winBack.reduce((n,t) => n+t.count, 0), 9);
+  assert.equal(after.slices.markets.audience!.service.returned, 9);
+  assertPopulation(after);
+});
+
+test('retained accounts see less normal churn and the stored tenure stays bounded', () => {
+  const lost = (tenure: number) => {
+    const state = reference('basic-chat', 1000);
+    state.slices.markets.cohorts[0].tenure = tenure;
+    const after = run(execute(state, demand(state).paidWork), markets, 'market');
+    assert.equal(after.slices.markets.cohorts.find(c => c.tenure)!.tenure, Math.min(5200, tenure + 100));
+    return after.slices.markets.movements!.service.lost;
+  };
+  assert.ok(lost(5200) < lost(0));
 });

@@ -37,6 +37,8 @@ export interface StudioSectionScreenProps extends PanelProps {
   requestedPanel: StudioPanelId | null;
   intent: StudioIntent | null;
   requestId: number;
+  automation?: boolean;
+  onOpenAutomation?: () => void;
   paused: boolean;
   /** Open another destination (any panel id), the same as a pin or menu link. */
   onOpenPanel: (panel: StudioPanelId) => void;

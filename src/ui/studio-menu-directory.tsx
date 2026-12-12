@@ -12,6 +12,7 @@ import { getStudioPanelLock } from './studio-navigation';
 /** Lets the shell prefetch a destination's panel code on hover or focus. */
 function prefetchData(target: StudioMenuTarget) {
   if (target.kind === 'panel') return { 'data-prefetch-panel': target.panel };
+  if (target.kind === 'data-catalog' || target.kind === 'operational-logs') return { 'data-prefetch-panel': 'data' };
   if (target.kind === 'screen') return { 'data-prefetch-destination': target.screen };
   if (target.kind === 'task') return { 'data-prefetch-task': target.task };
   return {};

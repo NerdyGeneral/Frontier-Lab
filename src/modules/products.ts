@@ -1,20 +1,34 @@
+import { defaults, FUND, validateStrategyCommand } from './company-strategy';
+import { rememberFor } from '../core/canonical';
+import { CONTENT } from '../content/catalog';
+import { meteredBill, tokenRates } from './commercial-pricing';
+export { meteredBill } from './commercial-pricing';
+import { applyOfferAccess, validateOfferAccess } from './offer-access';
 import { servingModelBinding } from './serving-model-binding';
-import { emptySessionHistory, SESSION_MEMORY_PER_TOKEN, SESSION_PROFILES, sessionExchanges, sessionInputTokens, sessionQuality } from './consumer-sessions';
+import { basicChatOpeningBlocker, newBasicChatOpening } from './basic-chat-opening';
+import { paidTraffic, settlePlans, type PlanDemand } from './tier-service';
+import { compactModelReason } from './tier-routing';
+import { pilotFollowOnRequests } from './pilot-follow-on';
+import { SESSION_PROFILES, sessionQuality } from './consumer-sessions';
 import { BATCH_COMMANDS, validateBatchCommand, quoteBatchCommand, applyBatchCommand, commitBatch, batchRequests, advanceBatch, resolveBatch, settleBatch } from './batch-inference';
 import { ASSURANCE_COMMANDS, validateAssuranceCommand, quoteAssuranceCommand, applyAssuranceCommand, assuranceCommit, assuranceTermBoundary, assuranceRequests, advanceAssurance, resolveAssurance, settleAssurance } from './assured-api';
 import { familyMultiplier, requestMeter, executionErrorBps, segmentForProduct, behaviorMeter, eligibleModel, extendedContextRejection, hasSensitiveCharacterBehavior, sensitiveCharacterTraffic } from './product-models';
 export { familyMultiplier, requestMeter, taskScore, executionErrorBps, segmentForProduct, behaviorMeter } from './product-models';
-import type { DomainModule, DomainResult, GameContent, GameState, ModelVersion, ProductFeatures, ProductKind, ProductOffer, SegmentUsage, WeeklyUsage, WorkRequest, TrialBatch } from '../contracts/types';
+import type { DomainModule, DomainResult, GameContent, GameState, ModelVersion, ProductFeatures, ProductKind, ProductOffer, WeeklyUsage, WorkRequest, TrialBatch } from '../contracts/types';
 import { RESOURCE_SCALE } from '../contracts/types';
 import { commercialReleaseRejection } from './commercial-models';
 import { manualModelOfflineReason, modelRestoringReason } from './world-model-availability';
 import { productModelOfflineReason, productRuntimeActive } from './product-runtime-availability';
 import { DEFAULT_FEATURES, SEGMENT_BY_ID } from '../content/wave2-market';
-import { getCompatibleComputePools, getComputePools, getPoolWorkCostRate } from './compute-pools';
+import { createComputeModule } from './compute';
+import { getWorkforce } from './workforce';
+import { getCompatibleComputePools, getComputePools, getPoolWorkCostRate, infrastructureOperationsId } from './compute-pools';
 import { checkedAdd, mulDiv } from '../core/math';
 import { modelExecutionHints, modelWorkBps, inheritedModelRights, pairedModelExecutionHints } from './model-runtime';
 import { PREFIX_CACHE, ROUTING } from '../content/wave4-research';
 import { PRODUCT_EFFICIENCY_COMMANDS, activeEfficiency, advanceProductEfficiency, applyProductEfficiency, cacheWarm, commitProductEfficiency, productEfficiencyMemory, productEfficiencyRequests, productRoutingStateMemory, quoteProductEfficiency, resolveProductEfficiency, routedModel, validateProductEfficiency, warmProductCache } from './product-efficiency';
+import { validRules } from '../contracts/operations';
+import { OUTREACH_COST, outreachBlock } from './customer-retention';
 import { COMMERCE_COMMANDS, applyBusinessCommand, businessCommit, businessExecute, businessRequests, businessResolve, businessSettle, businessTermBoundary, commercialCapacityRequests, queuedBusinessCapacityRequests, getProductRetrieval, isCommerceCommand, quoteBusinessCommand, retrievalDocumentBonus, validateBusinessCommand } from './business';
 import type { EvidenceCheckUsage } from '../contracts/wave6-evidence';
 import type { RuntimeGuardrailUsage } from '../contracts/wave12-guardrails';
@@ -78,10 +92,6 @@ export function trialAtMeter(trial: TrialBatch, workPerAccount: number): TrialBa
   return { ...trial, workPerAccount, requiredWork: trial.count * workPerAccount,
     workCompleted: previous === workPerAccount ? trial.workCompleted : mulDiv(trial.workCompleted, workPerAccount, previous) };
 }
-export function meteredBill(inputTokens: number, outputTokens: number, internalTokens: number, inputPrice: number, outputPrice: number, carry = 0) {
-  const numerator = BigInt(inputTokens) * BigInt(inputPrice) + BigInt(outputTokens + internalTokens) * BigInt(outputPrice) + BigInt(carry);
-  return { cents: Number(numerator / BigInt(1_000_000)), remainder: Number(numerator % BigInt(1_000_000)) };
-}
 /** Withholding changes emitted behavior, never the model's attempted technical error rate. */
 export function productBehaviorMeter(model: ModelVersion, technicalErrorBps: number, evidence?: EvidenceCheckUsage, guardrail?: RuntimeGuardrailUsage, sensitiveShareBps = 0) {
   const baseline = behaviorMeter(model, technicalErrorBps, sensitiveShareBps);
@@ -91,6 +101,11 @@ export function productBehaviorMeter(model: ModelVersion, technicalErrorBps: num
     falseRefusalBps: guardrailFalseRefusalBps(baseline.falseRefusalBps, technicalErrorBps, guardrail) };
 }
 export function productDemand(state: Readonly<GameState>, product: ProductOffer, content: GameContent, week: number) {
+  const measure = () => measureDemand(state, product, content, week);
+  return content === CONTENT && state.slices.products.offers[product.id] === product
+    ? rememberFor(state, 'product-demand:' + week + ':' + product.id, measure) : measure();
+}
+function measureDemand(state: Readonly<GameState>, product: ProductOffer, content: GameContent, week: number) {
   const contract = state.slices.products.contracts[product.contractId];
   const primaryModel = state.slices.models.versions[state.slices.products.deployments[product.deploymentId].modelId];
   const model = routedModel(state, product, primaryModel);
@@ -103,64 +118,127 @@ export function productDemand(state: Readonly<GameState>, product: ProductOffer,
     .sort((a, b) => a.activeWeek - b.activeWeek || a.id.localeCompare(b.id));
   const trialAccounts = trials.reduce((sum, t) => sum + t.count, 0);
   const profile = product.sessionProfile;
-  const segments: SegmentUsage[] = segmentForProduct(product.kind).map(segment => {
-    const members = cohorts.filter(c => (c.segmentId ?? 'regular') === segment.id);
-    const count = members.reduce((sum, cohort) => sum + cohort.count, 0);
-    if (!profile) {
-      const requestedExchanges = count * Math.min(segment.exchanges, contract.allowance);
-      return { segmentId: segment.id, accounts: count, requestedExchanges, requestedWork: requestedExchanges * meter.work, errorBps: workloadErrorBps(executionErrorBps(model, segment, features, documentBonusBps), workload) };
-    }
-    const history = members.reduce((sum, cohort) => {
-      const retained = cohort.sessionHistory;
-      if (retained) {
-        sum.accounts += retained.accounts;
-        sum.tokens += Math.min(retained.tokens, retained.accounts * SESSION_PROFILES[profile].maxTokens);
-      }
-      return sum;
-    }, { ...emptySessionHistory });
-    const requestedExchanges = sessionExchanges(profile, segment, contract.allowance, count, history.accounts);
-    return { segmentId: segment.id, accounts: count, requestedExchanges, requestedWork: 0, sessionHistory: history,
-      errorBps: Math.max(0, workloadErrorBps(executionErrorBps(model, segment, features, documentBonusBps), workload) - sessionQuality(profile, count, history)) };
-  });
-  const retainedInput = profile ? sessionInputTokens(profile, segments, contract.allowance, SEGMENT_BY_ID) : 0;
-  const paidMeter = retainedInput ? productRequestMeter(state, product, model, retainedInput) : meter;
-  const historyMemory = profile ? segments.reduce((sum, row) => sum + (row.sessionHistory?.tokens ?? 0) * SESSION_MEMORY_PER_TOKEN, 0) : 0;
-  if (profile) for (const row of segments) row.requestedWork = row.requestedExchanges * paidMeter.work;
-  const paidWork = segments.reduce((n, row) => checkedAdd(n, row.requestedWork), 0);
-  const trialWork = trials.reduce((sum, t) => checkedAdd(sum, t.requiredWork - t.workCompleted), 0);
+  const policy = product.tierPolicy;
+  const compactId = policy?.compactModelId;
+  let traffic = paidTraffic(product, cohorts, contract.allowance);
+  const { historyMemory } = traffic;
   const modelMemory = checkedAdd(model.residentMU, nativeStoreMemory(primaryModel));
   const memory = checkedAdd(checkedAdd(checkedAdd(modelMemory, (accounts + trialAccounts) * meter.sessionMemory), retrieval?.evidence.indexMemoryMU ?? 0), checkedAdd(productEfficiencyMemory(state, product, accounts + trialAccounts), runtimeGuardrailMemory(state, product.id)));
-  return { contract, model, primaryModel, features, meter, paidMeter, retainedInput, historyMemory, accounts, trials, trialAccounts, paidWork, trialWork, memory: checkedAdd(memory, historyMemory), segments, retrieval, documentBonusBps, workload };
+  const candidate = compactId && accounts && !compactModelReason(state, product, compactId) ? modelAtProductNativeFreshness(state, product, state.slices.models.versions[compactId]) : undefined;
+  const compactMemory = candidate ? candidate.residentMU + nativeStoreMemory(candidate)
+    + accounts * Math.max(0, requestMeter(candidate, features).sessionMemory - meter.sessionMemory) : 0;
+  const compact = candidate && getCompatibleComputePools(state, product.companyId, { ...pairedModelExecutionHints(primaryModel, candidate), category: 'serving' }, content)
+    .some(pool => pool.memoryMU >= memory + historyMemory + compactMemory) ? candidate : undefined;
+  let starterModel = policy?.starterOnCompact && compact ? compact : model, proModel = model;
+  const measured = (version: ModelVersion) => !traffic.retainedInput && version === model ? meter : productRequestMeter(state, product, version, traffic.retainedInput);
+  let proMeter = measured(model), starterMeter = starterModel === model ? proMeter : measured(starterModel);
+  let fallback = false;
+  const trialWork = trials.reduce((sum, t) => checkedAdd(sum, t.requiredWork - t.workCompleted), 0);
+  if (policy && accounts && productRuntimeActive(state, product) && (policy.throttlePercent && traffic.starterRequests || compact)) {
+    // Probe the allocator in its normal order. A policy consults only earlier
+    // public requests, so a second offer cannot create a recursive dependency.
+    const companyId = product.companyId, id = 'serve:' + product.id;
+    const earlier = [...commercialCapacityRequests(state, companyId),
+      ...(companyId === state.playerCompanyId ? pilotFollowOnRequests(state, week) : []),
+      ...standardServingRequests(state, content, week, companyId, product.id)];
+    const staffGrants = [{ requestId: infrastructureOperationsId(companyId),
+      grants: [{ role: 'infrastructure' as const, staffWeeks: getWorkforce(state, companyId).capacity.infrastructure }] }];
+    const compute = createComputeModule(content);
+    const coverage = (starter: typeof meter, pro: typeof meter, paired: boolean) => {
+      const requests = traffic.proRequests + traffic.starterRequests;
+      const work = requests * Math.ceil((traffic.proRequests * pro.work + traffic.starterRequests * starter.work) / requests);
+      const probe: WorkRequest = { id, category: 'serving', poolId: 'auto', priority: 0, companyId, taskId: product.id,
+        normalizedWorkCUw: work + trialWork, memoryMU: memory + historyMemory + (paired ? compactMemory : 0),
+        ...pairedModelExecutionHints(primaryModel, paired ? compact : undefined), headroomBps: content.firstSale.servingHeadroomBps };
+      const projected = compute.grantResources!(state, { week, phase: 'reserve', content, facts: [], random: { draw: () => 0 },
+        resources: { requests: [...earlier, probe], staffGrants, computeGrants: [] } });
+      const grant = projected.computeGrants?.find(g => g.requestId === id)?.hardwareEffectiveCUw ?? 0;
+      return grant >= work ? 10000 : mulDiv(grant, 10000, work);
+    };
+    let service = coverage(starterMeter, proMeter, !!compact && starterModel === compact && !!traffic.starterRequests);
+    if (compact && starterModel === compact && service < 10000) {
+      const shared = coverage(proMeter, proMeter, false);
+      if (shared > service) { starterModel = model; starterMeter = proMeter; service = shared; }
+    }
+    if (policy.fallback && compact && service < 10000 && (traffic.proRequests || starterModel !== compact)) {
+      const lower = measured(compact), proposed = coverage(lower, lower, true);
+      if (proposed > service) {
+        service = proposed;
+        fallback = true;
+        starterModel = proModel = compact;
+        starterMeter = proMeter = lower;
+      }
+    }
+    if (policy.throttlePercent && traffic.starterRequests && service < 10000) {
+      traffic = paidTraffic(product, cohorts, contract.allowance, policy.throttlePercent);
+      proMeter = measured(proModel);
+      starterMeter = starterModel === proModel ? proMeter : measured(starterModel);
+    }
+  }
+  const { segments, retainedInput, starterBill, starterRequests, proRequests } = traffic;
+  const proAccounts = accounts - (starterBill?.accounts ?? 0);
+  const subscriptionGrossCents = proAccounts * contract.weeklyPriceCents + (starterBill?.grossCents ?? 0);
+  const proWork = proRequests * proMeter.work;
+  // A single allocator request uses a conservative blended meter. Attribute
+  // any sub-unit rounding to Starter and preserve Pro's actual work.
+  const paidMeter = starterRequests && starterMeter.work !== proMeter.work
+    ? { ...proMeter, work: Math.ceil((proWork + starterRequests * starterMeter.work) / (proRequests + starterRequests)) } : proMeter;
+  for (const row of segments) {
+    const segment = SEGMENT_BY_ID[row.segmentId];
+    const error = (version: ModelVersion) => workloadErrorBps(executionErrorBps(version, segment, features, documentBonusBps), workload);
+    const starters = segment.id === 'casual' ? starterBill?.accounts ?? 0 : 0;
+    const blended = starters && starterModel !== proModel
+      ? Math.floor((error(starterModel) * starters + error(proModel) * (row.accounts - starters)) / row.accounts) : error(proModel);
+    row.errorBps = Math.max(0, blended - (profile ? sessionQuality(profile, row.accounts, row.sessionHistory!) : 0));
+    row.requestedWork = row.requestedExchanges * paidMeter.work;
+  }
+  const paidWork = segments.reduce((n, row) => checkedAdd(n, row.requestedWork), 0);
+  const secondary = compact && (fallback || (starterModel === compact && starterRequests)) ? compact : undefined;
+  const planDemand: PlanDemand | undefined = starterBill || policy || product.starter ? { traffic, proAccounts, proPrice: contract.weeklyPriceCents,
+    qualityBps: 10000 - executionErrorBps(proModel, SEGMENT_BY_ID.regular, features, documentBonusBps),
+    primaryQualityBps: 10000 - executionErrorBps(model, SEGMENT_BY_ID.regular, features, documentBonusBps),
+    workSaved: Math.max(0, measured(model).work * (proRequests + starterRequests) - paidWork),
+    proWork, starterWork: paidWork - proWork, starterModelId: starterModel.id, proModelId: proModel.id, fallback, protectPro: !!policy?.protectPro } : undefined;
+  return { contract, planDemand, secondary, starterBill, subscriptionGrossCents, model, primaryModel, features, meter, paidMeter, retainedInput, historyMemory, accounts, trials, trialAccounts, paidWork, trialWork, memory: checkedAdd(memory, historyMemory + (secondary ? compactMemory : 0)), segments, retrieval, documentBonusBps, workload };
 }
-export function standardServingRequests(state: Readonly<GameState>, content: GameContent, week: number): WorkRequest[] {
-  return Object.values(state.slices.products.offers).filter(product => productRuntimeActive(state, product) && !operationsSuspended(state, product.companyId)).flatMap(product => {
+export function standardServingRequests(state: Readonly<GameState>, content: GameContent, week: number, companyId?: string, beforeId?: string): WorkRequest[] {
+  return Object.values(state.slices.products.offers).filter(product => (!companyId || product.companyId === companyId)
+    && (!beforeId || product.id.localeCompare(beforeId) < 0) && productRuntimeActive(state, product) && !operationsSuspended(state, product.companyId)).flatMap(product => {
     const demand = productDemand(state, product, content, week);
     const canary = getCanaryTrafficPlan(state, product, demand, content, week); if (canary) return canary.requests;
     const sharedAdapterMemory = adapterSharingSpec(state, product.id, content);
-    const secondaryId = activeEfficiency(state, product.id, 'routing')?.secondaryModelId;
+    const secondaryId = demand.secondary?.id ?? activeEfficiency(state, product.id, 'routing')?.secondaryModelId;
     const hints = pairedModelExecutionHints(demand.primaryModel, secondaryId ? state.slices.models.versions[secondaryId] : undefined);
-    const secondaryShare = secondaryId ? resolveProductRouting(state, product).secondaryShareBps : 0;
+    const secondaryShare = secondaryId && !demand.secondary ? resolveProductRouting(state, product).secondaryShareBps : 0;
     const servingModels = servingModelBinding('product', product.id, product.name,
-      secondaryShare < 10_000 ? demand.primaryModel.id : null, secondaryShare > 0 ? secondaryId : null);
+      secondaryShare < 10_000 ? demand.primaryModel.id : null, demand.secondary || secondaryShare > 0 ? secondaryId : null);
     return [{ id: 'serve:' + product.id, companyId: product.companyId, taskId: product.id, category: 'serving', normalizedWorkCUw: checkedAdd(demand.paidWork, demand.trialWork), memoryMU: demand.memory, ...hints, servingModels, priority: 0, poolId: 'auto', headroomBps: content.firstSale.servingHeadroomBps,
       ...(sharedAdapterMemory ? { sharedAdapterMemory } : {}) } as WorkRequest];
   });
 }
 export function getProductView(state: GameState, productId: string, content: GameContent) {
   const p = state.slices.products.offers[productId], demand = productDemand(state, p, content, state.week + 1);
-  return { product: p, ...demand, usage: state.slices.products.lastUsage[productId] ?? null, billing: p.kind === 'developer-api' ? 'Executed tokens' : 'Weekly subscription', inputPriceCentsPerMillion: mulDiv(demand.contract.weeklyPriceCents, 5, 3), outputPriceCentsPerMillion: mulDiv(demand.contract.weeklyPriceCents, 25, 3), forecastWork: demand.paidWork + demand.trialWork };
+  const { inputPrice, outputPrice } = tokenRates(demand.contract.weeklyPriceCents);
+  return { product: p, ...demand, usage: state.slices.products.lastUsage[productId] ?? null, billing: p.kind === 'developer-api' ? 'Executed tokens' : 'Weekly subscription', inputPriceCentsPerMillion: inputPrice, outputPriceCentsPerMillion: outputPrice, forecastWork: demand.paidWork + demand.trialWork };
 }
 export function createProductsModule(content: GameContent): DomainModule {
   const termsError = (price: number, allowance: number, kind: ProductKind) => !Number.isSafeInteger(price) || price < 100 || price > (kind === 'basic-chat' ? 10000 : 100000) || !Number.isSafeInteger(allowance) || allowance < 25 || allowance > (kind === 'basic-chat' ? 500 : 5000);
   const featureError = (f: ProductFeatures) => !f || Object.keys(f).sort().join() !== ['deepReasoning', 'extendedContext', 'memory'].sort().join() || Object.values(f).some(v => typeof v !== 'boolean');
   const names: Record<ProductKind, string> = { 'basic-chat': 'Basic Chat', 'developer-api': 'Developer API', 'business-docs': 'Business Documents' };
   return {
-    id: 'products', owns: ['products'], commandKinds: ['configure_product_offer', 'retire_product', 'deploy_product', 'set_product_terms', 'set_product_paused', 'set_product_features', 'set_consumer_sessions', 'upgrade_product', ...COMMERCE_COMMANDS, ...PRODUCT_EFFICIENCY_COMMANDS, ...PRODUCT_STRATEGY_COMMANDS, ...RELEASE_REHEARSAL_COMMANDS, ...PREPARED_RELEASE_COMMANDS, ...CANARY_COMMANDS, ...RUNTIME_GUARDRAIL_COMMANDS, ...ASSURANCE_COMMANDS, ...BATCH_COMMANDS],
+    id: 'products', owns: ['products'], commandKinds: ['schedule_transition','set_market_strategy','fund_distribution','set_operating_rules', 'win_back', 'configure_product_offer', 'retire_product', 'deploy_product', 'set_product_terms', 'set_offer_access', 'set_product_paused', 'set_product_features', 'set_consumer_sessions', 'upgrade_product', ...COMMERCE_COMMANDS, ...PRODUCT_EFFICIENCY_COMMANDS, ...PRODUCT_STRATEGY_COMMANDS, ...RELEASE_REHEARSAL_COMMANDS, ...PREPARED_RELEASE_COMMANDS, ...CANARY_COMMANDS, ...RUNTIME_GUARDRAIL_COMMANDS, ...ASSURANCE_COMMANDS, ...BATCH_COMMANDS],
     validateCommand(state, command) {
       const p = command.payload;
       const target = 'productId' in p ? p.productId : 'releaseId' in p ? state.slices.products.preparedReleases?.[p.releaseId]?.productId
         : 'canaryId' in p ? state.slices.products.canaryReleases?.[p.canaryId]?.productId : 'rehearsalId' in p ? state.slices.products.releaseRehearsals?.[p.rehearsalId]?.productId
           : 'jobId' in p ? state.slices.products.batchJobs?.[p.jobId]?.productId : 'contractId' in p ? state.slices.products.assuranceContracts?.[p.contractId]?.productId : undefined;
+      if (p.kind==='set_market_strategy' || p.kind==='fund_distribution' || p.kind==='schedule_transition')
+        return validateStrategyCommand(state, command);
+      if (target && (state.slices.products.offers[target]?.transition || state.queuedCommands.some(q=>q.payload.kind==='schedule_transition' && q.payload.weeks && q.payload.productId===target))
+        && ['configure_product_offer','set_product_terms','set_offer_access','set_product_paused','retire_product','upgrade_product','win_back'].includes(p.kind))
+        return {code:'NOT_READY',message:'Cancel the scheduled retirement before changing this offer.'};
+      if (target && p.kind==='retire_product' && Object.values(state.slices.products.offers).some(x=>x.transition?.to===target))
+        return {code:'NOT_READY',message:'Cancel incoming migrations before retiring their destination.'};
       if (target && state.slices.products.offers[target]?.retiredWeek !== undefined) return { code: 'NOT_READY', message: 'This offer is retired. Its delivery and invoice archive remains available; create a new offer to serve new customers.' };
       if (target && state.queuedCommands.some(other => other.id !== command.id && other.payload.kind === 'retire_product' && other.payload.productId === target)) return { code: 'ALREADY_ACTIVE', message: 'Retirement is already queued for this offer. Remove that queued action before starting other work.' };
       if ((CANARY_COMMANDS as readonly string[]).includes(p.kind)) return validateCanaryCommand(state, command, content);
@@ -186,6 +264,22 @@ export function createProductsModule(content: GameContent): DomainModule {
         else if (offer.name === p.name.trim() && offer.workload?.id === p.workload) return { code: 'NO_IMPROVEMENT', message: 'This offer already has that name and customer promise.' };
         return;
       }
+      if (p.kind === 'win_back' || p.kind === 'set_operating_rules') {
+        if (command.companyId !== state.playerCompanyId) return { code: 'INVALID_COMMAND', message: 'Choose your own company.' };
+        if (state.queuedCommands.some(q => q.id !== command.id && q.companyId === command.companyId && q.payload.kind === p.kind &&
+          (p.kind !== 'win_back' || q.payload.kind === 'win_back' && q.payload.productId === p.productId)))
+          return { code: 'ALREADY_ACTIVE', message: 'A change is already queued.' };
+        if (p.kind === 'set_operating_rules') {
+          if (p.rules !== null && (!validRules(p.rules) || Object.keys(p.rules).length !== (p.rules.preset ? 6 : 5)))
+            return { code: 'INVALID_COMMAND', message: 'Choose a rent ceiling from 1 to 128 CU and a valid cash reserve.' };
+          return;
+        }
+        const offer = state.slices.products.offers[p.productId];
+        const reason = offer?.companyId === command.companyId ? outreachBlock(state, offer, command.issuedForWeek) : 'Select your own product.';
+        if (reason) return { code: 'NOT_READY', message: reason };
+        return;
+      }
+      if (p.kind === 'set_offer_access') return validateOfferAccess(state, command);
       if (p.kind === 'set_product_strategy') return validateProductStrategy(state, command);
       if (p.kind === 'set_consumer_sessions') {
         const offer = state.slices.products.offers[p.productId];
@@ -226,6 +320,8 @@ export function createProductsModule(content: GameContent): DomainModule {
         const offer = state.slices.products.offers[p.productId];
         if (!offer || offer.companyId !== command.companyId) return { code: 'INVALID_COMMAND', message: 'Choose a product belonging to this company.' };
         if (p.kind === 'set_product_terms' && termsError(p.priceCents, p.allowance, offer.kind)) return { code: 'INVALID_COMMAND', message: 'Choose a supported price and request allowance.' };
+        if (p.kind === 'set_product_terms' && offer.starter && (p.priceCents <= offer.starter.weeklyPriceCents || p.allowance <= offer.starter.allowance))
+          return { code: 'INVALID_COMMAND', message: 'Pro must cost more and include more requests than open Starter terms. Adjust or close Starter first.' };
         if (p.kind === 'set_product_features' && featureError(p.features)) return { code: 'INVALID_COMMAND', message: 'All three product feature flags must be explicit.' };
         const contextReason = p.kind === 'set_product_features' && p.features.extendedContext && !offer.features?.extendedContext ? extendedContextRejection(state.slices.models.versions[state.slices.products.deployments[offer.deploymentId]?.modelId ?? '']) : undefined;
         if (contextReason) return { code: 'NOT_READY', message: contextReason };
@@ -240,6 +336,15 @@ export function createProductsModule(content: GameContent): DomainModule {
       } else return { code: 'INVALID_COMMAND', message: 'This is not a product action.' };
     },
     quoteCommand(_state, command) {
+      const choice=command.payload;
+      if (choice.kind==='set_market_strategy') return {upfrontCostCents:0,weeklyCostDeltaCents:0,summary:'Change public positioning next week. The chosen objective takes effect at the next full quarter.'};
+      if (choice.kind==='fund_distribution') return {upfrontCostCents:FUND,weeklyCostDeltaCents:0,summary:'Spend $25,000 for 25% additional trial reach for 26 weeks. Demand and serving limits still apply.'};
+      if (choice.kind==='schedule_transition') return {upfrontCostCents:0,weeklyCostDeltaCents:0,summary:!choice.weeks?'Cancel retirement and restore the previous signup policy.':
+        'Close signups and keep existing terms for '+choice.weeks+' weeks. '+(choice.to?'Move customers to '+(_state.slices.products.offers[choice.to]?.name??'the replacement')+' after service checks. Session history resets.':'End remaining subscriptions after notice. This permanently retires the offer.')};
+      if (command.payload.kind === 'set_operating_rules') return { upfrontCostCents: 0, weeklyCostDeltaCents: 0,
+        summary: command.payload.rules ? 'Check service each week. Automatic capacity changes enter the normal queue and can be withdrawn.' : 'Stop future capacity decisions and remove automatic signup holds.' };
+      if (command.payload.kind === 'win_back') return { upfrontCostCents: OUTREACH_COST, weeklyCostDeltaCents: 0,
+        summary: 'Contact last week’s cancellations. Up to half, rounded up across all groups, may retry through ordinary trial slots. The $75 fee applies even if no one returns.' };
       if ((CANARY_COMMANDS as readonly string[]).includes(command.payload.kind)) return quoteCanaryCommand(_state, command);
       const p = command.payload;
       if ((BATCH_COMMANDS as readonly string[]).includes(p.kind)) return quoteBatchCommand(_state, command, content);
@@ -248,6 +353,16 @@ export function createProductsModule(content: GameContent): DomainModule {
       if ((RELEASE_REHEARSAL_COMMANDS as readonly string[]).includes(p.kind)) return quoteReleaseRehearsalCommand(_state, command, content);
       if ((PREPARED_RELEASE_COMMANDS as readonly string[]).includes(p.kind)) return quotePreparedRelease(_state, command);
       if ((PRODUCT_EFFICIENCY_COMMANDS as readonly string[]).includes(p.kind)) return quoteProductEfficiency(command, _state);
+      if (p.kind === 'set_offer_access') return { upfrontCostCents: 0, weeklyCostDeltaCents: 0,
+        summary: (p.trialLimit === null ? 'Admit trials when capacity permits.' : p.trialLimit === 0 ? 'Close new signups. Existing trials and paid service continue.' : 'Accept up to ' + p.trialLimit + ' new trials each week.')
+          + (p.starter ? ' New casual subscribers can join Starter. Signed terms stay with each subscriber.' : _state.slices.products.offers[p.productId]?.starter ? ' Starter closes to new subscribers. Existing subscriptions keep their rate.' : '')
+          + (p.starter?.overageCents ? ' Charge ' + p.starter.overageCents + '¢ per served extra request.' : '')
+          + (p.tierPolicy?.protectPro ? ' Serve contracts and Pro first.' : '')
+          + (p.tierPolicy?.starterOnCompact ? ' Route Starter to the smaller model.' : '')
+          + (p.tierPolicy?.fallback ? ' Fall back under load.' : '')
+          + (p.tierPolicy?.throttlePercent ? ' Reduce Starter limits by ' + p.tierPolicy.throttlePercent + '% in a shortage.' : '')
+          + (p.autoInvite ? ' Invite eligible Starter subscribers to Pro every four weeks when both plans deliver at least 95%.' : p.autoInvite === false && _state.slices.products.offers[p.productId]?.proInviteStart !== undefined ? ' Stop automatic invitations.' : '')
+          + (p.invite === 'starter' ? ' Invite casual customers to Starter. Customers switch if the rate per usable request falls.' : p.invite === 'pro' ? ' Invite Starter subscribers to Pro. Customers switch if they gain requests at a comparable price per request.' : '') };
       if (p.kind === 'set_product_strategy') return quoteProductStrategy(_state, command);
       if (p.kind === 'configure_product_offer') return { upfrontCostCents: 0, weeklyCostDeltaCents: 0, summary: `Name this offer ${p.name.trim()} and serve ${PRODUCT_WORKLOADS[p.workload].name.toLowerCase()} from next week. ${PRODUCT_WORKLOADS[p.workload].promise} Compute and memory costs remain fully metered.` };
       if (p.kind === 'retire_product') return { upfrontCostCents: 0, weeklyCostDeltaCents: 0, summary: 'Retire this paused, empty offer and free its portfolio slot. Keep historical delivery and invoices. It cannot resume; shared cloud, facilities and payroll continue.' };
@@ -265,6 +380,35 @@ export function createProductsModule(content: GameContent): DomainModule {
       return { upfrontCostCents: 0, weeklyCostDeltaCents: 0, summary };
     },
     applyCommand(state, command) {
+      const choice=command.payload;
+      if (choice.kind==='set_market_strategy' || choice.kind==='fund_distribution' || choice.kind==='schedule_transition'){
+        const products=structuredClone(state.slices.products);
+        if(choice.kind==='schedule_transition') {
+          const offer=products.offers[choice.productId], terms=products.contracts[offer.contractId];
+          if(choice.weeks) offer.transition={to:choice.to,due:state.week+choice.weeks-1,price:terms.weeklyPriceCents,allowance:terms.allowance};
+          else delete offer.transition;
+        } else {
+          const policy=products.strategy??=defaults();
+          if(choice.kind==='fund_distribution') {
+            policy.outreachUntil=state.week+25;
+            return {updates:{products}, facts:[{kind:'expense',category:'operating',week:state.week,amountCents:FUND,companyId:command.companyId,sourceId:command.id,id:'distribution:'+command.id,label:'Distribution program'}]};
+          }
+          policy.enrolled=true; policy.goal=choice.goal; policy.position=choice.position;
+        }
+        return {updates:{products}};
+      }
+      if (command.payload.kind === 'set_operating_rules' || command.payload.kind === 'win_back') {
+        const products = structuredClone(state.slices.products);
+        if (command.payload.kind === 'win_back') {
+          const id = command.payload.productId;
+          products.offers[id].winBackWeek = state.week;
+          return { updates: { products }, facts: [{ kind: 'expense', category: 'operating', amountCents: OUTREACH_COST,
+            sourceId: id, companyId: command.companyId, week: state.week, id: 'win-back:' + command.id, label: 'Win-back campaign' }] };
+        }
+        if (command.payload.rules) products.operatingRules = { ...command.payload.rules, quiet: 0, note: 'Watching paid service.' };
+        else delete products.operatingRules;
+        return { updates: { products } };
+      }
       if (command.payload.kind === 'set_product_strategy') return applyProductStrategy(state, command);
       if ((CANARY_COMMANDS as readonly string[]).includes(command.payload.kind)) return applyCanaryCommand(state, command, content);
       if ((BATCH_COMMANDS as readonly string[]).includes(command.payload.kind)) return applyBatchCommand(state, command, content);
@@ -289,6 +433,7 @@ export function createProductsModule(content: GameContent): DomainModule {
         }
         products.deployments[deploymentId] = { id: deploymentId, companyId: command.companyId, productId: id, modelId: p.modelId, status: 'building', startedWeek: state.week, requiredStaff: content.firstSale.deploymentStaff, completedStaff: 0, readyWeek: null, lastBottleneck: 'Waiting for ML staff.' };
       }
+      if (p.kind === 'set_offer_access') applyOfferAccess(products.offers[p.productId], p, state.week);
       if (p.kind === 'set_product_terms') { const c = products.contracts[products.offers[p.productId].contractId]; c.weeklyPriceCents = p.priceCents; c.allowance = p.allowance; c.effectiveWeek = state.week; }
       if (p.kind === 'set_product_paused') products.offers[p.productId].status = p.paused ? 'paused' : 'active';
       if (p.kind === 'configure_product_offer') { const offer = products.offers[p.productId]; offer.name = p.name.trim(); if (offer.workload?.id !== p.workload) offer.workload = createProductWorkloadReceipt(p.workload, state.week); }
@@ -309,7 +454,7 @@ export function createProductsModule(content: GameContent): DomainModule {
         messages.push(...commitReleaseRehearsals(state, ctx, products));
         messages.push(...commitPreparedReleases(state, products, ctx));
         messages.push(...commitCanaries(state, products, ctx));
-        for (const d of Object.values(products.deployments)) if (d.status === 'ready' && d.readyWeek !== null && d.readyWeek <= ctx.week) {
+        for (const d of Object.values(products.deployments)) if (d.status === 'ready' && d.readyWeek !== null && d.readyWeek <= ctx.week && !newBasicChatOpening(state, d)) {
           d.status = 'active'; products.offers[d.productId].status = 'active'; products.offers[d.productId].publicModelId = d.modelId;
           messages.push({ category: 'delivery', companyId: d.companyId, message: `${products.offers[d.productId].name} is live. Allocate serving capacity for trials and paid usage.` });
         }
@@ -320,14 +465,30 @@ export function createProductsModule(content: GameContent): DomainModule {
         return { updates: { products }, messages };
       },
       reserve(state, ctx) {
-        const commercial = businessTermBoundary(state, ctx), reservingProducts = commercial.updates!.products!;
+        const renewing = Object.values(state.slices.products.commercialContracts).some(c => c.proposal && c.termEndsWeek === ctx.week);
+        const commercial = businessTermBoundary(state, ctx, renewing ? { standardRequests: standardServingRequests(state, content, ctx.week) } : undefined), reservingProducts = commercial.updates!.products!;
+        const schedule: NonNullable<DomainResult['schedule']> = [];
+        for (const d of Object.values(reservingProducts.deployments)) {
+          if (!newBasicChatOpening(state, d) || d.readyWeek === null || d.readyWeek > ctx.week) continue;
+          const offer = reservingProducts.offers[d.productId], blocker = basicChatOpeningBlocker(state, d, content);
+          if (blocker) {
+            if (d.lastBottleneck !== blocker) (commercial.messages ??= []).push({ category: 'project', companyId: d.companyId, message: `${offer.name} is ready to open. ${blocker}` });
+            d.lastBottleneck = blocker;
+            d.readyWeek = ctx.week + 1;
+            schedule.push({ id: 'release:' + d.id, companyId: d.companyId, dueWeek: d.readyWeek, kind: 'model_release', targetId: d.modelId });
+          } else {
+            d.status = 'active'; d.lastBottleneck = ''; offer.status = 'active'; offer.publicModelId = d.modelId;
+            reservingProducts.activeIds.push(offer.id);
+            (commercial.messages ??= []).push({ category: 'delivery', companyId: d.companyId, message: `${offer.name} is live and can serve customers.` });
+          }
+        }
         const assuranceMessages = assuranceTermBoundary({ ...state, slices: { ...state.slices, products: reservingProducts } }, reservingProducts, ctx);
         commercial.messages = [...(commercial.messages ?? []), ...assuranceMessages];
         const reservingState = { ...state, slices: { ...state.slices, products: reservingProducts } };
         const workRequests: WorkRequest[] = [...businessRequests(reservingState, ctx.week), ...productEfficiencyRequests(reservingState), ...releaseRehearsalRequests(reservingState, content), ...preparedReleaseRequests(reservingState, content), ...runtimeGuardrailRequests(reservingState), ...assuranceRequests(reservingState, ctx.week), ...batchRequests(reservingState, ctx.week)];
         for (const d of Object.values(state.slices.products.deployments)) if (d.status === 'building' && !manualModelOfflineReason(state, d.modelId)) workRequests.push({ id: 'deploy-work:' + d.id, companyId: d.companyId, taskId: d.id, category: 'development', normalizedWorkCUw: 0, memoryMU: 0, priority: 10, poolId: 'auto', staffDemand: [{ role: 'ml', staffWeeks: Math.min(RESOURCE_SCALE, d.requiredStaff - d.completedStaff) }] });
         workRequests.push(...nativeProductStoreRequests(reservingState, ctx.week), ...standardServingRequests(reservingState, content, ctx.week));
-        return { ...commercial, workRequests };
+        return { ...commercial, workRequests, schedule };
       },
       execute(state, ctx) {
         const products = businessExecute(state, ctx).updates!.products!;
@@ -357,11 +518,14 @@ export function createProductsModule(content: GameContent): DomainModule {
           const granted = grant?.hardwareEffectiveCUw ?? 0, paidExecutedWork = Math.min(granted, demand.paidWork), trialExecutedWork = Math.min(Math.max(0, granted - paidExecutedWork), demand.trialWork);
           const fulfillmentBps = demand.paidWork > 0 ? mulDiv(paidExecutedWork, 10000, demand.paidWork) : active ? 10000 : 0;
           const inputTokens = mulDiv(paidExecutedWork, demand.paidMeter.inputTokens, demand.paidMeter.work), outputTokens = mulDiv(paidExecutedWork, demand.paidMeter.outputTokens, demand.paidMeter.work), internalTokens = mulDiv(paidExecutedWork, demand.paidMeter.internalTokens, demand.paidMeter.work);
-          const inputPrice = mulDiv(demand.contract.weeklyPriceCents, 5, 3), outputPrice = mulDiv(demand.contract.weeklyPriceCents, 25, 3);
+          const { inputPrice, outputPrice } = tokenRates(demand.contract.weeklyPriceCents);
           const billCarryIn = p.kind === 'developer-api' ? demand.contract.tokenBillRemainder ?? 0 : 0;
           const tokenBill = meteredBill(inputTokens, outputTokens, internalTokens, inputPrice, outputPrice, billCarryIn);
           if (p.kind === 'developer-api') products.contracts[p.contractId].tokenBillRemainder = tokenBill.remainder;
-          const grossBillCents = p.kind === 'developer-api' ? tokenBill.cents : demand.accounts * demand.contract.weeklyPriceCents, creditsCents = p.kind === 'developer-api' ? 0 : mulDiv(grossBillCents, 10000 - fulfillmentBps, 10000, 'nearest');
+          const plans = demand.planDemand ? settlePlans(demand.planDemand, paidExecutedWork) : undefined;
+          const grossBillCents = p.kind === 'developer-api' ? tokenBill.cents : demand.subscriptionGrossCents + (plans?.overageCents ?? 0);
+          const creditsCents = plans ? plans.pro.creditsCents + plans.starter.creditsCents
+            : p.kind === 'developer-api' ? 0 : mulDiv(grossBillCents, 10000 - fulfillmentBps, 10000, 'nearest');
           const scoped = hasSensitiveCharacterBehavior(demand.model);
           const sensitivePaidWork = scoped && demand.paidWork
             ? mulDiv(paidExecutedWork, demand.segments.filter(row => sensitiveCharacterTraffic(SEGMENT_BY_ID[row.segmentId])).reduce((sum, row) => sum + row.requestedWork, 0), demand.paidWork) : 0;
@@ -374,7 +538,7 @@ export function createProductsModule(content: GameContent): DomainModule {
           }
           const executedWork = paidExecutedWork + trialExecutedWork;
           const paidExchanges = Math.floor(paidExecutedWork / demand.paidMeter.work), trialExchanges = Math.floor(trialExecutedWork / demand.meter.work);
-          const exchanges = p.sessionProfile ? paidExchanges + trialExchanges : Math.floor(executedWork / demand.meter.work);
+          const exchanges = p.sessionProfile || demand.secondary ? paidExchanges + trialExchanges : Math.floor(executedWork / demand.meter.work);
           const sensitiveExchanges = Math.floor(sensitivePaidWork / demand.paidMeter.work) + Math.floor(sensitiveTrialWork / demand.meter.work);
           const sensitiveShare = scoped && exchanges ? mulDiv(sensitiveExchanges, 10000, exchanges) : 0;
           const errorBps = demand.accounts ? Math.floor(demand.segments.reduce((n, s) => n + s.accounts * s.errorBps, 0) / demand.accounts) : workloadErrorBps(executionErrorBps(demand.model, segmentForProduct(p.kind)[0], demand.features, demand.documentBonusBps), demand.workload);
@@ -386,7 +550,7 @@ export function createProductsModule(content: GameContent): DomainModule {
           // What this week was computed with, kept so the week reconciles with its own record.
           const meter = { requestWork: demand.meter.work, paidRequestWork: demand.paidMeter.work, inputTokens: demand.paidMeter.inputTokens, outputTokens: demand.paidMeter.outputTokens,
             internalTokens: demand.paidMeter.internalTokens, weeklyPriceCents: demand.contract.weeklyPriceCents, allowance: demand.contract.allowance };
-          const usage: WeeklyUsage = { ...(sessionUsage ? { consumerSessions: sessionUsage } : {}), meter, week: ctx.week, productId: p.id, paidAccounts: demand.accounts, trialAccounts: demand.trialAccounts, requestedWork: demand.paidWork + demand.trialWork, executedWork, paidRequestedWork: demand.paidWork, paidExecutedWork, trialRequestedWork: demand.trialWork, trialExecutedWork, exchanges, fulfillmentBps, errorBps, behavior: productBehaviorMeter(demand.model, errorBps, evidence, guardrail, sensitiveShare), ...(evidence ? { evidence } : {}), ...(guardrail ? { guardrail } : {}), trialCompletedIds, grossBillCents, creditsCents, billedCents: grossBillCents - creditsCents, segments: demand.segments, tokens: { inputTokens, outputTokens, internalTokens, inputPriceCentsPerMillion: inputPrice, outputPriceCentsPerMillion: outputPrice, billCarryIn, billCarryOut: p.kind === 'developer-api' ? tokenBill.remainder : 0, physicalWork: grant?.physicalCUw ?? 0, ownedVariableCostCents: grant ? mulDiv(grant.physicalCUw, servingPool ? getPoolWorkCostRate(servingPool, { category: 'serving' }) : 0, RESOURCE_SCALE) : 0 } };
+          const usage: WeeklyUsage = { ...(plans ? { plans } : {}), ...(demand.starterBill ? { starterBill: demand.starterBill } : {}), ...(sessionUsage ? { consumerSessions: sessionUsage } : {}), meter, week: ctx.week, productId: p.id, paidAccounts: demand.accounts, trialAccounts: demand.trialAccounts, requestedWork: demand.paidWork + demand.trialWork, executedWork, paidRequestedWork: demand.paidWork, paidExecutedWork, trialRequestedWork: demand.trialWork, trialExecutedWork, exchanges, fulfillmentBps, errorBps, behavior: productBehaviorMeter(demand.model, errorBps, evidence, guardrail, sensitiveShare), ...(evidence ? { evidence } : {}), ...(guardrail ? { guardrail } : {}), trialCompletedIds, grossBillCents, creditsCents, billedCents: grossBillCents - creditsCents, segments: demand.segments, tokens: { inputTokens, outputTokens, internalTokens, inputPriceCentsPerMillion: inputPrice, outputPriceCentsPerMillion: outputPrice, billCarryIn, billCarryOut: p.kind === 'developer-api' ? tokenBill.remainder : 0, physicalWork: grant?.physicalCUw ?? 0, ownedVariableCostCents: grant ? mulDiv(grant.physicalCUw, servingPool ? getPoolWorkCostRate(servingPool, { category: 'serving' }) : 0, RESOURCE_SCALE) : 0 } };
           if (demand.workload) usage.workload = demand.workload;
           products.lastUsage[p.id] = usage;
           warmProductCache(products, executingState, p, ctx.week, usage.executedWork);

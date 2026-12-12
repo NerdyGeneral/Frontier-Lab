@@ -66,8 +66,8 @@ export const CUSTOMER_BRIEFS: Record<BriefId, BriefDefinition> = {
     advice: 'A compact model with paid behavior tuning can balance helpful answers against mistakes. A paid Expanded capabilities report is required. Reserve the shown client workload and an extra model copy plus 0.25 MU of sessions alongside ordinary customers.',
   },
   'consultancy-pilot': {
-    title: 'Deliver the chat pilot', client: 'Alder & Finch', weeks: 8, qualifyingWeeks: 1, feeCents: 800000,
-    terms: 'Train a model, pass its Basic Chat evaluation and launch that model as a live Basic Chat product by the end of Week 8.',
-    advice: 'Prepare your training data, adapt the model, test it and complete deployment. Handover occurs as soon as the pilot is live.',
+    title: 'Deliver the chat pilot', client: 'Alder & Finch', weeks: 12, qualifyingWeeks: 1, feeCents: 800000,
+    terms: 'Train and test a model, launch it on Basic Chat, and serve 25 client requests by the signed deadline.',
+    advice: 'Use the Basic conversation test or wait for automatic evaluation. Leave serving compute and memory for the client’s pilot after launch.',
   },
 };

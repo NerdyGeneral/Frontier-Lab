@@ -211,7 +211,7 @@ test('the consultancy sees its signed brief and deadline in Studio before its fi
     onToggleRunning={noAction} onStep={noAction} onSpeed={noAction} onPause={noAction} onQueue={noAction}
     onApplyPlan={() => assert.fail('Viewing a client brief must not submit a plan')}><p>Workbenches</p></StudioShell>);
   assert.equal(game.week, 0);
-  assert.match(textOnly(html), /Due week 8/);
+  assert.match(textOnly(html), /Due week 12/);
   assert.match(textOnly(html), /Deliver the chat pilot/);
   assert.ok(buttons(html).some(item => item.text === 'Review delivery'));
   const sections = getGameSectionVisibility(game, getGameView(game, CONTENT));

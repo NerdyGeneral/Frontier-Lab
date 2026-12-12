@@ -56,7 +56,17 @@ export interface CommercialServiceTerms {
   /** Consecutive breach weeks that end the contract. */
   breachLimit: number;
 }
+export interface RenewalBid {
+  modelId: string;
+  expanded: boolean;
+  dedicated: boolean;
+  adjustment: -5 | 0 | 5 | 10 | 15;
+}
 export interface CommercialContract extends CommercialServiceTerms {
+  /** Larger delivery scope. Earlier saves and ordinary agreements omit this flag. */
+  expanded?: true;
+  proposal?: RenewalBid & { weeklyCents: number; setupCents: number };
+  amendment?: { dedicated: boolean; adjustment: number; continued: boolean };
   workload?: import('./product-workloads').ProductWorkloadReceipt;
   id: string; customerId: string; companyId: string; modelId: string;
   contractKind: CommercialContractKind; generation: number; signedWeek: number;
@@ -85,7 +95,8 @@ export interface Wave3CommerceFields {
 }
 export type Wave3CommerceCommand =
   | { kind: 'install_retrieval'; productId: string; packetId: string }
-  | { kind: 'sign_business_contract'; customerId: string; modelId: string; contractKind: CommercialContractKind; packetId?: string; workload?: import('./product-workloads').ProductWorkloadId }
+  | { kind: 'sign_business_contract'; expanded?: boolean; customerId: string; modelId: string; contractKind: CommercialContractKind; packetId?: string; workload?: import('./product-workloads').ProductWorkloadId }
+  | { kind: 'propose_renewal'; contractId: string; bid: RenewalBid | null }
   | { kind: 'set_business_renewal'; contractId: string; renew: boolean };
 
 export interface BusinessView {

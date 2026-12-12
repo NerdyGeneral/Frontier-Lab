@@ -39,6 +39,16 @@ const inlineArtwork = {
     return { code: code.replace(/(['"])\/studio\/([a-z0-9-]+\.webp)\1/g, (_, quote, file) => JSON.stringify(dataUri('public/studio/' + file, 'image/webp'))), map: null };
   },
 };
+// Vite embeds the offline worker in a Blob. The hosted build emits its own worker asset.
+const inlineWorker = {
+  name: 'standalone-inline-worker',
+  enforce: 'pre',
+  transform(code, id) {
+    if (!id.endsWith('/src/persistence/simulation-client.ts')) return null;
+    return 'import OfflineSimulationWorker from "./simulation.worker.ts?worker&inline";\n'
+      + code.replace("new Worker(new URL('./simulation.worker.ts', import.meta.url))", 'new OfflineSimulationWorker()');
+  },
+};
 const virtualEntry = {
   name: 'standalone-entry',
   resolveId: id => (id === ENTRY ? '\0' + ENTRY : null),
@@ -50,7 +60,7 @@ const result = await build({
   configFile: false,
   logLevel: 'warn',
   publicDir: false,
-  plugins: [virtualEntry, inlineArtwork],
+  plugins: [virtualEntry, inlineArtwork, inlineWorker],
   define: { 'process.env.NODE_ENV': '"production"' },
   oxc: { jsx: { runtime: 'automatic' } },
   build: {

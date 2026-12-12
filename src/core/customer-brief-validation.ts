@@ -3,6 +3,7 @@ import type { GameState } from '../contracts/types';
 import { BUSINESS_BY_ID } from '../content/wave3-commerce';
 import { isKnownOrRetired } from '../content/retired-ids';
 import { briefPaymentId } from '../modules/customer-briefs';
+import { PILOT_FOLLOW_ON_TERMS, pilotFollowOnPaymentId } from '../modules/pilot-follow-on';
 import { isSpecialistBrief } from '../modules/specialist-briefs';
 import { assertSpecialistBrief } from './specialist-brief-validation';
 
@@ -25,7 +26,10 @@ export function assertCustomerBriefState(game: GameState) {
   for (const id of ids) {
     const brief = records[id], posted = game.slices.company.postedFacts[briefPaymentId(game.playerCompanyId, id)] === true;
     if (!brief) { check(!Object.hasOwn(records, id) && !posted, 'Missing customer brief delivery record.'); continue; }
-    check(typeof brief === 'object' && Object.keys(brief).sort().join() === (isSpecialistBrief(id) ? [...keys.split(','), 'specialist'].sort().join() : keys) && brief.id === id, 'Invalid customer brief identity.');
+    const identityKeys = isSpecialistBrief(id) ? [...keys.split(','), 'specialist']
+      : id === 'consultancy-pilot' && brief.pilotModelId !== undefined ? [...keys.split(','), 'pilotModelId'] : keys.split(',');
+    check(typeof brief === 'object' && Object.keys(brief).sort().join() === identityKeys.sort().join() && brief.id === id, 'Invalid customer brief identity.');
+    if (brief.pilotModelId !== undefined) check(brief.status === 'completed' && game.slices.models.versions[brief.pilotModelId]?.companyId === game.playerCompanyId, 'Invalid qualified pilot model.');
     check([brief.startedWeek, brief.deadlineWeek, brief.qualifyingWeeks, brief.baselineCostCents, brief.contractGeneration].every(n => Number.isSafeInteger(n) && n >= 0), 'Invalid customer brief measurement.');
     // The fee and the delivery streak are the terms the client agreed to when the brief was accepted.
     check(Number.isSafeInteger(brief.feeCents) && brief.feeCents > 0 && brief.feeCents <= CUSTOMER_BRIEF_BOUNDS.feeCents
@@ -56,4 +60,26 @@ export function assertCustomerBriefState(game: GameState) {
     }
   }
   check(active <= 1, 'Only one customer brief can be active.');
+  const followOn = game.slices.campaign.pilotFollowOn;
+  if (followOn) {
+    const pilot = records['consultancy-pilot'], offer = game.slices.products.offers[followOn.productId];
+    const model = game.slices.models.versions[followOn.modelId], terms = followOn.terms;
+    check(pilot?.status === 'completed' && pilot.finishedWeek !== null && offer?.kind === 'basic-chat'
+      && offer.companyId === game.playerCompanyId && model?.companyId === game.playerCompanyId
+      && (!pilot.pilotModelId || pilot.pilotModelId === followOn.modelId)
+      && game.commandReceipts[followOn.commandId]?.status === 'accepted' && game.commandReceipts[followOn.commandId].week === followOn.signedWeek
+      && Number.isSafeInteger(followOn.signedWeek) && followOn.signedWeek > pilot.finishedWeek && followOn.signedWeek <= game.week
+      && followOn.endsWeek === followOn.signedWeek + PILOT_FOLLOW_ON_TERMS.weeks - 1
+      && terms.requests === PILOT_FOLLOW_ON_TERMS.requests && terms.weeks === PILOT_FOLLOW_ON_TERMS.weeks
+      && terms.minimumServiceBps === PILOT_FOLLOW_ON_TERMS.minimumServiceBps && terms.weeklyFeeCents === PILOT_FOLLOW_ON_TERMS.weeklyFeeCents, 'Invalid Alder & Finch follow-on terms.');
+    check(Array.isArray(followOn.deliveries) && followOn.deliveries.length === Math.min(terms.weeks, game.week - followOn.signedWeek + 1), 'Follow-on weeks do not reconcile.');
+    for (const [index, delivery] of followOn.deliveries.entries()) {
+      const fee = delivery.served * 10000 >= terms.requests * terms.minimumServiceBps ? terms.weeklyFeeCents : 0;
+      const id = pilotFollowOnPaymentId(delivery.week), bill = game.slices.company.ledger.find(entry => entry.id === id);
+      check(delivery.week === followOn.signedWeek + index && Number.isSafeInteger(delivery.served)
+        && delivery.served >= 0 && delivery.served <= terms.requests && delivery.paidCents === fee
+        && (game.slices.company.postedFacts[id] === true) === (fee > 0)
+        && (!bill || (bill.kind === 'receipt' && bill.companyId === game.playerCompanyId && bill.amountCents === fee && bill.week === delivery.week)), 'Invalid follow-on delivery receipt.');
+    }
+  }
 }

@@ -20,8 +20,8 @@
   .studio-mode .sites-power-screen { gap: 8px; }
   /* The section tab already says "Sites & power". */
   .studio-mode .sites-power-screen > .sites-screen-heading { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .studio-mode .sites-power-screen > .screen-tabs { align-items: center; flex-wrap: nowrap; }
-  .studio-mode .sites-power-screen > .screen-tabs > .develop-tablist { align-self: flex-end; }
+  .studio-mode .sites-power-screen > .screen-tabs { align-items: center; }
+  .studio-mode .sites-power-screen > .screen-tabs > .develop-tablist { align-self: flex-end; flex: 0 0 auto; }
   /* Narrower desktop windows: the four numbers stack two by two inside the height of the tab row. */
   .studio-mode .sites-summary { padding-bottom: 2px; }
   .studio-mode .sites-summary .metrics { display: grid; grid-template-columns: repeat(2, auto); gap: 0 14px; }

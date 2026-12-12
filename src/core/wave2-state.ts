@@ -5,14 +5,32 @@ import { MARKET_SEGMENTS, DEFAULT_FEATURES } from '../content/wave2-market';
 import { stampModelIdentity } from './model-identity';
 
 const zeroRoles = () => ({ research: 0, ml: 0, data: 0, infrastructure: 0, commercial: 0, hardware: 0 });
-export const RIVAL_STARTS = [
+const ORIGINALS = [
   { id: 'atlas', name: 'Atlas Systems', style: 'frontier' as const, cash: 18_000_000, cu: 16, roles: ['research','research','ml','ml','data','commercial'] as StaffRole[], kind: 'basic-chat' as ProductKind, count: 250, interval: 8, reserve: 16, price: 1200, allowance: 100, family: 'medium' as const, scores: { conversation: 6400, documents: 5800, coding: 5000, tools: 4600 }, reliability: 9200, research: ['R1','R2','R3','R4','R5'], activity: 'Established consumer platform; pursuing model research.' },
   { id: 'swift', name: 'Swiftworks', style: 'efficient' as const, cash: 9_000_000, cu: 8, roles: ['ml','ml','data','commercial'] as StaffRole[], kind: 'developer-api' as ProductKind, count: 40, interval: 4, reserve: 10, price: 6000, allowance: 600, family: 'compact' as const, scores: { conversation: 4800, documents: 4000, coding: 5800, tools: 5400 }, reliability: 9000, research: ['R1','R2','R3','R4'], activity: 'Coding API specialist; prioritizing efficient delivery.' },
   { id: 'harbor', name: 'Harbor AI', style: 'enterprise' as const, cash: 12_000_000, cu: 8, roles: ['ml','infrastructure','commercial','commercial'] as StaffRole[], kind: 'business-docs' as ProductKind, count: 8, interval: 6, reserve: 16, price: 30000, allowance: 3000, family: 'compact' as const, scores: { conversation: 6200, documents: 7200, coding: 4000, tools: 5000 }, reliability: 9600, research: ['R1','R2','R3','R5','R6','R9','R10','R12'], activity: 'Private document provider; inherited enterprise certification.' },
 ];
+const CHALLENGERS = ORIGINALS.map((base,i) => ({ ...base, id:['summit','relay','linden'][i],
+  name:['Summit Labs','Relay Computing','Linden Analytics'][i], count:0, cash:base.cash, price:Math.round(base.price*.95),
+  activity:'Newly funded competitor entering an unserved market.' }));
+export const RIVAL_STARTS = [...ORIGINALS,...CHALLENGERS];
+
+/** A single independently funded entrant per vacated niche. No inherited subscribers or debts. */
+export function enterVacantMarket(state: GameState, content: GameContent) {
+  const { companies } = state.slices.company;
+  if (!state.slices.markets.opportunityCalendar) return;
+  for (const [index, original] of ORIGINALS.entries()) {
+    const failed = companies['rival-'+original.id]?.bankruptWeek, entrant = CHALLENGERS[index];
+    if (!failed || state.week < failed + 13 || companies['rival-'+entrant.id]) continue;
+    if (Object.values(state.slices.products.offers).some(p=>p.companyId!==state.playerCompanyId &&
+      p.kind===original.kind && p.status==='active' && !companies[p.companyId].bankruptWeek)) continue;
+    seedRivals(state,content,entrant.id);
+    return entrant.name + ' entered the ' + ['consumer Chat','developer API','business documents'][index] + ' market. It must win its first subscriptions.';
+  }
+}
 /** Adds authored competitors once. Starting cash/models/contracts are scenario assets, not periodic grants. */
-export function seedRivals(state: GameState, content: GameContent): void {
-  for (const seed of RIVAL_STARTS) {
+export function seedRivals(state: GameState, content: GameContent, entrant?: string): void {
+  for (const seed of entrant ? CHALLENGERS.filter(s=>s.id===entrant) : ORIGINALS) {
     const companyId = 'rival-' + seed.id; if (state.slices.company.companies[companyId]) continue;
     const week = state.week;
     state.slices.company.companies[companyId] = { id: companyId, name: seed.name, cashCents: seed.cash, arrearsCents: 0, founderOwnershipBps: 10000, founderFte: RESOURCE_SCALE, activeStaff: seed.roles.length, earnedRevenueCents: 0, totalOperatingExpenseCents: 0, finance: emptyCompanyFinance(), lastWeek: { revenueCents: 0, operatingExpenseCents: 0, cashChangeCents: 0 } };
@@ -28,12 +46,12 @@ export function seedRivals(state: GameState, content: GameContent): void {
     state.slices.data.packets[dataId] = { ...structuredClone(content.starterData), id: dataId, name: seed.name + ' starting corpus', companyId, catalogId: 'scenario-corpus', sourceIds: [dataId], rawUnits: 500, readyUnits: 500, qualityBps: 8000, coverageBps: { conversation: 6000, documents: 6000, coding: 6000, tools: 6000 }, prepared: true, broadUnits: 500, behaviorUnits: 100 };
     state.slices.research.completedByCompany[companyId] = [...seed.research];
     const productId = companyId + '-product', deploymentId = companyId + '-deployment', contractId = companyId + '-contract';
-    state.slices.products.offers[productId] = { id: productId, companyId, name: seed.kind === 'developer-api' ? 'Swift API' : seed.kind === 'business-docs' ? 'Harbor Private Docs' : 'Atlas Chat', kind: seed.kind, features: { ...DEFAULT_FEATURES }, publicModelId: modelId, deploymentId, contractId, status: 'active', createdWeek: week };
+    state.slices.products.offers[productId] = { id: productId, companyId, name: entrant ? seed.name + [' Chat',' API',' Docs'][CHALLENGERS.indexOf(seed)] : seed.kind === 'developer-api' ? 'Swift API' : seed.kind === 'business-docs' ? 'Harbor Private Docs' : 'Atlas Chat', kind: seed.kind, features: { ...DEFAULT_FEATURES }, publicModelId: modelId, deploymentId, contractId, status: 'active', createdWeek: week };
     state.slices.products.deployments[deploymentId] = { id: deploymentId, companyId, productId, modelId, status: 'active', startedWeek: week, requiredStaff: RESOURCE_SCALE, completedStaff: RESOURCE_SCALE, readyWeek: week, lastBottleneck: '', scenarioStart: true };
     state.slices.products.contracts[contractId] = { id: contractId, companyId, productId, weeklyPriceCents: seed.price, allowance: seed.allowance, creditBps: 10000, effectiveWeek: week };
     state.slices.products.activeIds.push(productId);
     const allocations: [MarketSegmentId, number][] = seed.kind === 'basic-chat' ? [['casual',113],['regular',87],['heavy',38],['professional',12]] : [[seed.kind === 'developer-api' ? 'developers' : 'business', seed.count]];
-    for (const [segmentId, desired] of allocations) {
+    for (const [segmentId, desired] of entrant ? [] : allocations) {
       const segment = MARKET_SEGMENTS.find(s => s.id === segmentId)!;
       const occupied = state.slices.markets.cohorts.filter(c => (c.segmentId ?? 'regular') === segmentId).reduce((n, c) => n + c.count, 0) + state.slices.markets.trials.filter(t => (t.segmentId ?? 'regular') === segmentId).reduce((n, t) => n + t.count, 0);
       const count = Math.min(desired, Math.max(0, segment.population - occupied));

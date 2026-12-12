@@ -85,6 +85,24 @@
 
 /* Tables. */
 :is(.studio-mode, .classic-mode) .sites-section { display: grid; gap: 10px; min-width: 0; }
+.reliability-workspace > [role="tabpanel"] { margin-block-start: 10px; }
+.reliability-overview { display: grid; gap: 12px; }
+.reliability-overview > section { min-width: 0; padding: 12px; border: 1px solid var(--fl-line); border-radius: 8px; background: var(--fl-panel); }
+:is(.studio-mode, .classic-mode) .sites-power-screen .reliability-overview :is(p, .metrics) { margin-block: 8px; }
+.reliability-overview .compact-table { width: 100%; }
+.reliability-table :is(th, td) { text-align: start; }
+.reliability-site-limits ul { padding-inline-start: 18px; }
+.reliability-site-limits li > span { margin-inline-start: 12px; }
+.reliability-search { display: grid; gap: 5px; max-width: 26rem; }
+.reliability-record code, .reliability-outages button { overflow-wrap: anywhere; }
+.reliability-outages .industry-history li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; font-size: 13px; }
+:is(.studio-mode, .classic-mode) .reliability-outages .sites-link-button { justify-content: flex-start; white-space: normal; }
+@media (min-width: 1180px) {
+  .reliability-overview[data-has-outages] { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; }
+  .reliability-overview[data-has-outages] .reliability-upkeep { grid-column: 1 / -1; }
+  .reliability-upkeep .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  .reliability-upkeep .metric { display: grid; justify-items: start; gap: 2px; margin: 0; }
+}
 :is(.studio-mode, .classic-mode) :is(.sites-table-scroll, .silicon-table-wrap) { min-width: 0; max-width: 100%; overflow-x: auto; }
 :is(.studio-mode, .classic-mode) :is(.sites-table, .silicon-design-table, .silicon-materials-table, .silicon-shipments-table) { width: 100%; border-collapse: collapse; }
 :is(.studio-mode, .classic-mode) :is(.sites-table, .silicon-design-table, .silicon-materials-table, .silicon-shipments-table) :is(th, td) { padding: 7px 8px; border-bottom: 1px solid var(--fl-line); text-align: start; vertical-align: top; overflow-wrap: anywhere; }

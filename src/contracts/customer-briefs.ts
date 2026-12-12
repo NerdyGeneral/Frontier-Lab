@@ -38,7 +38,18 @@ export interface BriefBinding {
   };
 }
 
+export interface PilotFollowOn {
+  productId: string;
+  modelId: string;
+  commandId: string;
+  signedWeek: number;
+  endsWeek: number;
+  terms: { requests: number; weeklyFeeCents: number; minimumServiceBps: number; weeks: number };
+  deliveries: { week: number; served: number; paidCents: number }[];
+}
+
 export interface CustomerBrief extends BriefBinding {
+  pilotModelId?: string;
   id: BriefId;
   status: 'active' | 'completed' | 'expired';
   startedWeek: number;

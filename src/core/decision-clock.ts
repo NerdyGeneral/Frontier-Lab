@@ -9,6 +9,8 @@ import { EXPANSION_DECISION_RULES } from './expansion-decision-rules';
 import { RESEARCH_ERA_DECISION_RULES } from './research-era-decision-rules';
 import { INDUSTRY_DECISION_RULES } from './industry-decision-rules';
 import { WORLD_DECISION_RULES, worldLawStartGuard } from './world-decision-rules';
+import { getStudioView } from './studio';
+import { getStudioJourney } from './studio-journey';
 
 export interface DecisionClockPolicy {
   cashReserveCents: number;
@@ -57,7 +59,22 @@ export function decisionStartGuard(state: GameState, policy: DecisionClockPolicy
   if (blocked) return { reason: `${blocked.name}: ${blocked.message}`, target: '#development-plans' };
   const due = policy.deadlines && deadlineEntries(state).find(p => p.week <= state.week + 1);
   if (due) return { reason: `${due.label} is due in Week ${due.week}. Review delivery, then use Next week when ready.`, target: due.target };
-  return policy.world ? worldLawStartGuard(state) : null;
+  return (policy.world ? worldLawStartGuard(state) : null) ?? (policy.projects ? idleOpeningDecision(state, content) : null);
+}
+
+function idleOpeningDecision(state: GameState, content: GameContent): DecisionStop | null {
+  const owner = state.playerCompanyId;
+  if (state.slices.company.companies[owner].earnedRevenueCents > 0
+    || state.queuedCommands.some(command => command.companyId === owner)
+    || Object.values(state.slices.company.staff).some(staff => staff.companyId === owner && staff.readyWeek > state.week)) return null;
+  const studio = getStudioView(state, content);
+  if (studio.projects.some(project => project.status === 'working' || project.queuePhase === 'ready')) return null;
+  const journey = getStudioJourney(state, {}, studio.projects);
+  const autoEvaluation = journey.candidateId ? state.slices.models.autoEvaluations?.[journey.candidateId] : undefined;
+  if (journey.stage === 'evaluate' && autoEvaluation?.status === 'active' && !autoEvaluation.lastSkipReason
+    && state.slices.compute.fleets[owner].allocation.development > 0) return null;
+  if (!['ready', 'blocked', 'choose'].includes(journey.status)) return null;
+  return { reason: `${journey.title}. Choose your next action before running ahead.`, target: journey.primary.action.kind === 'resources' ? '#capacity' : '#' + studio.nextAction.targetPanel };
 }
 function deadlineEntries(state: GameState): Array<{ id: string; week: number; label: string; target: string; incident?: true }> {
   const plans = Object.values(state.slices.models.developmentPlans ?? {}).filter(p => p.companyId === state.playerCompanyId && !['review', 'cancelled'].includes(p.status));
@@ -166,15 +183,31 @@ export const CORE_DECISION_STOP_RULES: readonly DecisionStopRule[] = [
   projectStage('evaluation-run', 1200, 'A paid evaluation finished.', '#models', state => state.slices.models.evaluationRuns),
   { id: 'deadline', order: 1300, policy: 'deadlines', check: (state, _content, _policy, { before }) => {
     const deadline = deadlineEntries(state).find(p => !p.incident && p.week > before.week && p.week <= state.week + 1);
+    const renewal = Object.values(state.slices.products.commercialContracts).find(c => c.companyId === state.playerCompanyId
+      && c.status === 'active' && !c.autoRenew && !c.proposal && c.termEndsWeek === state.week + 4);
+    if (!deadline && renewal) return { reason: BUSINESS_BY_ID[renewal.customerId].name + ' ends in four weeks. Review renewal terms or let the contract expire.', target: '#business-commitments' };
     return deadline ? { reason: `${deadline.label} is due in Week ${deadline.week}. Review delivery before advancing.`, target: deadline.target } : null;
   } },
   { id: 'product-service', order: 1400, policy: 'service', check: (state, _content, _policy, { before }) => {
-    const service = Object.values(state.slices.products.lastUsage).find(u => u.week === state.week && u.paidAccounts > 0 && u.fulfillmentBps < 9500
+    for (const u of Object.values(state.slices.products.lastUsage)) {
+      if (u.week !== state.week || !u.plans || state.slices.products.offers[u.productId]?.companyId !== state.playerCompanyId) continue;
+      for (const id of ['starter', 'pro'] as const) {
+        const tier = u.plans[id], previous = before.slices.products.lastUsage[u.productId]?.plans?.[id];
+        if (tier.accounts && tier.fulfillmentBps < 9500 && (!previous?.accounts || previous.fulfillmentBps >= 9500)) {
+          const name = state.slices.products.offers[u.productId].name;
+          return { reason: `${name} ${id === 'starter' ? 'Starter' : 'Pro'} delivered ${Math.floor(tier.fulfillmentBps / 100)}% of included requests. Review capacity and plan limits.`, target: '#capacity-forecast' };
+        }
+      }
+    }
+    const service = Object.values(state.slices.products.lastUsage).find(u => u.week === state.week && !u.plans && u.paidAccounts > 0 && u.fulfillmentBps < 9500
       && state.slices.products.offers[u.productId]?.companyId === state.playerCompanyId
       && (before.slices.products.lastUsage[u.productId]?.fulfillmentBps ?? 10000) >= 9500);
     return service ? { reason: `${state.slices.products.offers[service.productId].name} delivered less than 95% of paid demand. Review capacity.`, target: '#capacity-forecast' } : null;
   } },
   { id: 'business-service', order: 1500, policy: 'service', check: (state, _content, _policy, { before }) => {
+    const followOn = state.slices.campaign.pilotFollowOn, delivery = followOn?.deliveries.at(-1);
+    if (delivery?.week === state.week && delivery.paidCents === 0 && before.slices.campaign.pilotFollowOn?.deliveries.at(-1)?.paidCents !== 0)
+      return { reason: 'Alder & Finch missed its weekly service commitment. Review the signed model and serving capacity.', target: '#customer-briefs' };
     const business = Object.values(state.slices.products.commercialContracts).find(contract => contract.companyId === state.playerCompanyId
       && contract.lastUsage?.week === state.week && contract.lastUsage.grossCents > 0 && contract.lastUsage.serviceBps < 9500
       && (before.slices.products.commercialContracts[contract.id]?.lastUsage?.serviceBps ?? 10000) >= 9500);

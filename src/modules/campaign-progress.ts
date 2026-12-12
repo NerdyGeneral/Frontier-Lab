@@ -1,3 +1,4 @@
+import { paidServiceBps } from './tier-rules';
 import type { CampaignCriterion, CampaignView, CampaignWeek, CampaignWeekMetrics, DomainSlices, EndingId, GameContent, GameState, ModelVersion } from '../contracts/types';
 import { CONTENT } from '../content/catalog';
 import { BUSINESS_BY_ID } from '../content/wave3-commerce';
@@ -30,7 +31,7 @@ export function captureCampaignWeek(state: Readonly<GameState>, content: GameCon
     if (offer.companyId !== companyId) continue;
     const usage = products.lastUsage[offer.id], deployment = products.deployments[offer.deploymentId];
     if (!usage || usage.week !== state.week || !usage.paidAccounts) continue;
-    service.push(usage.fulfillmentBps);
+    service.push(paidServiceBps(usage));
     if (!usage.billedCents || !usage.paidExecutedWork || !deployment) continue;
     paidKinds.add(offer.kind); deliveredModels.add(deployment.modelId);
     if (offer.kind === 'basic-chat') consumerAccounts += usage.paidAccounts;

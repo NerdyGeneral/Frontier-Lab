@@ -203,9 +203,15 @@ export function browserSnapshotMatches(savedBytes: string): boolean {
 
 export function writeBrowserSnapshotWithBytes(state: GameState, options: SnapshotWriteOptions = {}): SnapshotWriteWithBytesResult {
   try {
-    // Every supplied state still receives complete serialization/validation.
-    // Stored compressed: a late-game lab is about a tenth of its size as text.
-    const next = serializeState(state, CONTENT, { compress: true });
+    return storePreparedBrowserSnapshot(state, serializeState(state, CONTENT, { compress: true }), options);
+  } catch (error) {
+    return { ok: false, error: error instanceof SnapshotTooLargeError ? error.message : 'Local save failed. Export a snapshot to keep this run.' };
+  }
+}
+
+/** The caller supplies bytes serialized from this exact revision by the simulation worker. */
+export function storePreparedBrowserSnapshot(state: GameState, next: string, options: SnapshotWriteOptions = {}): SnapshotWriteWithBytesResult {
+  try {
     const storage = window.localStorage, previous = storage.getItem(SAVE_KEY);
     if (options.previousWorkspace && (!options.replace || previous === null)) throw new RecoveryArchiveError('The planning backup does not match a previous saved lab. Your stored lab and recovery copy are unchanged.');
     if (previous !== null) {

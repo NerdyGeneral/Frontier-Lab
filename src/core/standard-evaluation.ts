@@ -55,11 +55,15 @@ export function getStandardEvaluation(state: Readonly<GameState>, modelId: strin
   if (!model) return null;
   const companyId = model.companyId, reports = Object.values(state.slices.models.reports).filter(report => report.modelId === modelId && report.companyId === companyId);
   const hasCapabilityReport = reports.some(report => isCapabilitySuite(report.suiteId));
+  const launchTest = companyId === state.playerCompanyId && state.slices.campaign.origin === 'university'
+    && !state.slices.company.companies[companyId].earnedRevenueCents
+    && !hasCapabilityReport;
   const advanced = Object.values(model.advancedCapabilities ?? {}).some(score => score > 0);
   const suites: StandardEvaluationSuiteView[] = [];
   for (const entry of STANDARD_EVALUATION) {
     if (!suiteUnlocked(state, companyId, entry.suiteId)) continue;
-    if (entry.replacedBy && suiteUnlocked(state, companyId, entry.replacedBy)
+    if (launchTest && entry.suiteId === 'expanded-capabilities-1') continue;
+    if (!launchTest && entry.replacedBy && suiteUnlocked(state, companyId, entry.replacedBy)
       && !reports.some(report => (report.suiteId ?? BASIC_SUITE) === entry.suiteId)) continue;
     if (entry.onlyFor === 'advanced-skills' && !advanced) continue;
     const suite = evaluationSuite(entry.suiteId)!;

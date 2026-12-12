@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { CompanyReport } from './company-report';
 import { formatMoney } from '../core/index';
 import type { GameState } from '../contracts/types';
 import { ActionControl, Metric, Metrics, Section } from './components';
@@ -18,7 +19,7 @@ import { WorkspacePager } from './workspace-views';
  * equity (with buyback) and dividends. Every action is configured and confirmed in place. */
 export const FINANCE_PARTS = [
   { id: 'position', title: 'Position at a glance' }, { id: 'ledger', title: 'Ledger' }, { id: 'loans', title: 'Loans' },
-  { id: 'equity', title: 'Equity' }, { id: 'dividends', title: 'Dividends' }, { id: 'company', title: 'Company name' },
+  { id: 'equity', title: 'Equity' }, { id: 'dividends', title: 'Dividends' }, { id:'strategy', title:'Strategy & reports' }, { id: 'company', title: 'Company name' },
 ] as const;
 export type FinancePart = (typeof FINANCE_PARTS)[number]['id'];
 export const financePartId = (part: FinancePart) => 'finances-' + part;
@@ -175,6 +176,7 @@ export function CompanyFinanceWorkspace({ game, view, canAct, onQueue }: PanelPr
           <h3 id={financePartId('company') + '-title'}>Company name</h3><RenameCompany game={game} canAct={canAct} onQueue={onQueue} />
         </section>
       </>)}
+      {part('strategy',tab==='strategy' && <CompanyReport game={game} canAct={canAct} onQueue={onQueue} />)}
       {part('ledger', <FinanceLedger game={game} />)}
       {part('loans', <CompanyLoans game={game} canAct={canAct} onQueue={onQueue} />)}
       {part('equity', <CompanyEquity game={game} canAct={canAct} onQueue={onQueue} />)}

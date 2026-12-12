@@ -31,6 +31,7 @@ export interface CanaryCohortReceipt extends FacilityTariffFields {
 }
 /** One observation of disjoint paid requests. Trial work stays with the incumbent. */
 export interface CanaryUsageReceipt {
+  starterBill?: import('./wave1').StarterBill;
   protocol: 'release-canary-1'; canaryId: string; week: number; evidenceKey: string;
   shareBps: 100 | 500 | 1000; eligibleRequests: number; candidateBudgetBeforeCUw: number;
   incumbent: CanaryCohortReceipt; candidate: CanaryCohortReceipt;

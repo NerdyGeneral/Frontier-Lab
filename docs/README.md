@@ -6,6 +6,10 @@ Current documents:
 | --- | --- |
 | [../README.md](../README.md) | What the game is, how to run and test it, the repository layout |
 | [../START_HERE.md](../START_HERE.md) | How the engine works, with file pointers, and the invariants you must not break |
+| [CONSOLIDATION_AUDIT.md](CONSOLIDATION_AUDIT.md) | Desktop guide, 60 campaign runs, rival recovery and mature save timings |
+| [OPERATIONS_AUDIT.md](OPERATIONS_AUDIT.md) | Earlier fresh-start comparisons across 36 campaigns through Week 520, including capacity rules and cash stress |
+| [INVESTMENT_AUDIT.md](INVESTMENT_AUDIT.md) | Premium Chat, API and contract comparisons from the same earned campaign saves |
+| [ECONOMY_AUDIT.md](ECONOMY_AUDIT.md) | Campaign outcomes, pricing regressions and how to reproduce the alpha.16 balance tests |
 | [ADDING_A_SYSTEM.md](ADDING_A_SYSTEM.md) | Step-by-step checklist for adding a game system, and the house rules |
 | [EXPANSION_DESIGN.md](EXPANSION_DESIGN.md) | The roadmap: model slots, evidence gates, write-back, the six acts and the release order |
 | [expansion-design.html](expansion-design.html) | Visual companion to the expansion design (open in a browser) |

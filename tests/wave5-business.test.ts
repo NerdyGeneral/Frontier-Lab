@@ -34,7 +34,7 @@ test('W5-B01: an ordinary company earns platform and specialist endings with rea
   const business = state.slices.models.versions[businessModelId];
   assert.equal(business.family, 'medium');
   assert.equal(business.scenarioStart, undefined);
-  assert.ok(business.capabilityBps.documents >= 6500 && business.reliabilityBps >= 9200);
+  assert.ok(business.capabilityBps.documents >= 6500 && business.reliabilityBps >= 9400, 'Curated preference tuning should meet the Meridian reliability threshold.');
   const foundation = Object.values(state.slices.models.trainingRuns).find(run => run.companyId === state.playerCompanyId && run.recipeId === 'medium-foundation');
   assert.ok(foundation?.plan);
   assert.equal(foundation.status, 'complete');

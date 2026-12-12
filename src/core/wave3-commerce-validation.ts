@@ -1,3 +1,4 @@
+import { amendmentProofId, expansionProofId } from '../modules/enterprise-terms';
 import { assertProductWorkloadReceipt, isProductWorkloadId } from '../modules/product-workloads';
 import type { CommercialContract, CommercialServiceTerms, RetrievalEvidence } from '../contracts/wave3-commerce';
 import type { ProductWorkloadUsage } from '../contracts/product-workloads';
@@ -71,6 +72,7 @@ export function assertWave3CommerceState(state: GameState, content: GameContent)
   const ownCompany = (companyId: string) => check(Object.hasOwn(company.companies, companyId), 'Commercial record has an unknown company.');
   // Looked up once: every posted workload proof, and the ledger by fact id.
   const workloadFacts = Object.keys(company.postedFacts).filter(id => id.startsWith('business-workload:'));
+  const expansionFacts = Object.keys(company.postedFacts).filter(id => id.startsWith('business-expanded:'));
   const conductFacts = Object.keys(company.postedFacts).filter(id => id.startsWith('business-conduct:'));
   const workloadProofsOf = (companyId: string, contractId: string, generation: number) => {
     const prefix = `business-workload:${companyId}:${contractId}:${generation}:`;
@@ -135,6 +137,22 @@ export function assertWave3CommerceState(state: GameState, content: GameContent)
       // accepted workload, model and premium price.
       check(company.postedFacts[commercialWorkloadProofId(contract)] === true, 'Private workload or premium fee lost its qualified, fixed acceptance proof.');
     }
+    const scopePrefix = `business-expanded:${contract.companyId}:${contract.id}:${contract.generation}:`;
+    const proofs = expansionFacts.filter(id => id.startsWith(scopePrefix));
+    check(contract.expanded === undefined ? proofs.length === 0
+      : contract.expanded === true && proofs.length === 1 && company.postedFacts[expansionProofId(contract)] === true,
+      'Company-wide delivery terms differ from the signed agreement.');
+    const bid = contract.proposal;
+    if (bid !== undefined) {
+      check(contract.status === 'active' && contract.autoRenew && contract.companyId === state.playerCompanyId && !!bid
+        && typeof bid.expanded === 'boolean' && typeof bid.dedicated === 'boolean' && [-5,0,5,10,15].includes(bid.adjustment)
+        && models.versions[bid.modelId]?.companyId === contract.companyId, 'Invalid renewal offer.');
+      checkedInteger(bid.weeklyCents); checkedInteger(bid.setupCents);
+    }
+    const change = contract.amendment;
+    if (change !== undefined) check(!!change && contract.generation > 1 && typeof change.dedicated === 'boolean'
+      && typeof change.continued === 'boolean' && [-5,0,5,10,15].includes(change.adjustment)
+      && company.postedFacts[amendmentProofId(contract)] === true, 'Amended terms changed after renewal.');
     const conduct = contract.conductPremium;
     const conductPrefix = `business-conduct:${contract.companyId}:${contract.id}:${contract.generation}:`;
     check(conduct !== undefined && conductFacts.filter(id => id.startsWith(conductPrefix)).length === (conduct ? 1 : 0),
@@ -163,7 +181,7 @@ export function assertWave3CommerceState(state: GameState, content: GameContent)
     check(contract.setupFeeCents >= 0 && contract.weeklyPriceCents >= 0, 'Commercial setup cost or fixed weekly fee is invalid.');
     const setup = ledger.get(contract.setupFactId);
     if (setup) check(setup.companyId === contract.companyId && setup.sourceId === contract.id && setup.kind === 'expense' && setup.category === 'operating' && setup.amountCents === contract.setupFeeCents && setup.week === contract.signedWeek, 'Commercial setup proof differs from its expense ledger.');
-    check(contract.requiredDeliveryStaff > 0 && contract.completedDeliveryStaff <= contract.requiredDeliveryStaff
+    check((change?.continued ? contract.requiredDeliveryStaff === 0 && contract.setupFeeCents === 0 && contract.readyWeek === contract.signedWeek : contract.requiredDeliveryStaff > 0) && contract.completedDeliveryStaff <= contract.requiredDeliveryStaff
       && contract.supportStaffPerWeek <= LIMITS.staffPerOrganization && contract.dataStaffPerWeek <= LIMITS.staffPerOrganization, 'Commercial delivery or support workload was changed.');
     if (hosted) {
       evidence(contract.evidence!, contract.companyId);

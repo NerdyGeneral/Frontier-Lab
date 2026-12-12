@@ -22,7 +22,7 @@ export function initializeOrigin(state: GameState, origin: CampaignOrigin): void
   research.completed = [...definition.knowledge];
   research.completedByCompany[owner] = [...definition.knowledge];
   const fleet = compute.fleets[owner];
-  const researchCU = origin === 'university' ? Math.floor(fleet.cloudCU / 2 / RESOURCE_SCALE) * RESOURCE_SCALE : 0;
+  const researchCU = origin === 'university' ? Math.floor(fleet.cloudCU / 4 / RESOURCE_SCALE) * RESOURCE_SCALE : 0;
   fleet.allocation = { development: fleet.cloudCU - researchCU, research: researchCU, serving: 0 };
 
   const cohortId = origin === 'university' ? 'rival-atlas-cohort-casual' : 'rival-harbor-cohort-business';

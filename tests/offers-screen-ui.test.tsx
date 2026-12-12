@@ -46,6 +46,8 @@ function load(name: string): Record<string, unknown> {
   return module.exports;
 }
 const screen = load('./offers-screen') as {
+  growthLimitSentence: typeof import('../src/ui/offers-screen').growthLimitSentence;
+  OfferSettingsPart: typeof import('../src/ui/offers-screen').OfferSettingsPart;
   OffersScreen: ComponentType<StudioSectionScreenProps>;
   OfferBillingPart: ComponentType<{ game: GameState; view: ReturnType<typeof getGameView>; canAct: boolean; onQueue: () => void; offerId: string; onOpenPanel: () => void }>;
   offersRequestFor: (game: GameState, panel: StudioPanelId | null, intent: StudioIntent | null) => { part: string; offerId: string | null; tab: string; newKind: string; candidateId: string | null } | null;
@@ -159,7 +161,7 @@ test('Offers is the registered screen for every old Offers panel and its deep li
   for (const heading of ['offers-all-heading', 'offers-new-heading', 'offers-appliances-heading']) assert.match(developerApi, new RegExp('<h3 id="' + heading + '" class="visually-hidden">'));
   assert.equal(developerApi.split('id="offers-selected"').length, 2, 'The chosen offer keeps its link target');
   const releaseDesk = render(game, { panel: 'release-desk' });
-  assert.match(releaseDesk, /data-offer-part="model"/); assert.match(releaseDesk, /aria-selected="true"[^>]*>Model</);
+  assert.match(releaseDesk, /data-offer-part="model"/); assert.match(releaseDesk, /aria-selected="true"[^>]*>Models</);
   assert.equal(openOffersTab(releaseDesk), 'offers-all');
   assert.equal(openOffersTab(render(game)), 'offers-all', 'A plain visit opens All offers');
   // With no offer to release, the release desk opens Private appliances, whose content shows without a second click.
@@ -183,25 +185,27 @@ test('the all-offers table lists every Chat and API offer with model, price, acc
     const row = html.slice(html.indexOf('data-offer-row="' + offer.id + '"'));
     assert.match(row, /data-label="Model"/); assert.match(row, /data-label="Margin"/);
     const growth = getOfferGrowthLimit(game, offer.id, CONTENT)!, id = growth.nextWeek.binding ?? growth.lastWeek.binding, limit = growth.limits.find(item => item.id === id)!;
-    assert.match(text(row.slice(0, row.indexOf('</tr>'))), new RegExp(limit.label + ': ' + limit.trialsPerWeek + ' trials a week next week \\(' + growth.lastWeek.trials + ' last week\\)'));
+    assert.ok(text(row.slice(0, row.indexOf('</tr>'))).includes(screen.growthLimitSentence(growth, limit)));
   }
   assert.equal(openOffersTab(html), 'offers-all');
   assert.equal(screenTabLabels(html).length, 3);
-  assert.equal((html.split('id="offers-selected"')[1].match(/role="tab"/g) ?? []).length, 6, 'the open offer has one row of six views');
-  assert.equal((html.match(/role="tab"/g) ?? []).length, 9, 'the screen tabs and the open offer’s six views, and no other tab sets');
+  assert.equal((html.split('id="offers-selected"')[1].match(/role="tab"/g) ?? []).length, 5, 'five primary product views');
+  assert.equal((html.match(/role="tab"/g) ?? []).length, 8, 'three screen tabs and five offer views, with no other tab sets');
   assert.doesNotMatch(html, /Model slot|Release desk/);
   assertNoShortSelects(ownParts(html));
   assert.equal(canonicalStateHash(game), before);
 });
 
-test('Overview names the growth limit with its numbers, the cheapest fix and the demand factors', () => {
+test('Overview names the growth limit with its numbers, an action and the demand factors', () => {
   const { run, productId } = replacement(), game = run.state, html = render(game, { panel: 'product', intent: null });
   const growth = getOfferGrowthLimit(game, productId, CONTENT)!;
   assert.equal(growth.nextWeek.binding, 'reach');
   const reach = growth.limits.find(limit => limit.id === 'reach')!;
   const overview = text(html.slice(html.indexOf('data-offer-part="overview"')));
-  assert.match(overview, new RegExp(`Growth limited by Reach: ${reach.trialsPerWeek} trials a week next week \\(${growth.lastWeek.trials} last week\\)`));
-  assert.match(overview, new RegExp(`Cheapest fix: Hire one commercial staff member adds ${reach.fix!.liftsTrialsPerWeek} trials a week`));
+  assert.ok(overview.includes(`Growth factors Reach · up to ${reach.trialsPerWeek} prospective trials (${growth.lastWeek.trials} admitted last week)`));
+  assert.ok(overview.includes(`Hire one commercial staff member to reach up to ${reach.fix!.liftsTrialsPerWeek} more shoppers a week`));
+  for (const label of ['Trials already queued', 'Potential shoppers', 'Expected trials · W', 'Spare trial slots', '2 weeks', '4 weeks', '8 weeks']) assert.ok(overview.includes(label));
+  assert.doesNotMatch(overview, /Cheapest fix/);
   assert.match(html, /<button[^>]*class="offer-link-button"[^>]*>Hire commercial staff<\/button>/);
   const demand = getOfferDemandBreakdown(game, productId, CONTENT)!;
   for (const segment of demand.segments) {
@@ -228,7 +232,7 @@ test('Change model compares the current and candidate models and offers Swap now
   assert.match(html, new RegExp(`aria-pressed="true"[^>]*>${candidate.name}<`));
   // Side by side: skills, behaviour, cost, memory, gates and demand per segment.
   assert.match(body, new RegExp(`${current.name} now versus ${candidate.name}`));
-  for (const measure of ['Conversation', 'Reliability', 'Confident errors', 'False refusals', 'Serving work per 1,000 requests', 'Resident memory', 'Trials a week · Casual', 'Trials a week · Regular'])
+  for (const measure of ['Conversation', 'Reliability', 'Confident errors', 'False refusals', 'Serving work per 1,000 requests', 'Resident memory', 'Initial interest · Casual', 'Initial interest · Regular'])
     assert.match(body, new RegExp(measure));
   assert.match(html, /aria-label="Release gates"/);
   const swap = action('Swap to ' + candidate.name), rollout = action('Roll out ' + candidate.name + ' safely');
@@ -250,31 +254,38 @@ test('Change model compares the current and candidate models and offers Swap now
 });
 
 test('a new offer shows its overlap with existing offers before it is created', () => {
-  const game = late(), html = render(game);
+  const game = late();
+  assert.doesNotMatch(render(game), /aria-label="Kind of offer"/, 'The unvisited builder should do no work');
+  const html = render(game, { launch: { intentId: 1, modelId: game.slices.products.deployments[ownOffer(game, 'basic-chat').deploymentId].modelId, offerDraft: { price: '12', allowance: '100', workload: 'general' } } });
   const part = html.slice(html.indexOf('id="offers-new"'));
   assert.match(part, /aria-label="Kind of offer"/);
   const deploy = action('Deploy Basic Chat');
   assert.ok(deploy.payload && deploy.payload.kind === 'deploy_product');
   const draft = deploy.payload as Extract<CommandPayload, { kind: 'deploy_product' }>;
   const overlap = previewOfferOverlap(game, game.playerCompanyId, { productKind: 'basic-chat', modelId: draft.modelId, priceCents: draft.priceCents, allowance: draft.allowance, workload: 'general' }, CONTENT)!;
-  assert.ok(overlap.draftSegments.length > 0, 'the default model is one that can serve Basic Chat');
+  assert.ok(overlap.draftSegments.length > 0, 'the selected model can serve Basic Chat');
   const body = text(part);
   assert.match(body, new RegExp(`Overlap with your offers ${overlap.trialsPerWeek.netNew >= 0 ? '\\+' : '-'}${Math.abs(overlap.trialsPerWeek.netNew)} trials a week for the company: ${overlap.trialsPerWeek.before} now, ${overlap.trialsPerWeek.after} with this offer`));
   for (const item of overlap.overlaps.filter(entry => entry.sharedSegments.length)) assert.match(body, new RegExp(`${item.offerName} shares ${item.sharedSegments.length} of ${overlap.draftSegments.length} segments`));
   assert.match(body, new RegExp(overlap.draftSegments.map(id => SEGMENT_BY_ID[id as keyof typeof SEGMENT_BY_ID].name.replace(' consumers', '')).join(', ')));
 });
 
-test('Settings is one page for price and terms, pause and retire and audience; Billing is the view beside it', () => {
+test('Plans contains pricing and service controls, separate from Settings and Billing', () => {
   let game = late();
   const chat = ownOffer(game, 'basic-chat'), terms = getProductView(game, chat.id, CONTENT).contract;
   let html = render(game, { intent: { kind: 'task', task: 'manage-basic-chat' } }), body = text(html);
-  for (const heading of ['Price and terms', 'Pause or retire', 'Offer and customer needs', 'Audience', 'Runtime guardrails']) assert.match(body, new RegExp(heading));
-  assert.match(html, /<button type="button" role="tab"[^>]*>Billing<\/button>/, 'Billing is one of the open offer’s views');
+  for (const heading of ['Manage prices and signups in Plans', 'Pause or retire', 'Offer and customer needs', 'Audience', 'Runtime guardrails']) assert.match(body, new RegExp(heading));
+  assert.match(html, /<button type="button" role="tab"[^>]*>Financials<\/button>/, 'Financials is one of the open offer’s views');
   const billing = renderToStaticMarkup(<screen.OfferBillingPart game={game} view={getGameView(game)} canAct onQueue={noAction} offerId={chat.id} onOpenPanel={noAction} />);
   assert.match(billing, /data-offer-part="billing"/); assert.match(text(billing), /Invoice history/);
   assert.doesNotMatch(billing, /role="tablist"/, 'Billing has no row of tabs of its own');
   assert.equal((ownParts(html).split('id="offers-selected"')[1].match(/role="tablist"/g) ?? []).length, 1, 'Settings has no second row of tabs');
   assert.equal((ownParts(html).match(/role="tablist"/g) ?? []).length, 2, 'Only the screen tabs and the offer’s own views');
+  assert.match(html, /data-interrupt="true"/);
+  assert.doesNotMatch(body, /Update price and allowance/);
+  const plans = renderToStaticMarkup(<screen.OfferSettingsPart tab="plans" game={game} view={getGameView(game)} canAct onQueue={noAction} offerId={chat.id} onOpenPanel={noAction} />);
+  for (const label of ['Pro price and terms', 'Signups and rate limits', 'Close signups', 'Model routing', 'Cut 25%', 'Cut 50%', 'Compare these plan settings']) assert.ok(text(plans).includes(label));
+  assert.doesNotMatch(plans, /Pause or retire/);
   const update = action('Update price and allowance');
   assert.deepEqual(update.payload, { kind: 'set_product_terms', productId: chat.id, priceCents: terms.weeklyPriceCents, allowance: terms.allowance });
   assert.equal(update.extraDisabled, true, 'unchanged terms cannot be resubmitted');
@@ -376,4 +387,22 @@ test('a newly created offer opens in place, and a later explicit choice is kept'
   screenTabs(render()).choose('new');
   game = step(game);
   assert.equal(screenTabs(render()).open, 'new', 'a tab chosen after the launch stays open');
+});
+
+test('desktop Plans shows scheduled invitations and token-aware rates without changing signed terms', () => {
+  let game = fixture('wave27-appliance-published.json');
+  const chat = ownOffer(game, 'basic-chat'), api = ownOffer(game, 'developer-api');
+  game = step(submit(game, { kind: 'set_offer_access', productId: chat.id, trialLimit: null,
+    starter: { weeklyPriceCents: 400, allowance: 15 }, autoInvite: true }));
+  const plans = (id: string) => text(renderToStaticMarkup(<screen.OfferSettingsPart tab="plans" game={game}
+    view={getGameView(game)} canAct onQueue={noAction} offerId={id} onOpenPanel={noAction} />));
+  const chatPlan = plans(chat.id);
+  assert.ok(chatPlan.includes('Invite Starter subscribers to Pro every four weeks'));
+  assert.ok(chatPlan.includes('Next check in Week ' + (game.week + 4)));
+  const apiPlan = plans(api.id);
+  assert.ok(apiPlan.includes('599 completed requests'));
+  assert.ok(apiPlan.includes('$149.77'));
+  assert.ok(!apiPlan.includes('Invite Starter subscribers'));
+  game = step(submit(game, { kind: 'set_product_terms', productId: api.id, priceCents: 100000, allowance: 25 }));
+  assert.ok(plans(api.id).includes('No buyers at this rate'));
 });

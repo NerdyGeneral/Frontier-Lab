@@ -163,9 +163,9 @@ export function executeCanaryUsage(state: Readonly<GameState>, product: ProductO
   const inputPrice = plan.canary.prices.inputCentsPerMillion, outputPrice = plan.canary.prices.outputCentsPerMillion;
   const billCarryIn = product.kind === 'developer-api' ? demand.contract.tokenBillRemainder ?? 0 : 0;
   const bill = meteredBill(inputTokens, outputTokens, internalTokens, inputPrice, outputPrice, billCarryIn);
-  const grossBillCents = product.kind === 'developer-api' ? bill.cents : demand.accounts * demand.contract.weeklyPriceCents;
+  const grossBillCents = product.kind === 'developer-api' ? bill.cents : demand.subscriptionGrossCents;
   const creditsCents = product.kind === 'developer-api' ? 0 : mulDiv(grossBillCents, 10000 - fulfillmentBps, 10000, 'nearest');
-  const receipt: CanaryUsageReceipt = { protocol: RULES.protocol, canaryId: plan.canary.id, week: ctx.week, evidenceKey: plan.canary.evidenceKey,
+  const receipt: CanaryUsageReceipt = { ...(demand.starterBill ? { starterBill: demand.starterBill } : {}), protocol: RULES.protocol, canaryId: plan.canary.id, week: ctx.week, evidenceKey: plan.canary.evidenceKey,
     shareBps: plan.canary.shareBps, eligibleRequests: plan.eligibleRequests, candidateBudgetBeforeCUw: plan.candidateBudgetBeforeCUw, incumbent, candidate,
     trialRequestedWorkCUw: demand.trialWork, trialExecutedWorkCUw: trialExecuted, trialPhysicalWorkCUw: sourcePhysical - paidPhysical,
     sourceRequestedWorkCUw: plan.sourcePaidWork + demand.trialWork, sourceEffectiveWorkCUw: sourceEffective, sourcePhysicalWorkCUw: sourcePhysical,
@@ -182,7 +182,7 @@ export function executeCanaryUsage(state: Readonly<GameState>, product: ProductO
   });
   const trialOwned = incumbent.ownership === 'owned' ? mulDiv(receipt.trialPhysicalWorkCUw, incumbent.rateCentsPerCUw, U) : 0;
   const workload = canaryWorkloadMeasure(state, plan.canary, receipt);
-  return { ...(workload ? { workload } : {}), canary: receipt, week: ctx.week, productId: product.id, paidAccounts: demand.accounts, trialAccounts: demand.trialAccounts,
+  return { ...(demand.starterBill ? { starterBill: demand.starterBill } : {}), ...(workload ? { workload } : {}), canary: receipt, week: ctx.week, productId: product.id, paidAccounts: demand.accounts, trialAccounts: demand.trialAccounts,
     requestedWork: plan.sourcePaidWork + plan.candidateWork + demand.trialWork, executedWork: sourceEffective + candidate.effectiveWorkCUw,
     paidRequestedWork: plan.sourcePaidWork + plan.candidateWork, paidExecutedWork: sourcePaid + candidate.effectiveWorkCUw,
     trialRequestedWork: demand.trialWork, trialExecutedWork: trialExecuted,

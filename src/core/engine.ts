@@ -1,3 +1,6 @@
+import { settleTransitions, recordQuarter } from '../modules/company-strategy';
+import { enterVacantMarket } from './wave2-state';
+import { planCapacity } from '../modules/operating-rules';
 import { initializeMarketOpportunities } from '../modules/market-opportunities';
 import { withCurrentStudioTrainingPayload } from '../modules/model-design';
 import { advanceDevelopmentPlans, developmentPlanForCommand, developmentStageAdmission } from '../modules/development-plans';
@@ -17,7 +20,7 @@ import { emptyIndustrySlice } from '../modules/industry-state';
 import { createInitialWorld } from '../modules/world-state';
 import { CONTENT } from '../content/catalog';
 import { validateContent } from '../content/validate';
-import { canonicalStateHash, freezeDeep, canonicalEqual } from './canonical';
+import { canonicalStateHash, cloneFrozenPlain, freezeDeep, canonicalEqual } from './canonical';
 import { createDefaultModules } from './foundation-modules';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
 import { isConditionalLoanPayoff, settledLoanFacts } from './finance';
@@ -214,11 +217,12 @@ function event(state: GameState, category: GameState['journal'][number]['categor
   const id = 'event-' + state.nextId; state.nextId = checkedAdd(state.nextId, 1);
   state.journal.push({ id, week: state.week, category, message }); state.journal = state.journal.slice(-120);
 }
-function applyResult(state: GameState, module: DomainModule, result: DomainResult, facts: LedgerFact[], allowFacts = true): void {
+function applyResult(state: GameState, module: DomainModule, result: DomainResult, facts: LedgerFact[], allowFacts = true, freezeWrites = false): void {
   assertSerializableStateValue(result);
   if (result.updates) for (const key of Object.keys(result.updates) as SliceKey[]) {
     if (!module.owns.includes(key)) throw new EngineError('FOREIGN_SLICE_WRITE', `${module.id} cannot update ${key}.`);
-    Object.assign(state.slices, { [key]: structuredClone(result.updates[key]) });
+    const value = result.updates[key]!;
+    Object.assign(state.slices, { [key]: (freezeWrites ? cloneFrozenPlain(value) : undefined) ?? structuredClone(value) });
   }
   for (const f of result.facts ?? []) {
     if (!allowFacts) throw new EngineError('INVALID_FACT', 'Facts cannot be added after settlement.');
@@ -330,15 +334,33 @@ function receipt(state: GameState, value: GameState['commandReceipts'][string]):
 const commandName = (command: GameCommand) => command.payload.kind.replaceAll('_', ' ');
 
 function runWeek(state: GameState, content: GameContent, modules: readonly DomainModule[], drop: DueCommandDrop, dropped: string[]): GameState {
-    const next = structuredClone(state); next.week = checkedAdd(next.week, 1); next.revision = checkedAdd(next.revision, 1);
-    const facts: LedgerFact[] = [], phases: PhaseRecord[] = [], readSnapshot = createReadSnapshot();
+    // Until automation, modules only see snapshots and can only replace owned slices.
+    // Take one mutable copy at that boundary instead of cloning each intermediate write twice.
+    const next: GameState = { ...structuredClone({ ...state, slices: undefined }), slices: { ...state.slices } };
+    next.week = checkedAdd(next.week, 1); next.revision = checkedAdd(next.revision, 1);
+    const facts: LedgerFact[] = [], phases: PhaseRecord[] = [], readSnapshot = createReadSnapshot(true);
     const resources: ResourceFrame = { requests: [], computeGrants: [], staffGrants: [] };
     // Catalog values are constant for the week. Plain immutable data can be
     // shared across module contexts while facts and resource grants evolve.
     const contentCopy = freezeDeep(structuredClone(content));
     const sharedContent = canReuseReadSnapshot(contentCopy) ? contentCopy : undefined;
+    // Frame entries are owned copies. Share frozen entry views between modules;
+    // the coordinator still builds a new array whenever a grant or fact is added.
+    const frameEntries = new WeakMap<object, object>();
+    const readEntries = <T extends object>(entries: T[]) => entries.map(entry => {
+      const cached = frameEntries.get(entry) as T | undefined;
+      if (cached) return cached;
+      const copy = cloneFrozenPlain(entry);
+      if (!copy) return structuredClone(entry);
+      frameEntries.set(entry, copy);
+      return copy as T;
+    });
     const contextFor = (m: DomainModule, phase: Phase): ModuleContext => freezeDeep({ week: next.week, phase,
-      content: sharedContent ?? structuredClone(content), facts: structuredClone(facts), resources: structuredClone(resources),
+      content: sharedContent ?? structuredClone(content), facts: readEntries(facts), resources: {
+        requests: readEntries(resources.requests), computeGrants: readEntries(resources.computeGrants), staffGrants: readEntries(resources.staffGrants),
+        ...(resources.materialRequests ? { materialRequests: readEntries(resources.materialRequests) } : {}),
+        ...(resources.materialGrants ? { materialGrants: readEntries(resources.materialGrants) } : {}),
+      },
       random: { draw: (key: string) => drawOnce(next.seed, m.id + ':' + key) } });
     for (const phase of PHASES) {
       const beforeFacts = facts.length, beforeEvents = next.nextId;
@@ -354,7 +376,7 @@ function runWeek(state: GameState, content: GameContent, modules: readonly Domai
           const ctx = contextFor(m, phase);
           result = handler(snapshot, ctx);
           collectResourceResult(resources, m, result, phase === 'reserve' ? 'request' : 'closed', next, content);
-          applyResult(next, m, result, facts, phase !== 'market' && phase !== 'plan');
+          applyResult(next, m, result, facts, phase !== 'market' && phase !== 'plan', true);
         } catch (error) { throw failedIn(error, m.id, phase); }
         if (result.commands?.length) {
           if (phase !== 'plan' || !m.owns.includes('markets')) throw new EngineError('FOREIGN_SLICE_WRITE', 'Only the market planner may propose rival commands.');
@@ -376,7 +398,7 @@ function runWeek(state: GameState, content: GameContent, modules: readonly Domai
           try {
             const result = m.grantResources!(readSnapshot(next), contextFor(m, phase));
             collectResourceResult(resources, m, result, 'grant', next, content);
-            applyResult(next, m, result, facts);
+            applyResult(next, m, result, facts, true, true);
           } catch (error) { throw failedIn(error, m.id, phase); }
         }
       }
@@ -426,7 +448,7 @@ function runWeek(state: GameState, content: GameContent, modules: readonly Domai
               const cost = (result.facts ?? []).filter(f => f.kind === 'expense').reduce((sum, f) => checkedAdd(sum, f.amountCents), 0);
               if (cost !== action.quote.upfrontCostCents) throw new EngineError('INVALID_FACT', 'The command charge does not match its validated quote.');
               collectResourceResult(resources, owner, result, 'closed', candidate, content);
-              applyResult(candidate, owner, result, facts);
+              applyResult(candidate, owner, result, facts, true, true);
             }
             next.slices = candidate.slices; next.journal = candidate.journal; next.scheduled = candidate.scheduled; next.nextId = candidate.nextId;
             for (const action of assessment.evaluationBatch ?? []) receipt(next, { id: action.command.id, week: next.week, status: 'accepted' });
@@ -444,6 +466,7 @@ function runWeek(state: GameState, content: GameContent, modules: readonly Domai
         if (settled !== facts) facts.splice(0, facts.length, ...settled);
       }
     }
+    next.slices = structuredClone(next.slices);
     try { advanceDevelopmentPlans(next, content, command => assessCommand(next, command, content, modules), message => event(next, 'project', message)); }
     catch (error) { throw failedIn(error, 'development-plans', 'commit'); }
     try { advanceSlotAutomation(next, content, command => assessCommand(next, command, content, modules)); }
@@ -452,6 +475,11 @@ function runWeek(state: GameState, content: GameContent, modules: readonly Domai
     catch (error) { throw failedIn(error, 'lab', 'plan'); }
     try { advanceSafeRollouts(next, content, command => assessCommand(next, command, content, modules), (companyId, message) => { if (companyId === next.playerCompanyId) event(next, 'project', message); }); }
     catch (error) { throw failedIn(error, 'products', 'plan'); }
+    settleTransitions(next,content,message=>event(next,'market',message));
+    recordQuarter(state,next,message=>event(next,'market',message));
+    const entry = enterVacantMarket(next, content);
+    if (entry) event(next, 'market', entry);
+    planCapacity(next, content, command => assessCommand(next, command, content, modules));
     const newlyPosted = next.slices.company.ledger.filter(f => !Object.hasOwn(state.slices.company.postedFacts, f.id));
     next.lastTick = { week: next.week, phases, chargedCents: newlyPosted.filter(f => f.kind === 'expense').reduce((a, f) => a + f.amountCents, 0), receivedCents: newlyPosted.filter(f => f.kind === 'receipt').reduce((a, f) => a + f.amountCents, 0), scheduledCount: next.scheduled.length };
     const errors = validateState(next, content); if (errors.length) throw failedIn(new EngineError('INVARIANT_FAILED', errors[0].message), 'engine', 'validation');

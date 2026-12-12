@@ -20,7 +20,7 @@ function nativeProductStores(state: Readonly<GameState>, week: number): Omit<Stu
     const primary = state.slices.products.deployments[offer.deploymentId]?.modelId;
     const routing = activeRoutingInstallation(state, offer);
     const canary = canaries.find(row => row.productId === offer.id);
-    for (const modelId of new Set([primary, routing?.secondaryModelId, canary?.candidateModelId])) {
+    for (const modelId of new Set([primary, routing?.secondaryModelId, canary?.candidateModelId, offer.tierPolicy?.compactModelId])) {
       if (!modelId || manualModelOffline(state, modelId)) continue;
       const model = state.slices.models.versions[modelId], terms = model?.modelDesign?.studio.retrievalNative;
       if (terms) stores.push({ productId: offer.id, modelId, companyId: offer.companyId, week, requiredStaff: terms.upkeepStaff });

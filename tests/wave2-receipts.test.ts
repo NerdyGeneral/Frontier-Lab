@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CONTENT } from '../src/content/catalog';
 import type { DomainModule, GameState, LedgerFact, ModuleContext } from '../src/contracts/types';
-import { advanceWeek, createInitialState, runDiagnostics } from '../src/core/engine';
+import { advanceWeek, createInitialState, runDiagnostics, submitCommand } from '../src/core/engine';
 import { createDefaultModules } from '../src/core/foundation-modules';
 import { canonicalStateHash } from '../src/core/canonical';
 import { deserializeState, serializeState } from '../src/core/snapshot';
@@ -17,7 +17,9 @@ test('W2-RECEIPTS: seeded operating companies pass 10,000 historical postings wi
   const content = structuredClone(CONTENT);
   // Fund the player's operating runway; competitors retain their authored scenario budgets.
   content.opening.cashCents = 100_000_000;
-  let state = createInitialState(content);
+  let state = createInitialState(content,'consultancy');
+  state.slices.company.companies[state.playerCompanyId].cashCents=content.opening.cashCents;
+  const starter=Object.values(state.slices.company.staff).find(member=>member.companyId===state.playerCompanyId)!;
   const proofs = ['capital:historical-build', 'data-purchase-historical', 'training-historical:setup',
     'research-historical:fee', 'preparation-historical:fee', 'recruit:historical', 'dismiss:historical', 'unknown-one-off:historical'];
   const audit: DomainModule = { id: 'receipt-audit-fixture', owns: [], handlers: { execute(snapshot, context) {
@@ -34,10 +36,13 @@ test('W2-RECEIPTS: seeded operating companies pass 10,000 historical postings wi
   const startingStaffIds = new Set(Object.keys(state.slices.company.staff));
   const historicalFacts = new Map<string, LedgerFact>();
 
-  // Release 1.1: two rivals now go bankrupt mid-run and stop posting bills (before, they
-  // withdrew but kept accruing them), so the run is longer than the original 500 weeks to
-  // still cross the old 10,000-record limit.
+  // Exercise expiry of a former employee’s payroll independently of rival solvency.
   for (let week = 1; week <= 540; week++) {
+    if(week===4){
+      const dismissal=submitCommand(state,{kind:'dismiss_staff',staffId:starter.id},content);
+      assert.ok(dismissal.accepted,dismissal.reason?.message);
+      state=dismissal.state;
+    }
     const result = advanceWeek(state, content, modules);
     assert.equal(result.accepted, true, `Week ${week}: ${result.reason?.message ?? ''}`);
     state = result.state;
@@ -81,7 +86,7 @@ test('W2-RECEIPTS: seeded operating companies pass 10,000 historical postings wi
 
   // Campaign recurring facts are identified by their original settlement week suffix.
   const expiredPeriodic = [...historicalFacts.values()].filter(entry => entry.id.endsWith(`:${entry.week}`) && !retainedHistory.has(entry.id));
-  const expiredStarterPayroll = expiredPeriodic.find(entry => startingStaffIds.has(entry.sourceId)
+  const expiredStarterPayroll = expiredPeriodic.find(entry => entry.sourceId===starter.id && startingStaffIds.has(entry.sourceId)
     && !Object.hasOwn(staff, entry.sourceId) && entry.id.includes(':payroll:'));
   assert.ok(expiredStarterPayroll, 'This campaign must dismiss a seeded employee and age out a payroll charge.');
   assert.ok(expiredPeriodic.some(entry => entry.id.includes(':incident-response:')), 'This campaign must age out an incident response charge.');

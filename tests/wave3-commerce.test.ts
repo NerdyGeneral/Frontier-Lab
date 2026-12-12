@@ -13,7 +13,8 @@ import { createComputeModule } from '../src/modules/compute';
 import { createProductsModule, productDemand } from '../src/modules/products';
 import { createMarketsModule, getMarketView } from '../src/modules/markets';
 import { createLabModule } from '../src/modules/lab';
-import { businessCredits, businessSettle, commercialOrganizationCount, getBusinessView, getModelCommerceRights, outsideBusinessOrganizations } from '../src/modules/business';
+import { DEFAULT_DECISION_CLOCK_POLICY, CORE_DECISION_STOP_RULES } from '../src/core/decision-clock';
+import { renewalQuote, businessCredits, businessSettle, commercialOrganizationCount, getBusinessView, getModelCommerceRights, outsideBusinessOrganizations } from '../src/modules/business';
 import { emptyRoleAllocation } from '../src/modules/workforce';
 import { createPlayerOnlyState } from './fixtures/player-only';
 import { assertWave3CommerceState } from '../src/core/wave3-commerce-validation';
@@ -126,10 +127,10 @@ test('W3-C03: four real ML staff-weeks precede private billing; shortages produc
   assert.equal(agreement(state).status, 'ready'); state = step(state);
   const live = agreement(state); assert.equal(live.status, 'active'); assert.equal(live.lastUsage!.executedWorkCUw, live.reservedWorkCUw);
   assert.equal(live.lastUsage!.dataStaffGranted, RULES.retrievalDataStaffPerOrganization); assert.equal(live.lastUsage!.supportStaffGranted, RULES.supportStaffPerOrganization);
-  assert.equal(live.lastUsage!.serviceBps, 10000); assert.equal(live.lastUsage!.billedCents, 60000);
-  assert.equal(fleet(state).lastWork.serving, live.reservedWorkCUw); assert.equal(company(state).earnedRevenueCents, previousRevenue + 60000);
+  assert.equal(live.lastUsage!.serviceBps, 10000); assert.equal(live.lastUsage!.billedCents, 160000);
+  assert.equal(fleet(state).lastWork.serving, live.reservedWorkCUw); assert.equal(company(state).earnedRevenueCents, previousRevenue + 160000);
   state = step(queue(state, { kind: 'allocate_compute', serving: 0, development: 0, research: 0 }));
-  assert.equal(agreement(state).breachWeeks, 1); assert.equal(agreement(state).lastUsage!.billedCents, 0); assert.equal(agreement(state).lastUsage!.creditsCents, 60000);
+  assert.equal(agreement(state).breachWeeks, 1); assert.equal(agreement(state).lastUsage!.billedCents, 0); assert.equal(agreement(state).lastUsage!.creditsCents, 160000);
   assert.equal(agreement(state).lastUsage!.inputTokens, 0); assert.equal(agreement(state).lastUsage!.physicalWorkCUw, 0);
   state = step(state); assert.equal(agreement(state).status, 'terminated'); assert.equal(agreement(state).breachWeeks, 2);
   assert.equal(commercialOrganizationCount(state), 1, 'Terminated customer cannot re-enter the outside market in the same week.');
@@ -148,7 +149,7 @@ test('W3-C04: customer-hosted licensing needs distribution rights, paid delivery
   state = sign(state, 'customer-hosted', 'vector-studio'); state = step(state);
   assert.equal(agreement(state, 'vector-studio').completedDeliveryStaff, U); assert.equal(company(state).earnedRevenueCents, 0);
   state = step(state); assert.equal(agreement(state, 'vector-studio').status, 'ready'); state = step(state);
-  const license = agreement(state, 'vector-studio'); assert.equal(license.status, 'active'); assert.equal(license.lastUsage!.billedCents, 25000);
+  const license = agreement(state, 'vector-studio'); assert.equal(license.status, 'active'); assert.equal(license.lastUsage!.billedCents, 95000);
   assert.equal(license.reservedWorkCUw, 0); assert.equal(license.reservedMemoryMU, 0); assert.equal(license.lastUsage!.inputTokens, 0); assert.equal(license.lastUsage!.technicalErrorBps, null);
   assert.equal(fleet(state).lastWork.serving, 0); assert.equal(fleet(state).lastWork.development, 0);
   assert.equal(state.slices.company.ledger.some(entry => entry.week === state.week && entry.sourceId === 'owned-gpu-work' && entry.amountCents > 0), false);
@@ -197,14 +198,14 @@ test('W3-C05: twelve-week terms expire or renew once at the boundary; fixed boar
   let state = delivered(initial(), 'customer-hosted'); const started = agreement(state).termStartedWeek!, end = agreement(state).termEndsWeek!;
   while (state.week < end) state = step(state);
   assert.equal(agreement(state).status, 'expired'); assert.equal(agreement(state).termWeeksServed, 12);
-  assert.equal(agreement(state).lifetimeBilledCents, 12 * 22000);
+  assert.equal(agreement(state).lifetimeBilledCents, 12 * 65000);
   assert.deepEqual(state.slices.products.commercialInvoices.map(invoice => invoice.week), Array.from({ length: 12 }, (_, i) => started + i));
   const after = agreement(state).lifetimeBilledCents; state = step(state); assert.equal(agreement(state).lifetimeBilledCents, after);
   let renewed = step(sign(initial(), 'customer-hosted')); renewed = queue(renewed, { kind: 'set_business_renewal', contractId: 'business:aster-services', renew: true });
   while (agreement(renewed).status !== 'active') renewed = step(renewed);
   const boundary = agreement(renewed).termEndsWeek!; while (renewed.week < boundary) renewed = step(renewed);
   assert.equal(agreement(renewed).termIndex, 2); assert.equal(agreement(renewed).generation, 1); assert.equal(agreement(renewed).termWeeksServed, 1);
-  assert.equal(agreement(renewed).lifetimeBilledCents, 13 * 22000);
+  assert.equal(agreement(renewed).lifetimeBilledCents, 13 * 65000);
   assert.equal(renewed.slices.company.ledger.filter(entry => entry.id.startsWith('business-setup:')).length, 1);
   assert.equal(getBusinessView(renewed, CONTENT).board.find(customer => customer.id === 'aster-services')!.available, false);
 });
@@ -348,7 +349,7 @@ test('W3-C12: a renewal choice queued in the final service week applies before t
   state = step(queue(state, { kind: 'set_business_renewal', contractId: 'business:aster-services', renew: false }, 'last-week-stop'));
   assert.equal(state.commandReceipts['last-week-stop'].status, 'accepted');
   assert.equal(agreement(state).status, 'expired'); assert.equal(agreement(state).termIndex, 2); assert.equal(agreement(state).termWeeksServed, 12);
-  assert.equal(agreement(state).lifetimeBilledCents, 24 * 22000);
+  assert.equal(agreement(state).lifetimeBilledCents, 24 * 65000);
 });
 
 test('W3-C13: a signed contract keeps its SLA, penalty, breach rule and term when the tables change; a new one gets the new terms', () => {
@@ -378,4 +379,152 @@ test('W3-C13: a signed contract keeps its SLA, penalty, breach rule and term whe
     assert.deepEqual([newcomer.slaPenaltyBps, newcomer.breachServiceBps, newcomer.breachLimit], [5000, 7000, 1]);
     assert.equal(newcomer.termWeeks, BUSINESS_CUSTOMERS.find(customer => customer.id === 'vector-studio')!.termWeeks);
   } finally { Object.assign(aster, saved.aster); Object.assign(rules, saved.rules); }
+});
+
+test('company-wide licenses require qualified weights and support throughout the signed term', () => {
+  const command = { kind: 'sign_business_contract', customerId: 'vector-studio', contractKind: 'customer-hosted',
+    modelId: CONTENT.seedModel.id, expanded: true } as const;
+  const weaker = initial();
+  weaker.slices.models.versions[command.modelId].reliabilityBps = 9100;
+  assert.equal(previewCommand(weaker, command, CONTENT).accepted, false);
+  assert.equal(previewCommand(weaker, { ...command, expanded: false }, CONTENT).accepted, true);
+  assert.equal(submitCommand(initial(), { ...command, expanded: 'yes' } as unknown as CommandPayload).accepted, false);
+  let state = step(queue(initial(), command));
+  const signed = agreement(state, 'vector-studio');
+  assert.equal(signed.expanded, true);
+  assert.equal(signed.setupFeeCents, 300000);
+  assert.equal(signed.requiredDeliveryStaff, 4 * U);
+  assert.equal(signed.supportStaffPerWeek, U / 2);
+  assert.equal(signed.slaBps, 9950);
+  assert.equal(signed.reservedWorkCUw + signed.reservedMemoryMU, 0);
+  assert.equal(signed.weeklyPriceCents, 190000);
+  assert.equal(signed.lifetimeBilledCents, 0);
+  state = queue(state, { kind: 'set_business_renewal', contractId: signed.id, renew: true });
+  for (let i = 0; i < 4; i++) state = step(state);
+  assert.equal(agreement(state, 'vector-studio').lastUsage?.billedCents, 190000);
+  const loaded = deserializeState(serializeState(state));
+  assert.ok(loaded.ok, loaded.ok ? '' : loaded.error);
+  state = loaded.state;
+  for (let i = 0; i < 12; i++) state = step(state);
+  const renewed = agreement(state, 'vector-studio');
+  assert.equal(renewed.termIndex, 2);
+  assert.equal(renewed.lifetimeBilledCents, 13 * 190000);
+  assert.equal(state.slices.company.ledger.filter(row => row.id === signed.setupFactId).length, 1);
+  for (const mutate of [(c: typeof signed) => { delete c.expanded; }, (c: typeof signed) => { c.supportStaffPerWeek = U / 4; },
+    (c: typeof signed) => { c.weeklyPriceCents++; }]) {
+    const copy = structuredClone(state);
+    mutate(agreement(copy, 'vector-studio'));
+    assert.throws(() => assertWave3CommerceState(copy, CONTENT), /Company-wide/);
+  }
+  state = structuredClone(state);
+  state.slices.company.staff.commercial.assignedFte = 0;
+  state = step(state);
+  assert.equal(agreement(state, 'vector-studio').lastUsage!.creditsCents, 190000);
+  assert.equal(agreement(step(state), 'vector-studio').status, 'terminated');
+});
+
+test('larger private deployments reserve tripled traffic at admission and pay only after delivery', () => {
+  const command = { kind: 'sign_business_contract', customerId: 'aster-services', contractKind: 'private-hosted',
+    modelId: CONTENT.seedModel.id, packetId: CONTENT.starterData.id, expanded: true } as const;
+  const tight = initial();
+  fleet(tight).allocation.serving = U;
+  assert.equal(previewCommand(tight, { ...command, expanded: false }, CONTENT).accepted, true);
+  assert.equal(previewCommand(tight, command, CONTENT).reason?.code, 'CAPACITY_EXCEEDED');
+  let state = step(queue(initial(), command));
+  const contract = agreement(state);
+  assert.equal(contract.weeklyRequests, 6000);
+  assert.equal(contract.reservedWorkCUw, contract.weeklyRequests * contract.workPerRequestCUw);
+  assert.equal(contract.dataStaffPerWeek, 3 * RULES.retrievalDataStaffPerOrganization);
+  assert.equal(contract.setupFeeCents, 300000);
+  assert.equal(contract.requiredDeliveryStaff, 8 * U);
+  for (let i = 0; i < 7; i++) state = step(state);
+  assert.equal(agreement(state).lifetimeBilledCents, 0);
+  state = step(state);
+  assert.equal(agreement(state).lastUsage?.billedCents, 352000);
+  assert.deepEqual(validateState(state), []);
+});
+
+test('negotiated renewal keeps the old invoices, adds dedicated support and bills the new fee at the boundary', () => {
+  let state = delivered(initial(), 'customer-hosted');
+  const id = agreement(state).id;
+  const bid = { modelId: CONTENT.seedModel.id, adjustment: 5, dedicated: true, expanded: false } as const;
+  const action = { kind: 'propose_renewal', contractId: id, bid } as const;
+  assert.equal(previewCommand(state, action).accepted, false);
+  for (let i=0;i<3;i++) state = step(state);
+  assert.equal(previewCommand(state, { ...action, bid: { ...bid, adjustment: 10 } }).accepted, false);
+  const end = agreement(state).termEndsWeek!;
+  state = step(queue(state, action));
+  assert.equal(agreement(state).proposal?.weeklyCents, 81900);
+  const loaded = deserializeState(serializeState(state));
+  assert.ok(loaded.ok, loaded.ok ? '' : loaded.error);
+  state = loaded.state;
+  while (state.week < end - 1) state = step(state);
+  assert.equal(agreement(state).lastUsage?.billedCents, 65000);
+  state = step(state);
+  const c = agreement(state);
+  assert.equal(c.generation, 2);
+  assert.equal(c.termIndex, 1);
+  assert.equal(c.supportStaffPerWeek, U / 2);
+  assert.equal(c.lastUsage?.billedCents, 81900);
+  assert.equal(c.lifetimeBilledCents, 12 * 65000 + 81900);
+  assert.equal(c.setupFeeCents, 0);
+  assert.equal(c.proposal, undefined);
+  assert.equal(deserializeState(serializeState(state)).ok, true);
+  const altered = structuredClone(state);
+  agreement(altered).amendment!.dedicated = false;
+  assert.throws(() => assertWave3CommerceState(altered, CONTENT), /Amended/);
+});
+
+test('Team to company-wide expansion pays setup once and waits for a new delivery', () => {
+  let state = delivered(initial(), 'private-hosted');
+  for (let i=0;i<3;i++) state = step(state);
+  const end = agreement(state).termEndsWeek!;
+  const bid = { modelId: CONTENT.seedModel.id, adjustment: 0, dedicated: false, expanded: true } as const;
+  state = step(queue(state, { kind: 'propose_renewal', contractId: agreement(state).id, bid }));
+  while (state.week < end) state = step(state);
+  const c = agreement(state);
+  assert.equal(c.expanded, true);
+  assert.equal(c.status, 'building');
+  assert.equal(c.weeklyRequests, 6000);
+  assert.equal(c.setupFeeCents, 300000);
+  assert.equal(c.lastUsage, null);
+  for (let i=0;i<8;i++) state = step(state);
+  assert.equal(agreement(state).lastUsage?.billedCents, 352000);
+  assert.equal(state.slices.company.ledger.filter(f => f.id === c.setupFactId).length,1);
+});
+
+test('a non-renewing agreement prompts one decision four weeks before expiry', () => {
+  let state = delivered(initial(), 'customer-hosted');
+  const rule = CORE_DECISION_STOP_RULES.find(r => r.id === 'deadline')!;
+  const end = agreement(state).termEndsWeek!;
+  while (state.week < end - 5) state = step(state);
+  const next = step(state);
+  const check = (before: GameState, after: GameState) => rule.check(after, CONTENT, DEFAULT_DECISION_CLOCK_POLICY, {before, startedWeek: before.week});
+  assert.equal(check(state, next)?.target, '#business-commitments');
+  assert.equal(check(next, step(next)), null);
+  const renewing = step(queue(state, {kind:'set_business_renewal', contractId:agreement(state).id, renew:true}));
+  assert.equal(check(state, renewing), null);
+});
+
+test('only a solvent competitor with evaluated, qualified weights can reduce the renewal ceiling', () => {
+  let state = delivered(initial(), 'customer-hosted');
+  for (let i=0; i<3; i++) state = step(state);
+  state = structuredClone(state);
+  const c = agreement(state), bid = { modelId: c.modelId, adjustment: 5, dedicated: true, expanded: false } as const;
+  const standard = renewalQuote(state, c, bid);
+  assert.equal(standard.competing, undefined);
+  const id = 'rival-atlas', modelId = 'rival-atlas-model-1', reportId = 'other-report';
+  state.slices.markets.activeRivalIds = [id];
+  state.slices.markets.companyTrustBps[id] = 4000;
+  state.slices.company.companies[id] = { ...company(state), id, name: 'Test Lab' };
+  const models = state.slices.models, source = models.versions[c.modelId];
+  models.versions[modelId] = { ...source, companyId:id, id:modelId, scenarioStart: true, evaluationReportId: reportId };
+  assert.equal(renewalQuote(state, c, bid).competing, undefined);
+  models.reports[reportId] = { ...models.reports[source.evaluationReportId!], id:reportId, companyId:id, modelId };
+  const competition = renewalQuote(state, c, bid);
+  assert.equal(competition.competing?.name, 'Test Lab');
+  assert.ok(competition.maximum < standard.maximum);
+  assert.match(competition.reason, /Lower the bid/);
+  state.slices.company.companies[id].arrearsCents = 1;
+  assert.equal(renewalQuote(state, c, bid).competing, undefined);
 });

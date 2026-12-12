@@ -1,7 +1,9 @@
+import { PRESETS } from '../contracts/operations';
 import { CUSTOMER_BRIEFS } from '../content/customer-briefs';
 import { CONTENT } from '../content/catalog';
 import { DATA_CATALOG } from '../content/wave2-lab';
-import { BUSINESS_BY_ID, COMMERCE_RULES } from '../content/wave3-commerce';
+import { quoteEnterpriseDeal } from '../modules/business';
+import { BUSINESS_BY_ID } from '../content/wave3-commerce';
 import { AGENT_TOOLS } from '../content/wave3-agents';
 import { EFFICIENCY_RULES, SYSTEM_RULES, VARIANT_RULES } from '../content/wave4-research';
 import { CHIP_RULES, chipDesignValues, chipNativeExperts, chipNativePrecision, chipSpecificationValues, chipPrototypeValues } from '../content/wave4-hardware';
@@ -196,13 +198,18 @@ export function getStudioManagementReview(game: GameState, payload: CommandPaylo
     const buyer = BUSINESS_BY_ID[payload.customerId];
     field('customerId', 'Customer', identity('customer', payload.customerId, buyer?.name));
     if (buyer) {
-      add('Service term', `${buyer.termWeeks} weeks · ${buyer.weeklyRequests.toLocaleString()} requests / week · ${percent(buyer.slaBps)} SLA`);
-      add('Weekly contract price', formatMoney(payload.contractKind === 'private-hosted' ? buyer.hostedWeeklyCents : buyer.licenseWeeklyCents));
-      add('Delivery staff', staffEffort(payload.contractKind === 'private-hosted' ? COMMERCE_RULES.privateDeploymentStaff : COMMERCE_RULES.licenseDeliveryStaff));
+      const { terms, weeklyPriceCents } = quoteEnterpriseDeal(game, buyer, payload, game.week + 1);
+      const hosting = payload.contractKind === 'private-hosted' ? `${terms.weeklyRequests.toLocaleString('en-US')} requests / week` : 'Customer GPUs';
+      field('expanded', 'Delivery scope', payload.expanded ? 'Company-wide' : 'Team');
+      add('Service term', `${buyer.termWeeks} weeks · ${hosting} · ${percent(terms.slaBps)} SLA`);
+      add('Weekly contract price', formatMoney(weeklyPriceCents));
+      add('Delivery staff', staffEffort(terms.requiredDeliveryStaff, 'ml'));
+      add('Weekly support', staffEffort(terms.supportStaffPerWeek, 'commercial'));
+      if (terms.dataStaffPerWeek) add('Weekly index upkeep', staffEffort(terms.dataStaffPerWeek, 'data'));
     }
   }
   if ('contractId' in payload) {
-    const contract = payload.kind === 'set_business_renewal' ? owned(game.slices.products.commercialContracts[payload.contractId]) : owned(game.slices.products.assuranceContracts?.[payload.contractId]);
+    const contract = payload.kind === 'set_business_renewal' || payload.kind === 'propose_renewal' ? owned(game.slices.products.commercialContracts[payload.contractId]) : owned(game.slices.products.assuranceContracts?.[payload.contractId]);
     const buyerId = contract && ('customerId' in contract ? contract.customerId : contract.buyerId);
     const name = buyerId ? BUSINESS_BY_ID[buyerId]?.name ?? ASSURANCE_BUYERS.find(item => item.id === buyerId)?.name ?? buyerId : undefined;
     field('contractId', 'Contract', identity('contract', payload.contractId, name));
@@ -211,6 +218,34 @@ export function getStudioManagementReview(game: GameState, payload: CommandPaylo
       add('Term ends', contract.termEndsWeek === null ? 'Term has not started' : `Week ${contract.termEndsWeek}`);
       if ('modelId' in contract) add('Contract model', modelName(contract.modelId));
       if ('productId' in contract) product(contract.productId);
+    }
+  }
+  if (payload.kind === 'propose_renewal') {
+    const { bid } = payload;
+    handled.add('bid');
+    if (!bid) add('Renewal offer', 'Withdraw proposed changes');
+    else {
+      add('Renewal model', modelName(bid.modelId));
+      add('Coverage', bid.expanded ? 'Company-wide' : 'Team');
+      add('Support', bid.dedicated ? 'Dedicated' : 'Standard');
+      add('Price vs. list', bid.adjustment > 0 ? '+' + bid.adjustment + '%' : bid.adjustment + '%');
+      notes.push('The buyer checks the offer at renewal. A model or coverage change requires delivery before billing resumes.');
+    }
+  }
+  if (payload.kind === 'set_operating_rules') {
+    const { rules } = payload;
+    handled.add('rules');
+    if (!rules) add('Operating rules', 'Return to manual control');
+    else {
+      const preset=PRESETS[rules.preset??'balanced'];
+      add('Operating preset',preset.label);
+      add('Add capacity', rules.rent ? 'Above '+preset.busy+'% projected load' : 'Manual');
+      add('Release rentals', rules.release ? 'After '+preset.wait+' weeks below '+preset.release+'%' : 'Manual');
+      add('Trial intake', rules.protect ? 'Hold below 98% paid service' : 'Manual');
+      if (rules.rent) {
+        add('Rental ceiling', rules.ceilingCU + ' CU');
+        add('Cash reserve', formatMoney(rules.reserveCents));
+      }
     }
   }
   if ('releaseId' in payload) {

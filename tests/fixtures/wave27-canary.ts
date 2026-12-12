@@ -52,6 +52,12 @@ export interface CanaryCandidateFixture { run: NaturalBusinessCampaign; base: Re
 export function getCanaryCandidateFixture(kind: CanaryFixtureKind = 'regression'): CanaryCandidateFixture {
   const base = baseFixture(), run = new NaturalBusinessCampaign(base.state, 'wave27-canary-' + kind + '-ready');
   const productId = run.offers().find(item => item.kind === (kind === 'api' ? 'developer-api' : 'basic-chat'))!.id;
+  if (kind === 'qualifying') {
+    // Keep both paid arms on the same owned hardware. At the larger allowance
+    // the candidate spills into costly cloud capacity and rightly fails on cost.
+    run.queue({ kind: 'set_product_terms', productId, priceCents: 1200, allowance: 80 });
+    run.step();
+  }
   if (kind === 'regression') {
     run.queue({ kind: 'upgrade_product', productId, modelId: 'model-natural-business-command-159' });
     run.until(state => state.slices.products.offers[productId].status === 'active'

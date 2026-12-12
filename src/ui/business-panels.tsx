@@ -1,15 +1,20 @@
 'use client';
 
+import { PRIVATE_APPLIANCE_BUYER } from '../content/wave27-appliance';
+import { servingCost, staffCost } from '../modules/product-profit';
 import { modelAvailableForNewWork } from '../modules/model-library';
 import { formatWorkPoints } from '../modules/workforce-points';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { CommandPayload } from '../contracts/types';
-import type { BusinessView, CommercialContract, CommercialContractKind, RetrievalInstallation } from '../contracts/wave3-commerce';
+import type { RenewalBid, BusinessView, CommercialContract, CommercialContractKind, RetrievalInstallation } from '../contracts/wave3-commerce';
+import { CommercialPricePreview } from './commercial-price-preview';
 import { CONTENT } from '../content/catalog';
 import { DEFAULT_FEATURES, SEGMENT_BY_ID } from '../content/wave2-market';
 import { BUSINESS_BY_ID, COMMERCE_RULES } from '../content/wave3-commerce';
 import { formatMoney, formatUnits } from '../core/index';
-import { businessConductPrice, getBusinessView } from '../modules/business';
+import { enterpriseTerms } from '../modules/enterprise-terms';
+import { getAvailableRoleCapacity } from '../modules/workforce';
+import { getBusinessView, quoteEnterpriseDeal, renewalQuote } from '../modules/business';
 import { getProductView } from '../modules/products';
 import { ActionControl, Metric, Metrics, parseFixed, parseWhole, Section } from './components';
 import type { PanelProps } from './panels';
@@ -19,7 +24,6 @@ import { ProductStrategyControls } from './product-strategy-controls';
 import { ReleaseOperationsControls } from './release-operations-controls';
 import { EvidencePanel } from './evidence-panel';
 import type { ProductWorkloadId } from '../contracts/product-workloads';
-import { createProductWorkloadReceipt, workloadPrivatePrice } from '../modules/product-workloads';
 import { PRODUCT_WORKLOADS } from '../content/product-workloads';
 import { ProductPortfolioPicker, ProductWorkloadControls, ProductWorkloadPicker, RetireProductControl } from './product-workload-controls';
 import { useStudioLaunchSelection, useStudioResearchApplicationSelection } from './studio-interaction-context';
@@ -119,6 +123,7 @@ function BusinessDocumentTerms(props: PanelProps & { business: BusinessView; pro
     {!current && <><label className="line-control" htmlFor="business-new-offer-name">Offer name<input id="business-new-offer-name" value={offerName} placeholder="Business Documents" maxLength={48} onChange={event => setOfferName(event.target.value)} disabled={!canAct} /></label><ProductWorkloadPicker game={game} value={workload} onChange={setWorkload} modelId={model?.id} id="business-new-workload" disabled={!canAct} /></>}
     <label className="line-control" htmlFor="business-documents-price">Price / organization / week<span className="unit-input"><span>$</span><input id="business-documents-price" type="number" inputMode="decimal" min="1" max="1000" step="1" value={price} onChange={event => setPrice(event.target.value)} disabled={!canAct} /></span></label>
     <label className="line-control" htmlFor="business-documents-allowance">Included queries<input id="business-documents-allowance" type="number" inputMode="numeric" min="25" max="5000" step="25" value={allowance} onChange={event => setAllowance(event.target.value)} disabled={!canAct} /></label>
+    <CommercialPricePreview kind="business-docs" current={current} model={model && game.slices.models.versions[model.id]} cents={cents} limit={limit} />
     <ActionControl game={game} payload={payload} label={current ? 'Update business subscription' : 'Deploy Business Documents'} canAct={canAct} onQueue={onQueue} emptyReason={!model ? 'Complete a separate capability test before launching.' : undefined} />
     <p className="small-note">Business subscriptions run on your company’s GPUs. Launching takes 20 Design points. Missed queries earn customers proportional credits. Free trials use resources before customers start paying.</p>
   </div>;
@@ -171,6 +176,7 @@ function BusinessDocuments(props: PanelProps & { business: BusinessView }) {
   const item = effectiveOfferId === 'new' ? undefined : business.products.find(product => product.id === effectiveOfferId)
     ?? business.products.find(product => game.slices.products.offers[product.id].retiredWeek === undefined) ?? business.products[0];
   const current = item ? getProductView(game, item.id, CONTENT) : undefined;
+  const changes = item && game.slices.markets.movements?.[item.id];
   const product = current?.product, retired = product?.retiredWeek !== undefined;
   const deployment = product ? game.slices.products.deployments[product.deploymentId] : undefined;
   const offerProps = { ...props, canAct: canAct && !retired };
@@ -193,7 +199,9 @@ function BusinessDocuments(props: PanelProps & { business: BusinessView }) {
     {product?.status === 'deploying' && deployment && <div className="business-workspace-notice" role="status"><p>Design deployment work: {formatWorkPoints(deployment.completedStaff)} / {formatWorkPoints(deployment.requiredStaff)} points.{deployment.readyWeek !== null ? ' Available Week ' + deployment.readyWeek + '.' : ''}</p>{deployment.lastBottleneck && <p className="bottleneck">{deployment.lastBottleneck}</p>}</div>}
     <BusinessWorkspaceTabs id={id} value={activePage} onChange={setPage} />
     {panel('overview', <div className="business-workspace-grid">
-      {current ? <section className="business-card"><h3>{current.usage ? 'Public subscription · Week ' + current.usage.week : 'Public subscription service'}</h3>{current.usage ? <Metrics><Metric label="Paid demand fulfilled">{percent(current.usage.fulfillmentBps)}</Metric><Metric label="Technical execution errors">{percent(current.usage.errorBps)}</Metric><Metric label="Physical GPU work">{formatUnits(current.usage.tokens?.physicalWork ?? current.usage.executedWork)} CUw</Metric><Metric label="Gross bill">{formatMoney(current.usage.grossBillCents)}</Metric><Metric label="Service credits">{formatMoney(current.usage.creditsCents)}</Metric><Metric label="Net bill">{formatMoney(current.usage.billedCents)}</Metric></Metrics> : <p className="small-note">The first completed service week will create a usage report. New subscribers begin paying the following week.</p>}<button type="button" className="business-text-action" onClick={() => setPage('billing')}>View invoices</button></section> : needsOffer}
+      {current ? <section className="business-card"><h3>{current.usage ? 'Public subscription · Week ' + current.usage.week : 'Public subscription service'}</h3>
+        {changes && <p className="small-note">Week {changes.week} · {changes.gained} joined · {changes.lost} left{changes.priceExits > 0 && <> · {changes.priceExits} of those declined the price before billing</>}</p>}
+        {current.usage ? <Metrics><Metric label="Paid demand fulfilled">{percent(current.usage.fulfillmentBps)}</Metric><Metric label="Technical execution errors">{percent(current.usage.errorBps)}</Metric><Metric label="Physical GPU work">{formatUnits(current.usage.tokens?.physicalWork ?? current.usage.executedWork)} CUw</Metric><Metric label="Gross bill">{formatMoney(current.usage.grossBillCents)}</Metric><Metric label="Service credits">{formatMoney(current.usage.creditsCents)}</Metric><Metric label="Net bill">{formatMoney(current.usage.billedCents)}</Metric></Metrics> : <p className="small-note">The first completed service week will create a usage report. New subscribers begin paying the following week.</p>}<button type="button" className="business-text-action" onClick={() => setPage('billing')}>View invoices</button></section> : needsOffer}
       <section className="business-card"><h3>Resource commitments</h3>{current && <Metrics><Metric label="Public offer · next-week work">{formatUnits(current.forecastWork)} CUw</Metric><Metric label="Public resident and session memory">{formatUnits(current.memory)} MU</Metric></Metrics>}<Metrics><Metric label="Signed customer contracts">{business.committedOrganizations}</Metric><Metric label="Private baseline work reserved">{formatUnits(business.reservedWorkCUw)} CUw</Metric><Metric label="Private connected memory reserved">{formatUnits(business.reservedMemoryMU)} MU</Metric><Metric label="Required Data upkeep">{formatWorkPoints(business.requiredDataStaff)} points / week</Metric><Metric label="Required Business support">{formatWorkPoints(business.requiredSupportStaff)} points / week</Metric></Metrics><p className="small-note">Private deployments reserve serving headroom. Licenses run on customer GPUs. Reducing compute, Data or support staff can cause missed service.</p><button type="button" className="business-text-action" onClick={() => setPage('contracts')}>Manage signed contracts</button></section>
     </div>)}
     {panel('offer', current && product ? <div className="business-workspace-grid"><div className="business-workspace-column"><section className="business-card"><h3>Subscription price and allowance</h3><BusinessDocumentTerms key={product.id + '-terms'} {...offerProps} productId={product.id} /></section>{!retired && <div className="business-card"><ProductWorkloadControls key={product.id + '-identity'} {...offerProps} product={product} /></div>}</div>{!retired && product.status !== 'deploying' && <div className="business-card"><ProductStrategyControls key={product.id + '-strategy'} {...offerProps} productId={product.id} onOpenServingEfficiency={() => { setPage('model'); setModelArea('efficiency'); }} /></div>}</div>
@@ -210,6 +218,7 @@ function BusinessDocuments(props: PanelProps & { business: BusinessView }) {
 function BusinessContractForm(props: PanelProps & { business: BusinessView }) {
   const { game, canAct, onQueue, business } = props;
   const [customerId, setCustomerId] = useState(business.board.find(customer => customer.available)?.id ?? '');
+  const [expanded, setExpanded] = useState(false);
   const [chosenKind, setChosenKind] = useState<CommercialContractKind>('private-hosted');
   const candidates = business.models.filter(model => model.evaluated && modelAvailableForNewWork(game, game.playerCompanyId, model.id));
   const [modelId, setModelId] = useState(candidates[candidates.length - 1]?.id ?? '');
@@ -220,18 +229,35 @@ function BusinessContractForm(props: PanelProps & { business: BusinessView }) {
   const model = candidates.find(item => item.id === modelId) ?? candidates[candidates.length - 1];
   const packet = business.packets.find(item => item.id === packetId) ?? business.packets[0];
   const hosted = contractKind === 'private-hosted';
-  const baseWeeklyCents = customer ? workloadPrivatePrice(hosted ? customer.hostedWeeklyCents : customer.licenseWeeklyCents, createProductWorkloadReceipt(workload, game.week + 1)) : 0;
+  const quote = customer && quoteEnterpriseDeal(game, customer, { contractKind, expanded, workload, modelId: model?.id }, game.week + 1);
+  const terms = quote?.terms, baseWeeklyCents = quote?.baseWeeklyCents ?? 0, weeklyCents = quote?.weeklyPriceCents ?? 0;
   const auditedAlignmentBps = model?.auditedAlignmentBps ?? null;
-  const weeklyCents = businessConductPrice(baseWeeklyCents, customer?.conductRule ?? null, auditedAlignmentBps);
+  const availableSupport = getAvailableRoleCapacity(game, game.playerCompanyId, 'commercial', game.week + 1);
+  const pending = new Map<string, number>();
+  for (const command of game.queuedCommands) {
+    const p = command.payload;
+    if (command.companyId === game.playerCompanyId && p.kind === 'sign_business_contract' && BUSINESS_BY_ID[p.customerId]) {
+      pending.set(p.customerId, enterpriseTerms(BUSINESS_BY_ID[p.customerId], p.contractKind, p.expanded).supportStaffPerWeek);
+    }
+  }
+  const addDraft = customer?.available && !pending.has(customer.id);
+  if (addDraft && terms) pending.set(customer.id, terms.supportStaffPerWeek);
+  const support = [...pending.values()].reduce((sum, points) => sum + points, business.requiredSupportStaff);
   const payload: CommandPayload | null = customer && model && (!hosted || packet)
-    ? { kind: 'sign_business_contract', customerId: customer.id, modelId: model.id, contractKind, ...(hosted && packet ? { packetId: packet.id } : {}),
+    ? { kind: 'sign_business_contract', customerId: customer.id, modelId: model.id, contractKind, ...(expanded ? { expanded: true } : {}), ...(hosted && packet ? { packetId: packet.id } : {}),
       ...({ workload }) } : null;
   return <div className="business-contract-form">
     <div className="business-workspace-grid"><section className="business-card"><h4>Customer and delivery</h4>
     <label className="line-control wide-select" htmlFor="business-customer">Customer<select id="business-customer" value={customer?.id ?? ''} onChange={event => setCustomerId(event.target.value)} disabled={!canAct || !business.board.length}>{business.board.map(item => <option key={item.id} value={item.id}>{item.name}{!item.available ? ' · unavailable' : ''}</option>)}</select></label>
     {customer && <><p className="small-note">{customer.description}</p>{!customer.available && <p className="bottleneck">{customer.unavailableReason}</p>}
       <div className="line-control business-contract-kind" role="group" aria-label="Delivery" id="business-contract-kind"><span>Delivery</span><div className="business-view-choices">{customer.kinds.map(kind => <button type="button" key={kind} data-contract-kind={kind} aria-pressed={contractKind === kind} disabled={!canAct} onClick={() => setChosenKind(kind)}>{KIND_NAME[kind]}</button>)}</div></div>
-      <Metrics><Metric label="Weekly contract price">{formatMoney(weeklyCents)}</Metric><Metric label="Initial term">{customer.termWeeks} weeks</Metric><Metric label="Service / support required">{percent(customer.slaBps)}</Metric><Metric label={customer.domain === 'documents' ? 'Minimum documents / reliability' : 'Minimum coding / reliability'}>{customer.minimumScoreBps / 100} / {customer.minimumReliabilityBps / 100}</Metric>{hosted && <Metric label="Committed queries / week">{count(customer.weeklyRequests)}</Metric>}</Metrics>
+      <div className="line-control business-contract-kind" role="group" aria-label="Contract scope"><span>Scope</span>
+        <div className="business-view-choices">
+          <button type="button" disabled={!canAct} aria-pressed={!expanded} onClick={() => setExpanded(false)}>Team</button>
+          <button type="button" disabled={!canAct} aria-pressed={expanded} onClick={() => setExpanded(true)}>Company-wide</button>
+        </div>
+      </div>
+      <Metrics><Metric label="Weekly contract price">{formatMoney(weeklyCents)}</Metric><Metric label="Initial term">{customer.termWeeks} weeks</Metric><Metric label="Service / support required">{percent(terms.slaBps)}</Metric><Metric label={customer.domain === 'documents' ? 'Minimum documents / reliability' : 'Minimum coding / reliability'}>{terms.minimumScoreBps / 100} / {terms.minimumReliabilityBps / 100}</Metric>{hosted && <Metric label="Committed queries / week">{count(terms.weeklyRequests)}</Metric>}</Metrics>
       {customer.conductRule && <p className="small-note">Conduct premium {percent(customer.conductRule.premiumBps)} with audited alignment of at least {customer.conductRule.minimumAlignmentBps / 100}.
         {weeklyCents > baseWeeklyCents ? ` This model earns an extra ${formatMoney(weeklyCents - baseWeeklyCents)} a week.`
           : auditedAlignmentBps !== null ? ` This model scored ${auditedAlignmentBps / 100}.` : ' Run a Character audit on the model in the Test station to show its alignment.'}</p>}</>}
@@ -239,14 +265,69 @@ function BusinessContractForm(props: PanelProps & { business: BusinessView }) {
     <label className="line-control wide-select" htmlFor="business-contract-model">Contract model<select id="business-contract-model" value={model?.id ?? ''} onChange={event => setModelId(event.target.value)} disabled={!canAct || !candidates.length}>{!candidates.length && <option value="">Evaluate an owned model first</option>}{candidates.map(item => <option key={item.id} value={item.id}>{item.name} · {item.family}</option>)}</select></label>
     {model && <p className="small-note">Documents {model.documentsBps / 100}, coding {model.codingBps / 100}, reliability {model.reliabilityBps / 100}. Rights: hosted use {model.hosted ? 'allowed' : 'restricted'}; weight distribution {model.weights ? 'allowed' : 'restricted'}.</p>}
     <ProductWorkloadPicker game={game} value={workload} onChange={setWorkload} modelId={model?.id} id="private-contract-workload" disabled={!canAct} />
-    {<p className="small-note">This customer pays {((PRODUCT_WORKLOADS[workload].privatePriceBps - 10000) / 100).toFixed(0)}% above its standard fee for this operating promise. The exact model must meet every threshold before signing; the fee and promise remain fixed for the contract.</p>}
+    <p className="small-note">{PRODUCT_WORKLOADS[workload].privatePriceBps > 10000 &&
+      <>This workload adds {(PRODUCT_WORKLOADS[workload].privatePriceBps - 10000) / 100}% to the base fee. </>}
+      The model must qualify before signing. The fee and workload stay fixed through renewal.</p>
     {hosted && <><PacketSelect business={business} value={packet?.id ?? ''} onChange={setPacketId} disabled={!canAct} id="business-contract-packet" />{packet && <p className="small-note">The private index uses this dataset, giving up to +{packet.documentBonusBps / 100} document-task points at full freshness.</p>}</>}
     </section></div><section className="business-card business-contract-quote" aria-label="Contract cost and requirements">
-    <p className="small-note">{hosted ? 'Your GPUs serve the fixed workload. Signing reserves capacity with headroom and connected memory; deployment and index delivery take ' + formatWorkPoints(COMMERCE_RULES.privateDeploymentStaff) + ' Design points. Weekly upkeep needs ' + formatWorkPoints(COMMERCE_RULES.retrievalDataStaffPerOrganization) + ' Data points / week and ' + formatWorkPoints(COMMERCE_RULES.supportStaffPerOrganization) + ' Business points / week.' : 'The customer runs the weights on its own GPUs. Delivery takes ' + formatWorkPoints(COMMERCE_RULES.licenseDeliveryStaff) + ' Design points; support needs ' + formatWorkPoints(COMMERCE_RULES.supportStaffPerOrganization) + ' Business points / week each week. This license adds no company inference work.'}</p>
+    {terms && <div aria-live="polite">
+      <Metrics>
+        <Metric label="Setup cost">{formatMoney(terms.setupFeeCents)}</Metric>
+        <Metric label="First term after setup">{formatMoney(weeklyCents * customer.termWeeks - terms.setupFeeCents)}</Metric>
+        <Metric label="Delivery">{formatWorkPoints(terms.requiredDeliveryStaff)} Design points</Metric>
+        <Metric label="Weekly support">{formatWorkPoints(terms.supportStaffPerWeek)} Business points</Metric>
+      </Metrics>
+      <p className="small-note">First term assumes full service and excludes payroll and compute. {hosted
+        ? 'Your GPUs serve the queries. Index upkeep needs ' + formatWorkPoints(terms.dataStaffPerWeek) + ' Data points a week.'
+        : 'The customer supplies the GPUs.'}</p>
+      <p className={support > availableSupport ? 'bottleneck' : 'small-note'}>{addDraft ? 'Including this deal and queued contracts, support needs' : 'Signed and queued contracts need'} {formatWorkPoints(support)} of {formatWorkPoints(availableSupport)} Business points per week.
+        {support > availableSupport ? ' Add coverage before delivery to avoid credits or termination.' : ' Remaining points can go to other work.'}</p>
+    </div>}
     <ActionControl game={game} payload={payload} label={hosted ? 'Sign private deployment' : 'Sign customer-hosted license'} canAct={canAct} onQueue={onQueue} emptyReason={!model ? 'Complete a separate capability test before signing.' : hosted && !packet ? 'Prepare source data with hosted-use rights for the private index.' : undefined} />
-    <p className="small-note">Your company pays the setup cost. Weekly payments begin after delivery. Missed service or support reduces what you earn. Contracts renew only if they still qualify and you have enabled renewal.</p>
+    <p className="small-note">Billing begins after delivery. Missed service earns credits for the customer. Enable renewal to keep qualifying deals.</p>
     </section>
   </div>;
+}
+
+function RenewalEditor({ game, canAct, onQueue, contract, business }: Omit<PanelProps, 'view'> & { contract: CommercialContract; business: BusinessView }) {
+  const draft = contract.proposal;
+  const [modelId, choose] = useState(draft?.modelId ?? contract.modelId);
+  const [expanded, expand] = useState(draft?.expanded ?? !!contract.expanded);
+  const [dedicated, addSupport] = useState(draft?.dedicated ?? !!contract.amendment?.dedicated);
+  const [adjustment, adjust] = useState<RenewalBid['adjustment']>(draft?.adjustment ?? 0);
+  const bid = { modelId, expanded, dedicated, adjustment };
+  const q = renewalQuote(game, contract, bid);
+  const models = business.models.filter(m => m.evaluated && modelAvailableForNewWork(game, game.playerCompanyId, m.id));
+  const saved = draft && draft.adjustment === adjustment && draft.modelId === modelId && draft.dedicated === dedicated && draft.expanded === expanded;
+  return <section className="offer-ops" aria-label="Negotiate renewal">
+    <div className="op-heading"><h4>Next term · Week {contract.termEndsWeek}</h4><span>{percent(q.average)} average service · {contract.termWeeksServed} weeks delivered</span></div>
+    <div className="op-columns">
+      <section><h4>New terms</h4>
+        <fieldset className="op-rules" disabled={!canAct}>
+          <label className="line-control">Renewal model<select value={modelId} onChange={e => choose(e.target.value)}>
+            {!models.some(m => m.id === modelId) && <option value={modelId}>Unavailable model</option>}
+            {models.map(m => <option key={m.id} value={m.id}>{m.name} · {m.family}</option>)}</select></label>
+          <label><input type="checkbox" disabled={!!contract.expanded} checked={expanded} onChange={e=>expand(e.target.checked)} /> Company-wide coverage</label>
+          <label><input type="checkbox" checked={dedicated} onChange={e=>addSupport(e.target.checked)} /> Dedicated support · +20% base fee, 5 more Business points</label>
+          <p className="small-note">From term three, 99.5% service opens a +15% bid. Qualified rival bids still limit the renewal price.</p>
+          <label className="line-control">Price vs. list<select value={adjustment} onChange={e=>adjust(Number(e.target.value) as RenewalBid['adjustment'])}>
+            {([-5,0,5,10,15] as const).map(n => <option value={n} key={n}>{n === 0 ? 'List price' : (n > 0 ? '+' : '') + n + '%'}</option>)}</select></label>
+        </fieldset>
+        <p className="small-note">{q.continued ? 'No new setup or delivery. Service continues.' : 'New delivery needs ' + formatWorkPoints(q.delivery) + ' Design points. Billing pauses until delivery finishes.'} The old terms remain in force through Week {contract.termEndsWeek! - 1}.</p>
+      </section>
+      <section><h4>Buyer response</h4>
+        <dl className="op-ledger">{[
+          ['Weekly bid',formatMoney(q.weeklyCents)],['Buyer limit',formatMoney(q.maximum)],['Setup at renewal',formatMoney(q.setupCents)],
+          ['Support / week',formatWorkPoints(q.support) + ' Business points'],['Service promise',percent(q.sla)],
+          ['Hosting', q.requests ? count(q.requests) + ' requests / week' : 'Customer GPUs'],
+        ].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+        <p className="small-note">{q.competing ? q.competing.name + ' bids ' + formatMoney(q.competing.cents) + '/week. The buyer allows an 8% switching margin before audit premiums.' : 'No qualified rival bid.'} The buyer checks service and competing bids again at renewal.</p>
+        <ActionControl game={game} canAct={canAct} onQueue={onQueue} label="Submit renewal offer" compact
+          payload={saved ? null : {kind:'propose_renewal', contractId:contract.id, bid}} emptyReason="These terms are already proposed."/>
+      </section>
+    </div>
+    {draft && <ActionControl game={game} canAct={canAct} onQueue={onQueue} label="Withdraw renewal offer" compact payload={{kind:'propose_renewal', contractId:contract.id, bid:null}}/>}
+  </section>;
 }
 
 function BusinessContractRow({ game, canAct, onQueue, contract, business }: PanelProps & { contract: CommercialContract; business: BusinessView }) {
@@ -254,18 +335,25 @@ function BusinessContractRow({ game, canAct, onQueue, contract, business }: Pane
   const model = business.models.find(item => item.id === contract.modelId);
   const usage = contract.lastUsage, hosted = contract.contractKind === 'private-hosted';
   const active = contract.status !== 'expired' && contract.status !== 'terminated';
-  const [view, setView] = useState<'service' | 'terms'>('service');
+  const [view, setView] = useState<'service' | 'terms' | 'negotiate'>('service');
+  const canNegotiate = contract.status === 'active' && contract.customerId !== PRIVATE_APPLIANCE_BUYER.id;
+  const costs = usage && usage.week === game.week && servingCost(game, contract.id);
+  const labor = usage ? staffCost(game,'commercial',usage.supportStaffGranted) + staffCost(game,'data',usage.dataStaffGranted) : 0;
   return <article className="business-contract" aria-label={customer.name + ' ' + KIND_NAME[contract.contractKind]}>
-    <header className="business-contract-header"><div><h3>{customer.name}</h3><p className="small-note">{KIND_NAME[contract.contractKind]} · {model?.name ?? 'Contract model'}</p></div><span className="business-status">{contract.status}</span></header>
+    <header className="business-contract-header"><div><h3>{customer.name}</h3><p className="small-note">{KIND_NAME[contract.contractKind]}{contract.expanded && ' · Company-wide'} · {model?.name ?? 'Contract model'}</p></div><span className="business-status">{contract.status}</span></header>
     {contract.status === 'building' && <><p className="small-note">Design delivery: {formatWorkPoints(contract.completedDeliveryStaff)} / {formatWorkPoints(contract.requiredDeliveryStaff)} points.</p><progress value={contract.completedDeliveryStaff} max={contract.requiredDeliveryStaff} aria-label={customer.name + ' delivery effort'} /></>}
     {contract.status === 'ready' && contract.readyWeek !== null && <p className="small-note">Delivery complete. Service begins Week {contract.readyWeek}.</p>}
     <div className="business-contract-summary"><Metrics><Metric label="Weekly price">{formatMoney(contract.weeklyPriceCents)}</Metric><Metric label="Term ends at">{contract.termEndsWeek !== null ? 'Week ' + contract.termEndsWeek : 'Starts after delivery'}</Metric><Metric label="Renewal">{contract.autoRenew ? 'Enabled' : 'Ends at term'}</Metric></Metrics>
       {active && <ActionControl game={game} payload={{ kind: 'set_business_renewal', contractId: contract.id, renew: !contract.autoRenew }} label={(contract.autoRenew ? 'Do not renew · ' : 'Enable renewal · ') + customer.name} canAct={canAct} onQueue={onQueue} compact />}
     </div>
     {contract.lastBottleneck && <p className="bottleneck" role="status">{contract.lastBottleneck}</p>}
-    {active && <p className="small-note">Renewal changes the next term. The current delivery and service commitment must still be completed.</p>}
-    <BusinessViewChoices label={customer.name + ' contract details'} value={view} onChange={setView} choices={[{ id: 'service', label: 'Service & resources' }, { id: 'terms', label: 'Terms & payments' }]} />
-    <div className="business-workspace-grid" hidden={view !== 'service'}>
+    {active && <p className="small-note">{contract.proposal
+      ? 'Proposed ' + formatMoney(contract.proposal.weeklyCents) + '/week at renewal. Disabling renewal withdraws the offer.'
+      : contract.amendment?.dedicated ? 'Dedicated support included. Renewal applies to the next term.' : 'Renewal changes the next term. The current delivery and service commitment must still be completed.'}</p>}
+    {costs && usage && <p className="small-note">Week {usage.week} · {formatMoney(usage.billedCents - costs.cents - labor)} estimated contribution after {formatMoney(costs.cents)} compute and {formatMoney(labor)} staffing. Setup excluded.</p>}
+    <BusinessViewChoices label={customer.name + ' contract details'} value={!canNegotiate && view === 'negotiate' ? 'service' : view} onChange={setView} choices={[{ id: 'service', label: 'Service & resources' }, { id: 'terms', label: 'Terms & payments' }, ...(canNegotiate ? [{ id: 'negotiate' as const, label: 'Negotiate renewal' }] : [])]} />
+    {canNegotiate && view === 'negotiate' && <RenewalEditor key={contract.generation} game={game} canAct={canAct} onQueue={onQueue} contract={contract} business={business} />}
+    <div className="business-workspace-grid" hidden={view === 'terms' || canNegotiate && view === 'negotiate'}>
       <section className="business-card"><h4>{usage ? (hosted ? 'Service' : 'Support') + ' · Week ' + usage.week : 'Service record'}</h4>{usage ? <><Metrics><Metric label="Delivered service">{percent(usage.serviceBps)}</Metric><Metric label="Service target">{percent(contract.slaBps)}</Metric><Metric label="Credits">{formatMoney(usage.creditsCents)}</Metric><Metric label="Net bill">{formatMoney(usage.billedCents)}</Metric><Metric label="Gross weekly bill">{formatMoney(usage.grossCents)}</Metric></Metrics><p className="small-note">{usage.explanation}</p></> : <p className="small-note">Payments and service measurements begin after delivery is complete.</p>}</section>
       <section className="business-card"><h4>{hosted ? 'Reserved resources and usage' : 'Customer-hosted support'}</h4><Metrics>{hosted ? <><Metric label="Hosted baseline work reserved">{formatUnits(contract.reservedWorkCUw)} CUw</Metric><Metric label="Connected memory reserved">{formatUnits(contract.reservedMemoryMU)} MU</Metric></> : <><Metric label="Runtime compute">Customer GPUs</Metric><Metric label="Weekly support need">{formatWorkPoints(contract.supportStaffPerWeek)} Business points / week</Metric></>}
         {usage && <>{hosted && <><Metric label="Effective work / demand">{formatUnits(usage.executedWorkCUw)} / {formatUnits(usage.requestedWorkCUw)} CUw</Metric><Metric label="Physical GPU work">{formatUnits(usage.physicalWorkCUw)} CUw</Metric><Metric label="Input / output tokens">{count(usage.inputTokens)} / {count(usage.outputTokens)}</Metric><Metric label="Data upkeep / needed">{formatWorkPoints(usage.dataStaffGranted)} / {formatWorkPoints(usage.dataStaffRequired)} points / week</Metric><Metric label="Source freshness">{percent(usage.freshnessBps)}</Metric>{usage.technicalErrorBps !== null && <Metric label="Technical execution errors">{percent(usage.technicalErrorBps)}</Metric>}</>}<Metric label="Support / needed">{formatWorkPoints(usage.supportStaffGranted)} / {formatWorkPoints(usage.supportStaffRequired)} points / week</Metric></>}
@@ -273,6 +361,7 @@ function BusinessContractRow({ game, canAct, onQueue, contract, business }: Pane
     </div>
     <div className="business-workspace-grid" hidden={view !== 'terms'}>
       <section className="business-card"><h4>Contract payments</h4><Metrics><Metric label="Company setup cost">{formatMoney(contract.setupFeeCents)}</Metric><Metric label="Term duration">{contract.termWeeks} weeks</Metric><Metric label="Served in current term">{contract.termWeeksServed} weeks</Metric><Metric label="Consecutive breach weeks">{contract.breachWeeks}</Metric><Metric label="Total revenue">{formatMoney(contract.lifetimeBilledCents)}</Metric><Metric label="Total credits">{formatMoney(contract.lifetimeCreditsCents)}</Metric>
+        {contract.expanded && <Metric label="Delivery scope">Company-wide</Metric>}
         {contract.conductPremium && <Metric label="Signed conduct premium">+{formatMoney(contract.weeklyPriceCents - contract.conductPremium.baseWeeklyCents)} / week · {percent(contract.conductPremium.premiumBps)}</Metric>}
       </Metrics></section>
       <section className="business-card"><h4>Signed service terms</h4><Metrics><Metric label="Hosted / weight rights">{contract.rights.hosted ? 'Yes' : 'No'} / {contract.rights.weights ? 'Yes' : 'No'}</Metric>{hosted && <><Metric label="Committed queries">{count(contract.weeklyRequests)} / week</Metric><Metric label="Serving headroom">{percent(contract.servingHeadroomBps)}</Metric><Metric label="Data staff needed">{formatWorkPoints(contract.dataStaffPerWeek)} points / week</Metric></>}</Metrics>{contract.evidence && <p className="small-note">Index quality when signed {contract.evidence.qualityBps / 100}, document coverage {percent(contract.evidence.documentCoverageBps)}, maximum document bonus +{contract.evidence.documentBonusBps / 100}.</p>}<p className="small-note">The contract keeps the model and source data chosen when signed. Missed service earns credits; repeated failures can end the contract.</p></section>

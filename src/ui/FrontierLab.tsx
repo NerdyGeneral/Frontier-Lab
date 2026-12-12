@@ -1,5 +1,7 @@
 'use client';
 
+import type { OfferExpectation } from '../contracts/offer-results';
+import { withOfferReview } from '../modules/offer-results';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GovernmentsPanel, WorldConsortiumsPanel, WorldContainmentPanel, WorldCrisisPanel, WorldTendersPanel } from './lazy-panels';
 import { getStudioSection, type StudioSectionId } from '../core/studio-navigation';
@@ -14,12 +16,16 @@ import type { CampaignOrigin } from '../contracts/wave4-campaign';
 import { CampaignOriginPicker } from './campaign-origin-picker';
 import { CONTENT } from '../content/catalog';
 import type { CommandPayload, DiagnosticResult, GameState } from '../contracts/types';
+import { freezeDeep } from '../core/canonical';
 import { advanceWeek, BrowserClock, canonicalStateHash, createInitialState, formatMoney, getGameView, runDiagnostics, submitCommand, SnapshotTooLargeError, assertSnapshotCapacity, withdrawQueuedCommand } from '../core/index';
 import {
   browserOldSaveNotice, browserRecoveryOptions, dismissBrowserOldSaveNotice, openBrowserSession, readBrowserRecovery,
-  readBrowserSnapshotWithBytes, writeBrowserSnapshotWithBytes, RecoveryArchiveError,
+  readBrowserSnapshotWithBytes, storePreparedBrowserSnapshot, writeBrowserSnapshotWithBytes, RecoveryArchiveError,
 } from '../persistence/wave0-browser';
 import type { RecoveryKind, RecoveryOption, SessionMode } from '../persistence/wave0-browser';
+import { rememberValid } from '../core/engine-mode';
+import type { SimulationReply } from '../persistence/simulation.worker';
+import { SimulationClient } from '../persistence/simulation-client';
 import { afterBrowserPaint, BrowserTaskGate } from '../persistence/browser-task';
 import { commandLabel, Metric, Metrics, Section } from './components';
 // Workspace panels load on first use; see lazy-panels.tsx.
@@ -78,7 +84,11 @@ export default function FrontierLab() {
   const [decisionPolicy, setDecisionPolicy] = useState<DecisionClockPolicy>({ ...DEFAULT_DECISION_CLOCK_POLICY });
   const [decisionRunActive, setDecisionRunActive] = useState(false);
   const [decisionStop, setDecisionStop] = useState<DecisionStop | null>(null);
-  const decisionRunRef = useRef<{ policy: DecisionClockPolicy; startedWeek: number } | null>(null);
+  const [instantDecision, setInstantDecision] = useState(false);
+  const [decisionSummary, setDecisionSummary] = useState('');
+  const decisionRunRef = useRef<{ policy: DecisionClockPolicy; startedWeek: number; instant: boolean; cash: number; revenue: number; accounts: number } | null>(null);
+  const instantTimer = useRef<number | undefined>(undefined);
+  const simulation = useRef(new SimulationClient());
   const [speed, setSpeed] = useState<1 | 2 | 5>(1);
   const clockRef = useRef<BrowserClock | null>(null);
   const [sessionMode, setSessionMode] = useState<SessionMode>('acquiring');
@@ -116,6 +126,9 @@ export default function FrontierLab() {
 
   const commit = useCallback((next: GameState) => {
     const sameWeek = next.week === gameRef.current.week;
+    // The worker boundary returns a mutable graph. Publish one immutable revision
+    // so product, market and capacity selectors can share results across views.
+    freezeDeep(next);
     gameRef.current = next;
     observeResults(next);
     setGame(next);
@@ -126,7 +139,16 @@ export default function FrontierLab() {
   }, [observeResults]);
 
   const pause = useCallback((message?: string) => {
+    const run = decisionRunRef.current, current = gameRef.current;
     decisionRunRef.current = null;
+    window.clearTimeout(instantTimer.current);
+    if (run && current.week > run.startedWeek) {
+      const settled = current.slices.company.companies[current.playerCompanyId];
+      const accounts = current.slices.markets.cohorts.filter(cohort => cohort.companyId === current.playerCompanyId).reduce((sum, cohort) => sum + cohort.count, 0);
+      const delta = (amount: number) => (amount > 0 ? '+' : '') + amount.toLocaleString('en-US');
+      const cash = settled.cashCents - run.cash;
+      setDecisionSummary(`Weeks ${run.startedWeek + 1}–${current.week} · ${formatMoney(settled.earnedRevenueCents - run.revenue)} received · cash ${cash >= 0 ? '+' : '−'}${formatMoney(Math.abs(cash))} · ${delta(accounts - run.accounts)} paid accounts`);
+    }
     setDecisionRunActive(false);
     if (operationKindRef.current === 'week' && taskGateRef.current.cancel()) {
       operationKindRef.current = null;
@@ -138,12 +160,13 @@ export default function FrontierLab() {
     if (message) setNotice(message);
   }, []);
 
-  const persistCurrentGame = useCallback((expected?: GameState) => {
+  const persistCurrentGame = useCallback((expected?: GameState, prepared?: string) => {
     if (!readyRef.current || sessionRef.current !== 'owner' || writeBlockedRef.current
-      || choosingOriginRef.current || transferRef.current || taskGateRef.current.busy
+      || choosingOriginRef.current || transferRef.current
+      || (taskGateRef.current.busy && !(document.hidden && operationKindRef.current === 'week'))
       || expected && expected !== gameRef.current) return;
     const current = gameRef.current;
-    const result = writeBrowserSnapshotWithBytes(current);
+    const result = prepared === undefined ? writeBrowserSnapshotWithBytes(current) : storePreparedBrowserSnapshot(current, prepared);
     saveFailedRef.current = !result.ok;
     if (result.ok) {
       void saveResultsBinding(result.savedBytes);
@@ -156,7 +179,7 @@ export default function FrontierLab() {
     return result;
   }, [pause, saveResultsBinding, saveModelWorkspace]);
 
-  const runPaintTask = useCallback((kind: OperationKind, message: string, operation: (state: GameState) => void, controllerRequired = true, onAborted?: (reason: string) => void) => {
+  const runPaintTask = useCallback((kind: OperationKind, message: string, operation: (state: GameState) => void | Promise<void>, controllerRequired = true, onAborted?: (reason: string) => void) => {
     if (!readyRef.current || taskGateRef.current.busy || transferRef.current
       || (controllerRequired && (!['owner', 'memory'].includes(sessionRef.current) || writeBlockedRef.current))) return false;
     const expected = gameRef.current;
@@ -167,25 +190,32 @@ export default function FrontierLab() {
       operationKindRef.current = null;
       setBusyMessage('');
       if (resume && readyRef.current && runningRef.current && !document.hidden) {
+        if (decisionRunRef.current?.instant) {
+          instantTimer.current = window.setTimeout(() => stepRef.current(false), 0);
+          return;
+        }
         if (kind === 'week') clockRef.current?.reset(performance.now());
         clockRef.current?.setPaused(false);
       }
     };
     try {
       return taskGateRef.current.start(afterBrowserPaint, () => {
+        const fail = () => {
+          pause();
+          const reason = 'This action could not finish. Check your lab and try again.';
+          setError(reason); onAborted?.(reason);
+        };
         try {
           if (!readyRef.current || document.hidden || transferRef.current || gameRef.current !== expected
             || (controllerRequired && (!['owner', 'memory'].includes(sessionRef.current) || writeBlockedRef.current))) {
             const reason = 'This action was cancelled. Check your lab and try again.';
             setNotice(reason); onAborted?.(reason);
-            return;
+          } else {
+            const work = operation(expected);
+            if (work) return work.catch(fail).finally(() => finish());
           }
-          operation(expected);
-        } catch {
-          pause();
-          const reason = 'This action could not finish. Check your lab and try again.';
-          setError(reason); onAborted?.(reason);
-        } finally { finish(); }
+        } catch { fail(); }
+        finish();
       }, () => {
         onAborted?.('This action was cancelled. Your choices are still here.');
         finish(false);
@@ -246,6 +276,8 @@ export default function FrontierLab() {
       suspendModelWorkspace();
       readyRef.current = false;
       taskGateRef.current.cancel();
+      simulation.current.close();
+      window.clearTimeout(instantTimer.current);
       operationKindRef.current = null;
       runningRef.current = false;
       clockRef.current?.setPaused(true);
@@ -256,7 +288,9 @@ export default function FrontierLab() {
   useEffect(() => {
     if (!hydrated || sessionMode !== 'owner' || writeBlocked || choosingOrigin || busyMessage) return;
     const timer = window.setTimeout(() => {
-      persistCurrentGame(game);
+      const work = simulation.current.request(game, 'snapshot');
+      if (work) void work.then(reply => persistCurrentGame(game, reply?.snapshot));
+      else persistCurrentGame(game);
     }, 200);
     return () => window.clearTimeout(timer);
   }, [game, hydrated, sessionMode, writeBlocked, choosingOrigin, busyMessage, persistCurrentGame]);
@@ -272,45 +306,64 @@ export default function FrontierLab() {
     if (manual) { pause(); clockRef.current?.reset(performance.now()); }
     const decisionGuard = decisionRunRef.current && decisionCashGuard(previous, decisionRunRef.current.policy, CONTENT);
     if (decisionGuard) { setDecisionStop(decisionGuard); pause(decisionGuard.reason); return; }
-    runPaintTask('week', 'Playing Week ' + (previous.week + 1) + '…', (current) => {
-      const result = advanceWeek(current, CONTENT);
-      if (!result.accepted) {
-        pause();
-        const where = result.failedIn ? ' (' + result.failedIn.module + ', ' + result.failedIn.phase + ' step)' : '';
-        setError('Week ' + (current.week + 1) + ' could not finish, so your lab is still at the start of the week. ' + (result.reason?.message ?? 'The cause could not be identified.') + where + ' Download your save from the Save menu before trying again.');
-        return;
-      }
-      try { assertSnapshotCapacity(result.state, CONTENT); }
-      catch (error) {
-        pause();
-        setError(error instanceof SnapshotTooLargeError
-          ? 'The next week would exceed the supported save capacity. Your lab remains at Week ' + current.week + '; download this save before changing the plan.'
-          : 'The next week could not be checked for saving. Your current lab is unchanged.');
-        return;
-      }
-      const settled = result.state.slices.company.companies[result.state.playerCompanyId], previously = current.slices.company.companies[current.playerCompanyId];
-      const firstSale = previously.earnedRevenueCents === 0 && settled.earnedRevenueCents > 0;
-      const newEndings = ENDING_IDS.filter(id => result.state.slices.campaign.endings[id] && !current.slices.campaign.endings[id]);
-      commit(result.state);
-      setError('');
-      const cancelled = result.recovered?.cancelledCommandIds.filter(id => current.queuedCommands.some(command => command.id === id && command.companyId === current.playerCompanyId)).length ?? 0;
-      if (result.recovered) setNotice('Week ' + result.state.week + ' finished, but ' + (cancelled === 1 ? 'one queued change' : cancelled + ' queued changes') + ' had to be cancelled for it to finish. Nothing was charged for ' + (cancelled === 1 ? 'it' : 'them') + '; the company log lists what was cancelled.');
-      else if (newEndings.length) setNotice(newEndings.map(id => ENDING_RULES[id].name).join(' and ') + ' achieved in Week ' + result.state.week + '. Your company keeps running; the ending is saved with this run.');
-      else if (firstSale) setNotice('Your first sale! A customer has paid to use your product.');
-      else if (manual) setNotice('Week ' + result.state.week + ' finished. The game is paused.');
-      const planDecision = Object.values(result.state.slices.models.developmentPlans ?? {}).find(plan => ['review', 'blocked'].includes(plan.status) && current.slices.models.developmentPlans?.[plan.id]?.status !== plan.status);
-      const decisionRun = decisionRunRef.current;
-      const stop = decisionRun && nextDecisionStop(current, result.state, decisionRun.policy, decisionRun.startedWeek);
-      if (result.recovered) pause();
-      else if (stop) { setDecisionStop(stop); pause(stop.reason); }
-      else if (planDecision) pause(planDecision.name + ': ' + planDecision.message);
-      if (isBankrupt(settled)) pause('The recovery window closed with bills still unpaid, so this run has ended. You can review it, download its save, or start a new lab.');
-      else if (settled.crisis && !previously.crisis) pause('Cash crisis: your company could not pay all of this week’s bills. Open Company finances to cut costs or borrow before the window closes.');
-      else if (!settled.crisis && previously.crisis) setNotice('The unpaid bills are cleared. The cash crisis is over.');
+    const run = decisionRunRef.current;
+    runPaintTask('week', 'Playing Week ' + (previous.week + 1) + '…', current => {
+      const settle = (reply?: SimulationReply) => {
+        if (!readyRef.current || document.hidden || transferRef.current || writeBlockedRef.current || gameRef.current !== current
+          || (run?.instant && decisionRunRef.current !== run)) return;
+        if (reply?.error) {
+          pause();
+          setError(reply.capacityExceeded ? 'The lab remains at Week ' + current.week + '. Download this save before changing the plan. ' + reply.error : reply.error);
+          return;
+        }
+        const result = reply?.result ?? advanceWeek(current, CONTENT);
+        if (reply?.result?.accepted) rememberValid(result.state, CONTENT);
+        if (!result.accepted) {
+          pause();
+          const where = result.failedIn ? ' (' + result.failedIn.module + ', ' + result.failedIn.phase + ' step)' : '';
+          setError('Week ' + (current.week + 1) + ' could not finish, so your lab is still at the start of the week. ' + (result.reason?.message ?? 'The cause could not be identified.') + where + ' Download your save from the Save menu before trying again.');
+          return;
+        }
+        try { if (!reply) assertSnapshotCapacity(result.state, CONTENT); }
+        catch (error) {
+          pause();
+          setError(error instanceof SnapshotTooLargeError
+            ? 'The next week would exceed the supported save capacity. Your lab remains at Week ' + current.week + '; download this save before changing the plan.'
+            : 'The next week could not be checked for saving. Your current lab is unchanged.');
+          return;
+        }
+        const settled = result.state.slices.company.companies[result.state.playerCompanyId], previously = current.slices.company.companies[current.playerCompanyId];
+        const firstSale = previously.earnedRevenueCents === 0 && settled.earnedRevenueCents > 0;
+        const consultancy = result.state.slices.campaign.customerBriefs?.['consultancy-pilot'];
+        const pilotDelivered = consultancy?.status === 'completed' && consultancy.finishedWeek === result.state.week;
+        const newEndings = ENDING_IDS.filter(id => result.state.slices.campaign.endings[id] && !current.slices.campaign.endings[id]);
+        commit(result.state);
+        setError('');
+        const cancelled = result.recovered?.cancelledCommandIds.filter(id => current.queuedCommands.some(command => command.id === id && command.companyId === current.playerCompanyId)).length ?? 0;
+        if (result.recovered) setNotice('Week ' + result.state.week + ' finished, but ' + (cancelled === 1 ? 'one queued change' : cancelled + ' queued changes') + ' had to be cancelled for it to finish. Nothing was charged for ' + (cancelled === 1 ? 'it' : 'them') + '; the company log lists what was cancelled.');
+        else if (newEndings.length) setNotice(newEndings.map(id => ENDING_RULES[id].name).join(' and ') + ' achieved in Week ' + result.state.week + '. Your company keeps running; the ending is saved with this run.');
+        else if (pilotDelivered) setNotice('Alder & Finch paid ' + formatMoney(consultancy.feeCents) + ' for the delivered pilot.');
+        else if (firstSale) setNotice('Your first sale! A customer has paid to use your product.');
+        else if (manual) setNotice('Week ' + result.state.week + ' finished. The game is paused.');
+        const planDecision = Object.values(result.state.slices.models.developmentPlans ?? {}).find(plan => ['review', 'blocked'].includes(plan.status) && current.slices.models.developmentPlans?.[plan.id]?.status !== plan.status);
+        const decisionRun = decisionRunRef.current;
+        const stop = decisionRun && nextDecisionStop(current, result.state, decisionRun.policy, decisionRun.startedWeek);
+        if (result.recovered) pause();
+        else if (stop) { setDecisionStop(stop); pause(stop.reason); }
+        else if (planDecision) pause(planDecision.name + ': ' + planDecision.message);
+        if (isBankrupt(settled)) pause('The recovery window closed with bills still unpaid, so this run has ended. You can review it, download its save, or start a new lab.');
+        else if (settled.crisis && !previously.crisis) pause('Cash crisis: your company could not pay all of this week’s bills. Open Company finances to cut costs or borrow before the window closes.');
+        else if (!settled.crisis && previously.crisis) setNotice('The unpaid bills are cleared. The cash crisis is over.');
+      };
+      const work = simulation.current.request(current, 'week');
+      if (work) return work.then(settle);
+      settle();
     });
   }, [commit, pause, runPaintTask, persistCurrentGame]);
 
   useEffect(() => { stepRef.current = step; }, [step]);
+
+  useEffect(() => { if (hydrated && !choosingOrigin && isController) simulation.current.prewarm(); }, [hydrated, choosingOrigin, isController]);
 
   useEffect(() => {
     const clock = new BrowserClock({ onWeek: () => stepRef.current(false), onVisibilityPause: () => pause('The lab paused when this page was hidden. Resume when you are ready.') });
@@ -349,15 +402,22 @@ export default function FrontierLab() {
   }
 
   function runToDecision() {
-    if (!canAct || taskGateRef.current.busy) return;
     if (decisionRunRef.current) { pause('The lab is paused.'); return; }
+    if (!canAct || taskGateRef.current.busy) return;
+    setDecisionSummary('');
     const guard = decisionStartGuard(gameRef.current, decisionPolicy, CONTENT);
     if (guard) { setDecisionStop(guard); pause(guard.reason); return; }
     // Choosing Next decision during continuous play adopts the stop rules for
     // this run; toggling an already running clock would only pause it.
     if (!runningRef.current) toggleRunning();
     if (runningRef.current) {
-      decisionRunRef.current = { policy: { ...decisionPolicy }, startedWeek: gameRef.current.week };
+      const state = gameRef.current, owner = state.playerCompanyId, finance = state.slices.company.companies[owner];
+      decisionRunRef.current = { policy: { ...decisionPolicy }, startedWeek: state.week, instant: instantDecision, cash: finance.cashCents,
+        revenue: finance.earnedRevenueCents, accounts: state.slices.markets.cohorts.filter(cohort => cohort.companyId === owner).reduce((sum, cohort) => sum + cohort.count, 0) };
+      if (instantDecision) {
+        clockRef.current?.setPaused(true);
+        instantTimer.current = window.setTimeout(() => stepRef.current(false), 0);
+      }
       setDecisionRunActive(true); setDecisionStop(null);
       setNotice('Advancing until a selected decision, with weekly spending and the cash guard active.');
     }
@@ -375,7 +435,7 @@ export default function FrontierLab() {
     setSessionMode('acquiring'); setHydrated(false); setSessionAttempt(attempt => attempt + 1);
   }
 
-  function submitTaskCommand(payload: CommandPayload, expectedState?: GameState): Promise<import('../core/studio-tasks').StudioCommandAcknowledgement> {
+  function submitTaskCommand(payload: CommandPayload, expectedState?: GameState, review?: OfferExpectation): Promise<import('../core/studio-tasks').StudioCommandAcknowledgement> {
     if (!canAct || transferRef.current || taskGateRef.current.busy) {
       return Promise.resolve({ status: 'rejected', reason: 'You cannot make changes yet. Check for an action in progress, a save problem, or another tab running this lab.' });
     }
@@ -390,7 +450,7 @@ export default function FrontierLab() {
           const reason = result.reason?.message ?? 'This action could not be scheduled.';
           setError(reason); resolve({ status: 'rejected', reason }); return;
         }
-        commit(result.state); setError('');
+        commit(review ? withOfferReview(result.state, result.commandId, review) : result.state); setError('');
         const effectiveWeek = result.state.week + 1;
         setNotice('Queued for Week ' + effectiveWeek + ': ' + commandLabel(submittedPayload) + '.');
         resolve({ status: 'accepted', commandId: result.commandId, effectiveWeek });
@@ -399,7 +459,7 @@ export default function FrontierLab() {
     });
   }
 
-  function queue(payload: CommandPayload) { void submitTaskCommand(payload); }
+  function queue(payload: CommandPayload, review?: OfferExpectation) { void submitTaskCommand(payload, review ? game : undefined, review); }
 
   function withdraw(commandId: string) {
     if (!canAct || transferRef.current || runningRef.current || taskGateRef.current.busy) {
@@ -522,7 +582,7 @@ export default function FrontierLab() {
     if (sessionRef.current === 'owner') setSaveStatus({ kind: 'saved', message: 'Saved in this browser · Week ' + next.week });
     writeBlockedRef.current = false; setWriteBlocked(false);
     choosingOriginRef.current = false;
-    setChoosingOrigin(false); setPendingImport(null); setResetOpen(false); setDecisionStop(null);
+    setChoosingOrigin(false); setPendingImport(null); setResetOpen(false); setDecisionStop(null); setDecisionSummary('');
     setError(restoredWorkspace ? '' : 'The company loaded, but its planning workspace could not be restored. Keep the downloaded file and retry loading it.'); setNotice(message);
     setRecoveries(browserRecoveryOptions());
   }
@@ -551,7 +611,7 @@ export default function FrontierLab() {
   // Classic stacks the unified section screens; their links move the page by hash.
   const screenProps = (section: StudioSectionId) => ({ ...panelProps, section: getStudioSection(section), requestedPanel: null, intent: null, requestId: 0, paused,
     onOpenPanel: (panel: StudioPanelId) => { window.location.hash = '#' + panel; } });
-  const decisionControls = <DecisionClockControls game={game} policy={decisionPolicy} active={decisionRunActive} canAct={canAct} stop={decisionStop} onStart={runToDecision} onChange={updateDecisionPolicy} />;
+  const decisionControls = <DecisionClockControls game={game} policy={decisionPolicy} active={decisionRunActive} canAct={canAct} stop={decisionStop} summary={decisionSummary} instant={instantDecision} onInstant={setInstantDecision} onStart={runToDecision} onChange={updateDecisionPolicy} />;
   const sections = getGameSectionVisibility(game, view);
   const nextLink = milestoneLink(view, Object.keys(game.slices.campaign.endings).length > 0);
   const currentWave = CONTENT.roadmap.find(wave => wave.status === 'current');

@@ -4,11 +4,13 @@ import { useEffect, useState } from 'react';
 import type { CommandPayload, GameState, ProductFeatures, ProductKind } from '../contracts/types';
 import type { ConsumerSessionProfile } from '../contracts/wave18-sessions';
 import type { ProductWorkloadId } from '../contracts/product-workloads';
+import { CommercialPricePreview } from './commercial-price-preview';
 import { CONTENT } from '../content/catalog';
 import { DEFAULT_FEATURES, SEGMENT_BY_ID } from '../content/wave2-market';
 import { EVALUATION_SUITES } from '../content/wave2-lab';
 import { formatMoney, formatUnits } from '../core/index';
 import { SESSION_PROFILES } from '../modules/consumer-sessions';
+import { projectQueuedCompute } from '../modules/compute-allocation-fit';
 import { isCapabilitySuite } from '../modules/evaluation-classification';
 import { modelAvailableForNewWork } from '../modules/model-library';
 import { getModelReleaseGates } from '../modules/model-scorecard';
@@ -54,15 +56,18 @@ export function TermsForm({ game, canAct, onQueue, kind, current }: PanelProps &
   const launchSelection = useStudioLaunchSelection();
   const taskActions = useStudioTaskActions();
   const firstOffer = !Object.values(game.slices.products.offers).some(item => item.companyId === game.playerCompanyId);
+  const servingCU = !current && !isApi ? projectQueuedCompute(game, game.playerCompanyId).allocation.serving : null;
+  const needsServing = servingCU === 0;
   const selection = !current && (launchSelection?.productKind ?? 'basic-chat') === kind && !launchSelection?.productId ? launchSelection : null;
+  const draft = selection?.offerDraft;
   const candidates = ownEvaluatedModels(game);
   // The default is the newest tested model that can serve this kind of offer.
   const preferred = [...candidates].reverse().find(item => getModelReleaseGates(game, item.id, CONTENT).filter(gate => gate.productKind === kind).every(gate => gate.passed)) ?? candidates[candidates.length - 1];
-  const [price, setPrice] = useState(String((current?.contract.weeklyPriceCents ?? (isApi ? SEGMENT_BY_ID.developers.referencePriceCents : CONTENT.firstSale.defaultPriceCents)) / 100));
-  const [allowance, setAllowance] = useState(String(current?.contract.allowance ?? (isApi ? SEGMENT_BY_ID.developers.exchanges : CONTENT.firstSale.defaultAllowance)));
+  const [price, setPrice] = useState(draft?.price ?? String((current?.contract.weeklyPriceCents ?? (isApi ? SEGMENT_BY_ID.developers.referencePriceCents : CONTENT.firstSale.defaultPriceCents)) / 100));
+  const [allowance, setAllowance] = useState(draft?.allowance ?? String(current?.contract.allowance ?? (isApi ? SEGMENT_BY_ID.developers.exchanges : CONTENT.firstSale.defaultAllowance)));
   const [modelId, setModelId] = useState(preferred?.id ?? '');
-  const [offerName, setOfferName] = useState('');
-  const [workload, setWorkload] = useState<ProductWorkloadId>('general');
+  const [offerName, setOfferName] = useState(draft?.offerName ?? '');
+  const [workload, setWorkload] = useState<ProductWorkloadId>(draft?.workload ?? 'general');
   const [appliedIntent, setAppliedIntent] = useState<number | null>(null);
   const [explicitSelection, setExplicitSelection] = useState(false);
   const [reportId, setReportId] = useState<string | undefined>();
@@ -86,7 +91,7 @@ export function TermsForm({ game, canAct, onQueue, kind, current }: PanelProps &
   useEffect(() => {
     if (!incoming) return;
     setModelId(selection.modelId ?? ''); setReportId(selection.reportId);
-    setSelectionProblem(selection.unavailableReason); setExplicitSelection(true);
+    setSelectionProblem(selection.unavailableReason); setExplicitSelection(!selection.offerDraft || !!selection.modelId);
     setAppliedIntent(selection.intentId);
   }, [incoming, selection]);
   const chooseModel = (id: string) => {
@@ -99,6 +104,11 @@ export function TermsForm({ game, canAct, onQueue, kind, current }: PanelProps &
       ...({ workload, ...(offerName.trim() ? { name: offerName.trim() } : {}) }) } : null;
   const changed = !current || cents !== current.contract.weeklyPriceCents || limit !== current.contract.allowance;
   const existingOffers = Object.values(game.slices.products.offers).some(item => item.companyId === game.playerCompanyId && item.retiredWeek === undefined);
+  const reviewCapacity = () => {
+    if (needsServing && taskActions?.openLaunchCapacity) {
+      taskActions.openLaunchCapacity({ offerName, price, allowance, workload }, requestedId || model?.id || null, requestedReportId);
+    } else taskActions?.reviewResources();
+  };
   return <div className="product-terms">
     <StudioDecisionLayout className="studio-launch-task" summaryLabel={current ? 'Price change' : 'Launch cost and requirements'} summary={<>
     {!current && !isApi && model && <div className="studio-journey-callout">
@@ -109,9 +119,15 @@ export function TermsForm({ game, canAct, onQueue, kind, current }: PanelProps &
       <p className="small-note">Launching needs Design points and a compatible GPU pool with enough memory. Once live, free trials and paying customers share serving compute and use extra memory.</p>
     </div>}
     {!current && model && !problem && existingOffers && cents !== null && limit !== null && <OfferOverlapPreview game={game} kind={kind} modelId={model.id} priceCents={cents} allowance={limit} workload={workload} />}
+    {servingCU !== null && <p className={needsServing ? 'bottleneck' : 'small-note'}>
+      <strong>Serving next week: {formatUnits(servingCU)} CU.</strong>{needsServing && ' Basic Chat needs serving compute before customers can try it.'}
+    </p>}
+    {isApi && <CommercialPricePreview kind="developer-api" current={current} model={model} cents={cents} limit={limit} />}
+    {current && !isApi && cents !== null && cents > current.contract.weeklyPriceCents && <p className="workload-warning">Subscribers review the increase before billing. Some may leave or choose an affordable Starter plan. Signed Starter prices stay fixed.</p>}
     <ActionControl game={game} payload={payload} label={current ? 'Update price and allowance' : 'Deploy ' + productName(kind)} taskAction={!current && !isApi ? 'launch-basic-chat' : undefined} canAct={canAct} onQueue={onQueue}
-      extraDisabled={!changed} emptyReason={problem ?? (!model && !current ? 'Complete a separate capability test before launching.' : undefined)} />
-    {!current && !isApi && taskActions && <div className="studio-journey-actions"><button type="button" className="studio-surface-button" onClick={taskActions.reviewResources}>Review people and compute</button></div>}
+      extraDisabled={!changed || needsServing} emptyReason={problem ?? (!model && !current ? 'Complete a separate capability test before launching.' : undefined)} />
+    {!current && !isApi && taskActions && <div className="studio-journey-actions"><button type="button" className="studio-surface-button" onClick={reviewCapacity}>{needsServing ? 'Set serving compute' : 'Review people and compute'}</button></div>}
+    {needsServing && !taskActions && <a href="#capacity">Set serving compute</a>}
     {!current && <p className="small-note">This change starts in Week {game.week + 1}. {firstOffer ? 'Finish deployment to open ' + productName(kind) + '. You earn your first sale when a customer moves from a trial to paid service.' : 'Finish deployment to open this offer. New subscribers begin paying after their trial.'}</p>}
     </>}>
     {problem && <p className="bottleneck" role="status">{problem}</p>}
@@ -160,13 +176,16 @@ export function ConsumerSessions({ game, canAct, onQueue, current }: PanelProps 
   const planned = choice === active ? current : productDemand(game, offered, CONTENT, nextWeek);
   const returning = planned.segments.reduce((sum, row) => sum + (row.sessionHistory?.accounts ?? 0), 0);
   const exchanges = planned.segments.reduce((sum, row) => sum + row.requestedExchanges, 0);
-  const baseExchanges = planned.segments.reduce((sum, row) => sum + row.accounts * Math.min(SEGMENT_BY_ID[row.segmentId].exchanges, planned.contract.allowance), 0);
+  const stateless = { ...offered };
+  delete stateless.sessionProfile;
+  const baseline = choice === 'off' ? planned : productDemand(game, stateless, CONTENT, nextWeek);
+  const baseExchanges = baseline.segments.reduce((sum, row) => sum + row.requestedExchanges, 0);
   const rules = choice === 'off' ? null : SESSION_PROFILES[choice];
   return <div className="product-history-card">
     <div className="offer-choice-row" role="group" aria-label="History length">{HISTORY_CHOICES.map(item => <button type="button" key={item.id} aria-pressed={choice === item.id} disabled={!canAct} onClick={() => setDraft(item.id)}>{item.label}</button>)}</div>
     <p className="small-note">{rules ? <>Returning paid accounts: up to {(rules.repeatBps - 10000) / 100}% more exchanges within their allowance and {rules.churnReliefBps / 100}% lower baseline churn with full service.</> : 'Keep past conversations for returning paid accounts. Saved history uses extra serving compute and memory.'}</p>
     <Metrics><Metric label="Returning paid accounts">{count(returning)}</Metric><Metric label="Paid exchanges / without history">{count(exchanges)} / {count(baseExchanges)}</Metric>
-      <Metric label="History tokens / paid exchange">{count(planned.retainedInput)} tokens</Metric><Metric label="Extra work / connected memory">{formatUnits(planned.paidWork - baseExchanges * planned.meter.work)} CUw / {formatUnits(planned.historyMemory)} MU</Metric></Metrics>
+      <Metric label="History tokens / paid exchange">{count(planned.retainedInput)} tokens</Metric><Metric label="Extra work / connected memory">{formatUnits(planned.paidWork - baseline.paidWork)} CUw / {formatUnits(planned.historyMemory)} MU</Metric></Metrics>
     <p className="small-note">Week {nextWeek}: current-account estimate; new accounts start fresh. Turning history off clears it next week; no service can also erase it.</p>
     <ActionControl game={game} payload={{ kind: 'set_consumer_sessions', productId: current.product.id, profile: choice }} label="Set conversation history" canAct={canAct} onQueue={onQueue} extraDisabled={choice === active} />
   </div>;

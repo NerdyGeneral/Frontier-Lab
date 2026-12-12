@@ -1,8 +1,9 @@
 'use client';
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { ChevronDown, ChevronRight, ArrowUpRight } from 'lucide-react';
 import type { GameState, ProductOffer } from '../contracts/types';
+import { weakestServiceBps } from '../modules/tier-rules';
 import { CONTENT } from '../content/catalog';
 import { formatMoney, formatUnits } from '../core/math';
 import type { StudioIntent, StudioPanelId } from '../core/studio-tasks';
@@ -15,6 +16,9 @@ import { getProductView } from '../modules/products';
 import { formatWorkPoints } from '../modules/workforce-points';
 import { ActionControl, Metric, Metrics } from './components';
 import { AssuredApiPanel } from './assured-api-panel';
+import { nextProInvite } from '../modules/offer-access';
+import { OfferAccessControls } from './offer-access-controls';
+import { OfferComparison } from './offer-comparison';
 import { BatchInferencePanel } from './batch-inference-panel';
 import { FeedbackPanel } from './feedback-panel';
 import { FeedbackReviewPanel } from './feedback-review-panel';
@@ -35,14 +39,50 @@ import { StudioPrivateAppliance } from './studio-appliance-desk';
 import { useStudioLaunchSelection, useStudioResearchApplicationSelection, useStudioTaskActions } from './studio-interaction-context';
 import type { StudioSectionScreenProps } from './studio-section-screens';
 
-export type OfferTab = 'overview' | 'settings' | 'billing' | 'model' | 'efficiency' | 'feedback';
+import { type Admissions, nextAdmissions } from '../modules/admission-outlook';
+import { SimulationClient } from '../persistence/simulation-client';
+import { productProfit } from '../modules/product-profit';
+import { Lifecycle, Cohorts } from './product-lifecycle';
+import { ProfitPart, RetentionPart } from './offer-operations';
+export type OfferTab = 'cohorts' | 'forecasts' | 'profit' | 'retention' | 'lifecycle' | 'overview' | 'plans' | 'settings' | 'billing' | 'model' | 'efficiency' | 'feedback';
 export type OffersPart = 'offers' | 'selected' | 'new' | 'appliances';
 export const OFFERS_PART_ANCHOR: Record<OffersPart, string> = { offers: 'offers-all', selected: 'offers-selected', new: 'offers-new', appliances: 'offers-appliances' };
 /** The tabs of the Offers screen. The selected offer opens inside the table, so it has no tab of its own. */
 export type OffersTab = Exclude<OffersPart, 'selected'>;
 export const OFFERS_TABS: readonly { id: OffersTab; label: string }[] = [{ id: 'offers', label: 'All offers' }, { id: 'new', label: 'New offer' }, { id: 'appliances', label: 'Private appliances' }];
 export const offersTabFor = (part: OffersPart): OffersTab => part === 'selected' ? 'offers' : part;
-const OFFER_TABS: { id: OfferTab; label: string }[] = [{ id: 'overview', label: 'Overview' }, { id: 'settings', label: 'Settings' }, { id: 'billing', label: 'Billing' }, { id: 'model', label: 'Model' }, { id: 'efficiency', label: 'Efficiency' }, { id: 'feedback', label: 'Feedback' }];
+const OFFER_TABS: {id: OfferTab; label:string}[] = [
+  {id:'overview',label:'Overview'},{id:'plans',label:'Plans'},{id:'model',label:'Models'},
+  {id:'retention',label:'Customers'},{id:'profit',label:'Financials'},
+];
+const sections:Partial<Record<OfferTab,[OfferTab,string][]>>={
+  plans:[['plans','Price & access'],['settings','Settings'],['lifecycle','Migration & retirement']],
+  model:[['model','Releases'],['efficiency','Efficiency & routing']],
+  retention:[['retention','Retention'],['cohorts','Cohorts'],['feedback','Feedback']],
+  profit:[['profit','Profit'],['billing','Billing'],['forecasts','Forecasts']],
+};
+const primaryFor=(tab:OfferTab) => OFFER_TABS.find(t=>t.id===tab || sections[t.id]?.some(([id])=>id===tab))?.id ?? 'overview';
+
+function useAdmissions(game: GameState, active:boolean) {
+  const [result,show]=useState<{game: GameState; rows:Admissions|null}>();
+  const [client]=useState(()=>new SimulationClient());
+  useEffect(()=>()=>client.close(),[client]);
+  useEffect(()=>{
+    if(!active || typeof window==='undefined')return;
+    let current=true;
+    const timer=window.setTimeout(async()=>{
+      try {
+        const reply=await client.request(game,'admissions');
+        if(!current)return;
+        if(reply?.error) throw new Error(reply.error);
+        const rows=reply?.admissions ?? nextAdmissions(game);
+        if(current) show({game,rows});
+      }catch{ if(current)show({game,rows:null}); }
+    },60);
+    return ()=>{current=false;window.clearTimeout(timer);};
+  },[game,active,client]);
+  return result?.game===game ? result.rows : undefined;
+}
 const PLAYER_KINDS: PlayerProductKind[] = ['basic-chat', 'developer-api'];
 /** The height of one offer's row in the table on a desktop window. */
 const OFFER_ROW_PX = 38;
@@ -98,15 +138,15 @@ export function offersRequestFor(game: GameState, requestedPanel: StudioPanelId 
 // ---------------------------------------------------------------------------------------------
 // Rows
 
-interface OfferRow { offer: ProductOffer; details: ProductDetails; growth: OfferGrowthLimit | null; modelName: string; revenueCents: number | null; servingCents: number | null }
+interface OfferRow { admissions?: Admissions[string] | null; margin?:number; offer: ProductOffer; details: ProductDetails; growth: OfferGrowthLimit | null; modelName: string; revenueCents: number | null; servingCents: number | null }
 
-function offerRows(game: GameState): OfferRow[] {
+function offerRows(game: GameState, only?: string): OfferRow[] {
   const costs = game.slices.compute.modelServingCosts;
   const weekCosts = costs && costs.week === game.week && costs.companyId === game.playerCompanyId ? costs.lines : null;
-  return playerOffers(game).map(offer => {
+  return playerOffers(game).filter(offer => !only || offer.id === only).map(offer => {
     const details = getProductView(game, offer.id, CONTENT);
     const usage = details.usage?.week === game.week ? details.usage : null;
-    return { offer, details, growth: offer.retiredWeek === undefined ? getOfferGrowthLimit(game, offer.id, CONTENT) : null,
+    return { offer, details, margin:productProfit(game,offer)?.contribution, growth: offer.retiredWeek === undefined ? getOfferGrowthLimit(game, offer.id, CONTENT) : null,
       modelName: game.slices.models.versions[game.slices.products.deployments[offer.deploymentId]?.modelId]?.name ?? 'No model',
       revenueCents: usage ? usage.billedCents : null,
       servingCents: weekCosts && usage ? weekCosts.filter(line => line.sourceId === offer.id).reduce((sum, line) => sum + line.totalCents, 0) : null };
@@ -120,11 +160,15 @@ export function bindingLimit(growth: OfferGrowthLimit | null): GrowthLimit | nul
   return growth.limits.find(limit => limit.id === id) ?? null;
 }
 
-/** "Reach: 27 trials a week next week (24 last week)": the binding limit and what last week achieved. */
+/** Current ceilings and observed admissions are distinct from a simulated forecast. */
 export function growthLimitSentence(growth: OfferGrowthLimit, limit: GrowthLimit): string {
+  if (limit.id==='price-value') return 'Initial interest · '+count(limit.trialsPerWeek??0)+' before overflow';
+  if (limit.id==='signup-limit' && limit.label==='Service protection') return 'Trials held for paid service';
+  if (limit.id === 'capacity') return 'Serving capacity · ' + count(limit.trialsPerWeek ?? 0) + ' spare trial slots';
+  if (limit.id === 'signup-limit') return limit.trialsPerWeek ? 'Signup cap · ' + count(limit.trialsPerWeek) + ' new trials a week' : 'Signups closed';
   if (limit.id === 'model-gate') return 'Model gate: the model qualifies for no customer segment.';
   if (limit.id === 'market-size') return `Market size: ${count(limit.trialsPerWeek ?? 0)} people left to reach.`;
-  return `${limit.label}: ${count(limit.trialsPerWeek ?? 0)} trials a week next week (${count(growth.lastWeek.trials)} last week)`;
+  return `${limit.label} · up to ${count(limit.trialsPerWeek ?? 0)} prospective trials (${count(growth.lastWeek.trials)} admitted last week)`;
 }
 
 /** "Hire one commercial staff member adds 22 trials a week ($… upfront, $… a week)". */
@@ -132,7 +176,7 @@ export function growthFixSentence(limit: GrowthLimit): string | null {
   const fix = limit.fix;
   if (!fix) return null;
   const costs = [fix.upfrontCents ? formatMoney(fix.upfrontCents) + ' to hire' : null, fix.weeklyCents ? formatMoney(fix.weeklyCents) + ' a week' : null].filter(Boolean);
-  return fix.action + (fix.liftsTrialsPerWeek ? ` adds ${count(fix.liftsTrialsPerWeek)} trials a week` : '')
+  return fix.action + (fix.liftsTrialsPerWeek ? ` to reach up to ${count(fix.liftsTrialsPerWeek)} more shoppers a week` : '')
     + (fix.restoresCU ? ` (restores ${formatUnits(fix.restoresCU)} CU)` : '') + (costs.length ? ` · ${costs.join(', ')}` : '') + '.';
 }
 
@@ -153,32 +197,112 @@ function GrowthFix({ limit, onTab, onOpenPanel }: { limit: GrowthLimit; onTab: (
   const hire = (role: 'commercial' | 'infrastructure') => actions?.hireStaff ? actions.hireStaff(role, sentence) : onOpenPanel('people');
   const button = limit.id === 'reach' ? { label: 'Hire commercial staff', run: () => hire('commercial') }
     : limit.id === 'capacity' ? (limit.fix?.restoresCU ? { label: 'Hire infrastructure staff', run: () => hire('infrastructure') } : { label: 'Open capacity', run: () => onOpenPanel('compute') })
-      : limit.id === 'price-value' ? { label: 'Open settings', run: () => onTab('settings') }
+      : limit.id === 'price-value' ? { label: 'Open plans', run: () => onTab('plans') }
         : limit.id === 'model-gate' ? { label: 'Change model', run: () => onTab('model') } : null;
-  return <p className="offer-growth-fix">Cheapest fix: {sentence} {button && <button type="button" className="offer-link-button" onClick={button.run}>{button.label}</button>}</p>;
+  return <p className="offer-growth-fix">{sentence} {button && <button type="button" className="offer-link-button" onClick={button.run}>{button.label}</button>}</p>;
 }
 
-function OverviewPart({ game, row, onTab, onOpenPanel }: OfferPartProps) {
+function OfferActivity({ game, offer }: { game: GameState; offer: ProductOffer }) {
+  const activity = game.slices.markets.movements?.[offer.id];
+  const review = game.slices.markets.reviews?.findLast(r => r.offerId === offer.id && (r.through > r.start || game.queuedCommands.some(c => c.id === r.commandId)));
+  const chat = offer.kind === 'basic-chat';
+  const bridge = activity?.bridge;
+  const previous = !bridge && activity ? game.slices.products.invoices.find(row => row.productId === offer.id && row.week === activity.week - 1) : null;
+  const priorBill = bridge?.previous ?? previous?.amountCents;
+  const signed = (n: number) => (n > 0 ? '+' : '') + formatMoney(n);
+  return <>
+    {activity && <section className="offer-movement" aria-label="Subscriber changes">
+      <div><strong>Week {activity.week}</strong> <span>+{count(activity.gained)} new</span>{chat && <><span>{count(activity.upgraded)} upgraded</span>
+        <span>{count(activity.downgraded)} downgraded</span></>}<span>{count(activity.lost)} left</span><span>{count(activity.expired)} trials expired</span></div>
+      {!!(activity.priceExits || activity.priceDowngrades) && <p className="small-note">{chat
+        ? <>Before the new price took effect, {count(activity.priceExits)} left and {count(activity.priceDowngrades)} moved to Starter. Both are counted above.</>
+        : <>{count(activity.priceExits)} declined the rate before billing. These exits are counted above.</>}</p>}
+      {activity.reasons && <details className="offer-more">
+        <summary>Why customers left · {count(activity.lost - activity.priceExits)} after service</summary>
+        <p className="small-note">Estimated from this week’s cancellation rates. Excludes customers who declined a price before service.</p>
+        <dl className="offer-bridge">
+          {([
+            ['Price', activity.reasons.price], ['Service shortfall', activity.reasons.service], ['Request limits', activity.reasons.limits],
+            ['Answer quality', activity.reasons.quality], ['Low trust', activity.reasons.trust], ['Ordinary turnover and competition', activity.reasons.turnover],
+          ] as const).filter(([, value]) => value).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{count(value)}</dd></div>)}
+        </dl>
+      </details>}
+      {priorBill !== undefined && <details className="offer-more">
+        <summary>Why revenue changed · {signed(activity.net - priorBill)}</summary>
+        <dl className="offer-bridge">
+          <div><dt>Previous bill</dt><dd>{formatMoney(priorBill)}</dd></div>
+          {bridge && ([
+            ['New subscribers', bridge.newAccounts], ['Cancellations', bridge.cancellations], ['Plan changes', bridge.switches],
+            ['Price changes', bridge.price], ['Change in extras', bridge.extras], ['Change in credits', bridge.credits],
+          ] as const).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{signed(value)}</dd></div>)}
+          {previous && <>
+            <div><dt>Change before credits</dt><dd>{signed(activity.net + activity.credits - previous.grossCents)}</dd></div>
+            <div><dt>Change in credits</dt><dd>{signed(previous.creditsCents - activity.credits)}</dd></div>
+          </>}
+          <div><dt>This bill</dt><dd>{formatMoney(activity.net)}</dd></div>
+        </dl>
+        <p className="small-note">{bridge ? 'Conversions and invitations after service affect the next bill. Price reviews happen before service.'
+          : 'The previous invoice has no subscriber movement history. The full breakdown starts next week.'}</p>
+      </details>}
+    </section>}
+    {review && <p className="small-note">{review.through === review.start + review.weeks
+      ? 'Week ' + review.through + ' forecast review · Lab profit ' + formatMoney(review.projected.profit) + ' forecast, ' + formatMoney(review.actual.profit) + ' actual. See Results for the breakdown.'
+      : 'Tracking through Week ' + (review.start + review.weeks) + ' · ' + (review.through - review.start) + ' of ' + review.weeks + ' weeks complete.'}</p>}
+  </>;
+}
+
+function OverviewPart({ game, row, onTab, onOpenPanel, canAct, onQueue }: OfferPartProps) {
   const { offer, details, growth } = row;
   const insights = getProductGrowthInsights(game, details);
   const demand = useMemo(() => getOfferDemandBreakdown(game, offer.id, CONTENT), [game, offer.id]);
   const limit = bindingLimit(growth);
   const usage = details.usage;
+  const plans = usage?.plans;
+  const spare = growth?.limits.find(item => item.id === 'capacity')?.trialsPerWeek;
+  const wanted = demand?.segments.reduce((sum, segment) => sum + (segment.eligible ? segment.shoppers : 0), 0);
   const isApi = offer.kind === 'developer-api';
   return <div className="offer-part" data-offer-part="overview">
     <Metrics>
       <Metric label={isApi ? 'Developer accounts next week' : 'Subscribed accounts next week'}>{count(details.accounts)}</Metric>
-      <Metric label="Trials next week">{count(details.trialAccounts)}</Metric>
+      <Metric label="Trials already queued">{count(details.trialAccounts)}</Metric>
+      <Metric label="Potential shoppers">{wanted === undefined ? '—' : count(wanted)}</Metric>
+      <Metric label="Spare trial slots">{spare == null ? '—' : count(spare) + (spare >= 5000 ? '+' : '')}</Metric>
+      <Metric label={'Expected trials · W'+(game.week+1)}>{row.admissions ? count(row.admissions.total) : row.admissions===null?'Unavailable':'Calculating…'}</Metric>
       <Metric label={'Billed revenue' + (usage ? ' · week ' + usage.week : '')}>{usage ? formatMoney(usage.billedCents) : 'None yet'}</Metric>
-      <Metric label="Requests completed">{usage ? percent(usage.fulfillmentBps) : 'None yet'}</Metric>
+      <Metric label={plans ? "Lowest plan fulfillment" : "Requests completed"}>{usage ? percent(weakestServiceBps(usage)) : 'None yet'}</Metric>
     </Metrics>
+    <p className="small-note">The next week includes queued changes, competing offers, returning customers and overflow. Spare slots assume the most likely customer mix.</p>
+    <OfferActivity game={game} offer={offer} />
+    {offer.proInviteStart !== undefined && <p className="small-note">Automatic Pro invitations · Next check in Week {nextProInvite(offer.proInviteStart, game.week + 1)}</p>}
+    {plans && <section className="tier-results">
+      <table className="compact-table"><caption>Paid service by plan · Week {usage!.week}</caption>
+        <thead><tr><th scope="col">Plan</th><th scope="col">Model</th><th scope="col">Accounts</th><th scope="col">{plans.service ? "Served / allowed" : "Served / requested"}</th><th scope="col">{plans.service ? "Included filled" : "Fulfilled"}</th><th scope="col">Credits</th><th scope="col">Revenue</th></tr></thead>
+        <tbody>{(['starter', 'pro'] as const).map(id => {
+          const tier = plans[id];
+          return <tr key={id}><th scope="row">{id === 'starter' ? 'Starter' : 'Pro'}</th>
+            <td>{tier.accounts ? game.slices.models.versions[tier.modelId]?.name ?? tier.modelId : '—'}</td><td>{count(tier.accounts)}</td>
+            <td>{count(tier.served)} / {count(tier.requests)}</td><td>{tier.requests ? percent(tier.fulfillmentBps) : '—'}</td>
+            <td>{formatMoney(tier.creditsCents)}</td><td>{formatMoney(tier.billedCents)}</td></tr>;
+        })}</tbody>
+      </table>
+      {plans.service && plans.starter.accounts > 0 && <p className="small-note"><strong>Starter</strong> · {count(plans.service.wanted)} wanted · {count(plans.service.included)} included · {count(plans.service.optional)} optional · {count(plans.starter.requests)} allowed · {count(plans.starter.served)} delivered</p>}
+      {plans.service && (plans.fallback || plans.service.workSaved > 0) && <p className="small-note">
+        Compact routing saved {formatUnits(plans.service.workSaved)} CUw of requested work.
+        {plans.fallback && <> Estimated regular-answer accuracy · {percent(plans.service.primaryQualityBps)} on the primary, {percent(plans.service.qualityBps)} on fallback.</>}
+      </p>}
+      <p className="small-note">{plans.fallback && 'Automatic fallback used. '}{plans.starter.accounts > 0 &&
+        <>Starter satisfaction {percent(plans.satisfactionBps)} · {count(usage?.starterBill?.rateLimitedRequests ?? 0)} requests limited ({count(plans.throttled)} from throttling) · {count(plans.overageRequests)} extras billed for {formatMoney(plans.overageCents)}</>}</p>
+    </section>}
+    {!plans && usage?.starterBill && <p className="small-note">Starter · {count(usage.starterBill.accounts)} paying · {count(usage.starterBill.rateLimitedRequests)} requests above plan limit · {formatMoney(usage.starterBill.grossCents)} before credits.</p>}
+    {offer.trialLimit !== undefined && <p className="small-note">{offer.trialLimit === 0 ? 'New signups closed. Current customers continue receiving service.' : 'Up to ' + count(offer.trialLimit) + ' new trials each week.'}</p>}
+    {offer.status === 'active' && <OfferComparison key={offer.id} game={game} offer={offer} canAct={canAct} onQueue={onQueue} />}
     <div className="offer-overview-columns"><div className="offer-overview-limits">
     {growth && limit && <section className="offer-growth" aria-label="Growth limited by" data-growth-limit={limit.id}>
-      <h4>Growth limited by</h4>
-      <p className="offer-growth-sentence"><strong>{growthLimitSentence(growth, limit)}</strong>. {limit.detail}</p>
+      <h4>Growth factors</h4>
+      <p className="offer-growth-sentence"><strong>{growthLimitSentence(growth, limit)}</strong>{limit.id !== 'signup-limit' && <>. {limit.detail}</>}</p>
       <GrowthFix limit={limit} onTab={onTab} onOpenPanel={onOpenPanel} />
       <details className="offer-growth-all"><summary>All limits</summary>
-        <ul>{growth.limits.map(item => <li key={item.id} data-binding={item.id === limit.id || undefined}><strong>{item.label}</strong>{item.trialsPerWeek !== null ? ` · ${count(item.trialsPerWeek)} trials a week` : ''}. {item.detail}</li>)}</ul>
+        <ul>{growth.limits.map(item => <li key={item.id} data-binding={item.id === limit.id || undefined}><strong>{item.label}</strong>{item.id==='price-value' ? ' · '+count(item.trialsPerWeek??0)+' initial choices before overflow' : item.trialsPerWeek !== null ? ` · ${count(item.trialsPerWeek)} trials a week` : ''}. {item.detail}</li>)}</ul>
       </details>
     </section>}
     {insights.constraint && <p className="bottleneck" role="status" data-product-growth="constraint">{insights.constraint}</p>}
@@ -187,24 +311,39 @@ function OverviewPart({ game, row, onTab, onOpenPanel }: OfferPartProps) {
     </div>
     {demand && <section className="offer-demand" aria-label="Demand by customer segment">
       <h4>Demand by customer segment</h4>
+      {demand.segments.some(segment => segment.segmentId === 'professional' && segment.eligible) &&
+        <p className="small-note">Professional customers can join. Trial places follow each group’s demand. At 98% fulfillment or better, error rates below 10% reduce ordinary cancellations by up to 30%.</p>}
       <div className="table-scroll"><table className="compact-table offer-demand-table">
         <caption className="visually-hidden">Shoppers, share and conversion for each segment</caption>
-        <thead><tr><th scope="col">Segment</th><th scope="col">Shoppers</th><th scope="col">Your share</th><th scope="col">Trials asked</th><th scope="col">Trial to paid</th><th scope="col">Last week</th></tr></thead>
+        <thead><tr><th scope="col">Segment</th><th scope="col">Shoppers</th><th scope="col">Your share</th><th scope="col">Expected trials</th><th scope="col">Trial to paid</th><th scope="col">Last week</th></tr></thead>
         <tbody>{demand.segments.map(segment => <tr key={segment.segmentId} data-eligible={segment.eligible}>
           <th scope="row">{segment.name}</th>
           {segment.eligible ? <><td data-label="Shoppers">{count(segment.shoppers)}</td><td data-label="Your share">{percent(segment.shareBps)}</td>
-            <td data-label="Trials asked">{count(segment.expectedTrials)}</td><td data-label="Trial to paid">{percent(segment.conversionBps)}</td>
+            <td data-label="Expected trials">{row.admissions ? count(row.admissions.segments[segment.segmentId]??0) : '—'}</td><td data-label="Trial to paid">{percent(segment.conversionBps)}</td>
             <td data-label="Last week">{count(segment.lastWeek.trials)} trials · {count(segment.lastWeek.converted)} paid</td></>
             : <td colSpan={5} className="small-note">{segment.ineligibleReason}</td>}
         </tr>)}</tbody>
       </table></div>
       {demand.segments.filter(segment => segment.eligible).map(segment => <details key={segment.segmentId} className="offer-factors">
         <summary>Why {percent(segment.conversionBps)} of {segment.name} trials pay</summary>
+        <p className="small-note">{segment.competitor ? segment.competitor.name+' has a preference score of '+count(segment.competitor.score)+' against your '+count(segment.competitor.yours)+'. '+segment.competitor.advantage+'.' : 'No other eligible lab is accepting trials.'} Initial interest · {segment.expectedTrials} trials before unused places are redistributed.</p>
         <ul>{segment.factors.map(factor => <li key={factor.id} data-weak={factor.bps < 10000 || undefined}><span>{factor.label}</span><strong>{factor.id === 'base' ? percent(factor.bps) : '×' + (factor.bps / 10000).toFixed(2)}</strong></li>)}</ul>
         <p className="small-note">Rivals hold {percent(segment.rivalPressureBps)} of this segment’s shopper weight. Your offers here split one share; this offer keeps {percent(segment.ownSplitBps)} of it.</p>
       </details>)}
     </section>}
     </div>
+  </div>;
+}
+
+function PlansPart(props: OfferPartProps) {
+  const { game, row: { offer, details }, canAct, onQueue } = props;
+  return <div className="offer-part offer-plans" data-offer-part="plans">
+    <section className="plan-block" aria-labelledby={offer.id + '-terms'}>
+      <h4 id={offer.id + '-terms'}>{offer.kind === 'basic-chat' ? 'Pro price and terms' : 'Price and terms'}</h4>
+      <TermsForm key={[offer.id, details.contract.weeklyPriceCents, details.contract.allowance].join(':')} {...props} kind={offer.kind as PlayerProductKind} current={details} />
+    </section>
+    {offer.status === 'deploying' ? <p className="small-note">Signup controls open after deployment.</p>
+      : <OfferAccessControls key={JSON.stringify([offer.id, offer.trialLimit, offer.starter, offer.tierPolicy, offer.proInviteStart, offer.planInvitation])} game={game} offer={offer} canAct={canAct} onQueue={onQueue} />}
   </div>;
 }
 
@@ -217,12 +356,12 @@ function SettingsPart(props: OfferPartProps) {
   const deploying = offer.status === 'deploying';
   return <div className="offer-part offer-settings" data-offer-part="settings">
     <div className="offer-settings-column">
-      <section aria-labelledby={offer.id + '-terms'}><h4 id={offer.id + '-terms'}>Price and terms</h4><TermsForm key={offer.id + '-terms'} {...props} kind={offer.kind as PlayerProductKind} current={details} /></section>
-      <section aria-labelledby={offer.id + '-status'} className="offer-status-actions"><h4 id={offer.id + '-status'}>Pause or retire</h4>
+      <button type="button" className="offer-link-button" onClick={() => onTab('plans')}>Manage prices and signups in Plans</button>
+      <section aria-labelledby={offer.id + '-status'} className="offer-status-actions" data-interrupt={offer.status === 'active' || undefined}><h4 id={offer.id + '-status'}>Pause or retire</h4>
         {deploying ? <p className="small-note">Pausing opens when deployment finishes.</p>
           : <ActionControl game={game} payload={{ kind: 'set_product_paused', productId: offer.id, paused: offer.status !== 'paused' }} label={offer.status === 'paused' ? 'Resume ' + offer.name : 'Pause ' + offer.name} canAct={canAct} onQueue={onQueue} compact />}
         {offer.status === 'paused' ? <><p className="small-note">Service and new trials are paused. Cloud, payroll and installed hardware bills continue.</p><RetireProductControl {...props} product={offer} /></>
-          : !deploying && <p className="small-note">Pause an offer first to retire it once its customers have left.</p>}
+          : !deploying && <p className="small-note">Pausing interrupts paid service and current trials. Close signups in Plans to keep serving existing customers.</p>}
       </section>
     </div>
     <div className="offer-settings-column">
@@ -259,14 +398,15 @@ function BillingPart({ game, row, belowPx = 0 }: OfferPartProps) {
 
 /** One offer's Billing page on its own, for checks that need only Billing. */
 export function OfferBillingPart(props: PanelProps & { offerId: string; onOpenPanel: (panel: StudioPanelId) => void }) {
-  const row = offerRows(props.game).find(item => item.offer.id === props.offerId);
+  const row = offerRows(props.game, props.offerId)[0];
   return row ? <BillingPart {...props} row={row} onTab={() => undefined} /> : null;
 }
 
 /** One offer's Settings page on its own, for links and checks that need only Settings. */
-export function OfferSettingsPart(props: PanelProps & { offerId: string; onOpenPanel: (panel: StudioPanelId) => void }) {
-  const row = offerRows(props.game).find(item => item.offer.id === props.offerId);
-  return row ? <SettingsPart {...props} row={row} onTab={() => undefined} /> : null;
+export function OfferSettingsPart(props: PanelProps & { offerId: string; tab?: 'plans' | 'settings'; onOpenPanel: (panel: StudioPanelId) => void }) {
+  const row = offerRows(props.game, props.offerId)[0];
+  const Part = props.tab === 'plans' ? PlansPart : SettingsPart;
+  return row ? <Part {...props} row={row} onTab={() => undefined} /> : null;
 }
 
 function ModelPart(props: OfferPartProps & { candidateId: string | null; onCandidate: (id: string | null) => void }) {
@@ -308,24 +448,35 @@ function FeedbackPart(props: OfferPartProps) {
   </div>;
 }
 
-function SelectedOffer(props: PanelProps & { row: OfferRow; tab: OfferTab; onTab: (tab: OfferTab) => void; candidateId: string | null; onCandidate: (id: string | null) => void; onOpenPanel: (panel: StudioPanelId) => void; belowPx?: number }) {
+function SelectedOffer(props: PanelProps & { onOpenAutomation?:()=>void; row: OfferRow; tab: OfferTab; onTab: (tab: OfferTab) => void; candidateId: string | null; onCandidate: (id: string | null) => void; onOpenPanel: (panel: StudioPanelId) => void; belowPx?: number }) {
   const { row, tab, onTab } = props;
   const { offer, details } = row;
+  const primary=primaryFor(tab);
   const tabId = (id: OfferTab) => offer.id + '-tab-' + id;
   if (offer.retiredWeek !== undefined) return <div className="offer-selected" id={OFFERS_PART_ANCHOR.selected} data-selected-offer={offer.id}>
     <p className="small-note">{details.model.name}. This retired offer has no customers. Its terms and {props.game.slices.products.invoices.filter(invoice => invoice.productId === offer.id).length} invoices stay for review.</p>
     <ProductInvoiceHistory invoices={props.game.slices.products.invoices.filter(invoice => invoice.productId === offer.id && invoice.companyId === props.game.playerCompanyId)} />
   </div>;
   return <ProductControlSectionsProvider value={true}><div className="offer-selected" id={OFFERS_PART_ANCHOR.selected} data-selected-offer={offer.id}>
-    <div className="offer-tabs" role="tablist" aria-label={offer.name}>{OFFER_TABS.map(item => <button key={item.id} type="button" role="tab" id={tabId(item.id)} aria-selected={tab === item.id} aria-controls={offer.id + '-panel'} tabIndex={tab === item.id ? 0 : -1}
+    <div className="offer-nav"><div className="offer-tabs" role="tablist" aria-label={offer.name}>{OFFER_TABS.map(item => <button key={item.id} type="button" role="tab" id={tabId(item.id)} aria-selected={primary === item.id} aria-controls={offer.id + '-panel'} tabIndex={primary === item.id ? 0 : -1}
       onClick={() => onTab(item.id)} onKeyDown={event => {
-        const index = OFFER_TABS.findIndex(entry => entry.id === tab), step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+        const index = OFFER_TABS.findIndex(entry => entry.id === primary), step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
         if (!step) return;
         event.preventDefault(); const next = OFFER_TABS[(index + step + OFFER_TABS.length) % OFFER_TABS.length]; onTab(next.id);
         if (typeof document !== 'undefined') document.getElementById(tabId(next.id))?.focus();
-      }}>{item.label}</button>)}</div>
-    <div role="tabpanel" id={offer.id + '-panel'} aria-labelledby={tabId(tab)} tabIndex={0} className="offer-tabpanel">
+      }}>{item.label}</button>)}
+      </div><button className="ops-shortcut" type="button" onClick={props.onOpenAutomation??(()=>props.onOpenPanel('compute'))}>Automation <ArrowUpRight size={14} aria-hidden="true"/></button></div>
+    <div role="tabpanel" id={offer.id + '-panel'} aria-labelledby={tabId(primary)} tabIndex={0} className="offer-tabpanel">
+      {sections[primary] && <div className="offer-choices" role="group" aria-label="Choose details">{sections[primary]!.map(([id,label])=>
+        <button type="button" key={id} aria-pressed={tab===id} onClick={()=>onTab(id)}>{label}</button>)}</div>}
+      {tab==='forecasts' && <OfferComparison game={props.game} offer={offer} canAct={props.canAct} onQueue={props.onQueue} expanded />}
+      {tab==='cohorts' && <Cohorts game={props.game} offer={offer} />}
+      {tab==='lifecycle' && <Lifecycle {...props} offer={offer}/>}
+      {offer.transition && tab!=='lifecycle' && <p className="bottleneck">Notice through Week {offer.transition.due}. {offer.transition.hold}<button type="button" className="offer-link-button" onClick={()=>onTab('lifecycle')}>Review notice</button></p>}
+      {tab === 'profit' && <ProfitPart {...props} offer={offer} />}
+      {tab === 'retention' && <RetentionPart {...props} offer={offer} />}
       {tab === 'overview' && <OverviewPart {...props} />}
+      {tab === 'plans' && <PlansPart {...props} />}
       {tab === 'settings' && <SettingsPart {...props} />}
       {tab === 'billing' && <BillingPart {...props} />}
       {tab === 'model' && <ModelPart {...props} />}
@@ -341,10 +492,10 @@ function SelectedOffer(props: PanelProps & { row: OfferRow; tab: OfferTab; onTab
 function OffersTable({ rows, selectedId, onSelect, renderDetail }: { rows: OfferRow[]; selectedId: string | null; onSelect: (id: string) => void; renderDetail: (row: OfferRow) => ReactNode }) {
   return <div className="table-scroll offers-table-wrap"><table className="compact-table offers-table">
     <caption className="visually-hidden">All offers</caption>
-    <thead><tr><th scope="col">Offer</th><th scope="col">Model</th><th scope="col">Price</th><th scope="col">Accounts</th><th scope="col">Revenue</th><th scope="col">Margin</th><th scope="col">Trials this week</th><th scope="col">Growth limited by</th></tr></thead>
+    <thead><tr><th scope="col">Offer</th><th scope="col">Model</th><th scope="col">Price</th><th scope="col">Accounts</th><th scope="col">Revenue</th><th scope="col" title="Estimated contribution after service, staffing and campaigns">Est. margin</th><th scope="col">Trials · last / next</th><th scope="col">Growth factors</th></tr></thead>
     {rows.map(row => {
       const { offer, details, growth } = row, open = offer.id === selectedId, limit = bindingLimit(growth);
-      const margin = row.revenueCents !== null && row.servingCents !== null ? row.revenueCents - row.servingCents : null;
+      const margin=row.margin??null;
       return <tbody key={offer.id} data-offer-row={offer.id} data-open={open || undefined}>
         <tr className="offers-row">
           <th scope="row"><button type="button" className="offer-row-button" aria-expanded={open} aria-controls={open ? OFFERS_PART_ANCHOR.selected : undefined} onClick={() => onSelect(offer.id)}>
@@ -355,7 +506,7 @@ function OffersTable({ rows, selectedId, onSelect, renderDetail }: { rows: Offer
           <td data-label="Accounts">{count(details.accounts)}{details.usage ? <small> · {count(details.usage.paidAccounts)} billed</small> : null}</td>
           <td data-label="Revenue">{row.revenueCents === null ? '—' : formatMoney(row.revenueCents)}</td>
           <td data-label="Margin">{margin === null ? '—' : formatMoney(margin)}</td>
-          <td data-label="Trials this week">{growth ? count(growth.lastWeek.trials) : '—'}</td>
+          <td data-label="Trials this week">{growth ? count(growth.lastWeek.trials)+' / '+(row.admissions ? count(row.admissions.total) : '—') : '—'}</td>
           <td data-label="Growth limited by" data-growth-limit={limit?.id}>{growth && limit ? growthLimitSentence(growth, limit) : '—'}</td>
         </tr>
         {open && <tr className="offers-detail-row"><td colSpan={8}>{renderDetail(row)}</td></tr>}
@@ -410,6 +561,8 @@ export function OffersScreen(props: StudioSectionScreenProps) {
   // A link, task or handoff opens the tab that holds its part; after that the tab is the player's to change.
   const [screenTab, setScreenTab] = useScreenTab<OffersTab>(offersTabFor(target?.part ?? home), jump);
   // The appliance desk is built the first time its tab opens, then stays mounted like the other parts.
+  const [newOpened, setNewOpened] = useState(screenTab === 'new');
+  if (screenTab === 'new' && !newOpened) setNewOpened(true);
   const [appliancesOpened, setAppliancesOpened] = useState(screenTab === 'appliances');
   if (screenTab === 'appliances' && !appliancesOpened) setAppliancesOpened(true);
 
@@ -435,6 +588,7 @@ export function OffersScreen(props: StudioSectionScreenProps) {
     const named = launch.productId ? game.slices.products.offers[launch.productId] : undefined;
     const offer = named?.companyId === game.playerCompanyId && named.retiredWeek === undefined ? named : launch.productId ? undefined : liveOfKind(game, kind)[0];
     if (otherKind) { /* followed by its own destination */ }
+    else if (launch.offerDraft) apply({ part: 'new', offerId: null, tab: 'overview', newKind: 'basic-chat', candidateId: null });
     else if (offer) {
       const report = launch.reportId ? game.slices.models.reports[launch.reportId] : undefined;
       const mismatch = !!launch.reportId && (!report || report.modelId !== launch.modelId || report.companyId !== game.playerCompanyId || !isCapabilitySuite(report.suiteId));
@@ -456,7 +610,9 @@ export function OffersScreen(props: StudioSectionScreenProps) {
     (target.anchor && document.getElementById(target.anchor) || document.getElementById(OFFERS_PART_ANCHOR[target.part]))?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
   }, [target, jump]);
 
-  const rows = useMemo(() => offerRows(game), [game]);
+  const base=useMemo(()=>offerRows(game),[game]);
+  const outlook=useAdmissions(game,screenTab==='offers' && base.some(r=>r.offer.status==='active'));
+  const rows:OfferRow[] = base.map(r=>({...r, admissions:outlook===null?null:outlook?.[r.offer.id]}));
   const live = rows.filter(row => row.offer.retiredWeek === undefined), retired = rows.filter(row => row.offer.retiredWeek !== undefined);
   // A newly created offer opens in place, so a launch lands on the offer it made.
   const liveIds = live.map(row => row.offer.id).join(' ');
@@ -476,7 +632,7 @@ export function OffersScreen(props: StudioSectionScreenProps) {
   return <section className="offers-screen" aria-labelledby="offers-title">
     <h2 id="offers-title" className="visually-hidden">Offers</h2>
     <ScreenTabs label="Offers" tabs={OFFERS_TABS} value={screenTab} onChange={setScreenTab} panelId={id => OFFERS_PART_ANCHOR[id]}>
-      <p className="offers-tabs-note">Open an offer to see what limits its growth, change its price or swap its model.</p>
+      <p className="offers-tabs-note">Est. margin includes compute, staffing and outreach. Next week assumes no further changes.</p>
     </ScreenTabs>
     {unknownLaunchTarget && <p className="workload-warning" role="status">The requested offer is no longer available. Choose an offer below.</p>}
     {handoffProblem && <p className="workload-warning" role="status">{handoffProblem}</p>}
@@ -489,7 +645,7 @@ export function OffersScreen(props: StudioSectionScreenProps) {
     </section>
     <section className="sites-section offers-part" {...screenPanel(OFFERS_PART_ANCHOR.new, screenTab === 'new')}>
       <h3 id="offers-new-heading" className="visually-hidden">New offer</h3>
-      <NewOffer {...props} kind={newKind} onKind={setNewKind} firstOffer={!rows.length} />
+      {newOpened && <NewOffer {...props} kind={newKind} onKind={setNewKind} firstOffer={!rows.length} />}
     </section>
     <section className="sites-section offers-part offers-appliances" {...screenPanel(OFFERS_PART_ANCHOR.appliances, screenTab === 'appliances')}>
       <h3 id="offers-appliances-heading" className="visually-hidden">Private appliances</h3>
