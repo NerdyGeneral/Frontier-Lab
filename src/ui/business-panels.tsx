@@ -309,8 +309,9 @@ function RenewalEditor({ game, canAct, onQueue, contract, business }: Omit<Panel
             {models.map(m => <option key={m.id} value={m.id}>{m.name} · {m.family}</option>)}</select></label>
           <label><input type="checkbox" disabled={!!contract.expanded} checked={expanded} onChange={e=>expand(e.target.checked)} /> Company-wide coverage</label>
           <label><input type="checkbox" checked={dedicated} onChange={e=>addSupport(e.target.checked)} /> Dedicated support · +20% base fee, 5 more Business points</label>
+          <p className="small-note">From term three, 99.5% service opens a +15% bid. Qualified rival bids still limit the renewal price.</p>
           <label className="line-control">Price vs. list<select value={adjustment} onChange={e=>adjust(Number(e.target.value) as RenewalBid['adjustment'])}>
-            {([-5,0,5,10] as const).map(n => <option value={n} key={n}>{n === 0 ? 'List price' : (n > 0 ? '+' : '') + n + '%'}</option>)}</select></label>
+            {([-5,0,5,10,15] as const).map(n => <option value={n} key={n}>{n === 0 ? 'List price' : (n > 0 ? '+' : '') + n + '%'}</option>)}</select></label>
         </fieldset>
         <p className="small-note">{q.continued ? 'No new setup or delivery. Service continues.' : 'New delivery needs ' + formatWorkPoints(q.delivery) + ' Design points. Billing pauses until delivery finishes.'} The old terms remain in force through Week {contract.termEndsWeek! - 1}.</p>
       </section>

@@ -147,6 +147,12 @@ test('a rival that cannot recover goes bankrupt at the deadline, stops, and the 
   for (let week = 0; week < 32; week++) {
     state = step(state);
     const atlas = company(state, ATLAS);
+    if (week < 12) assert.equal(company(state,'rival-summit'),undefined);
+    if (week===12) {
+      assert.equal(company(state,'rival-summit').name,'Summit Labs');
+      assert.equal(accounts(state,'rival-summit'),0,'No inherited customers');
+      assert.ok(deserializeState(serializeState(state)).ok);
+    }
     assert.equal(atlas.arrearsCents, before.arrearsCents, 'no new unpaid bills');
     assert.equal(atlas.totalOperatingExpenseCents, before.totalOperatingExpenseCents, 'no new costs');
     assert.equal(atlas.bankruptWeek, bankruptWeek);
@@ -160,6 +166,7 @@ test('a rival that cannot recover goes bankrupt at the deadline, stops, and the 
     assertPopulation(state);
   }
   assert.equal(state.week, bankruptWeek + 32);
+  assert.ok(accounts(state,'rival-summit')>0,'The new lab competes for subscriptions.');
   assert.ok(previousAccounts < accounts(atBankruptcy, ATLAS) || accounts(atBankruptcy, ATLAS) === 0, 'its customers leave');
   assert.ok(accounts(state, SWIFT) + accounts(state, 'rival-harbor') > 0 && otherAccounts > 0, 'the other rivals carry on');
   assert.equal(company(state, SWIFT).bankruptWeek, undefined);

@@ -132,7 +132,7 @@ export function applyAutomaticArchive(state: Readonly<GameState>, models: ModelS
   const archived = new Map<string, string[]>();
   for (const model of candidates.sort((a, b) => a.id.localeCompare(b.id))) {
     if (inUse.has(model.id)) continue;
-    model.archived = true;
+    models.versions[model.id] = { ...model, archived: true };
     archived.set(model.companyId, [...(archived.get(model.companyId) ?? []), model.id]);
   }
   for (const [companyId, ids] of archived) settingsFor(models, companyId).lastAutoArchive = { week, modelIds: ids.slice(0, 200) };

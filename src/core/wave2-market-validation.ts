@@ -1,3 +1,4 @@
+import { GOALS, POSITIONS } from '../contracts/strategy';
 import { validRules } from '../contracts/operations';
 import { REVIEW_LIMIT } from '../modules/offer-results';
 import { validTierPolicy, planKey } from '../modules/tier-rules';
@@ -58,6 +59,40 @@ export function assertUsageMeter(usage: WeeklyUsage): UsageMeter {
  * with the other saved records of that week, never with a re-run of today's formulas. */
 export function assertWave2MarketState(state: GameState, content: GameContent): void {
   const { company, models, products, markets } = state.slices;
+  const strategy=products.strategy;
+  if (strategy!==undefined) {
+    record(strategy,'Company strategy');
+    check(POSITIONS.includes(strategy.position) && GOALS.includes(strategy.goal)
+      && (strategy.enrolled===undefined || typeof strategy.enrolled==='boolean')
+      && Array.isArray(strategy.history) && strategy.history.length<=8,'Invalid strategy or report history.');
+    check(checkedInteger(strategy.outreachUntil??0)<=state.week+25 && checkedInteger(strategy.rewardUntil??0)<=state.week+13,'Invalid reach bonus.');
+    let next=state.week+1;
+    for (const q of strategy.current?[strategy.current,...strategy.history]:strategy.history) {
+      for(const n of [q.from,q.to,q.openingPaid,q.paid,q.newPaid,q.exits,q.revenue,q.serviceWeeks,q.businessWeeks,q.research,q.discoveries]) checkedInteger(n);
+      for(const n of [q.operating,q.openingCash,q.closingCash]) checkedInteger(n,'Company balance',false);
+      const length=q.to-q.from+1;
+      check(q.from>0 && q.to<next && length>=1 && length<=13 && q.serviceWeeks<=length && q.businessWeeks<=length
+        && GOALS.includes(q.goal) && typeof q.eligible==='boolean' && typeof q.earned==='boolean' && (!q.earned || (q.eligible && length===13))
+        && (q===strategy.current?q.to%13!==0:q.to%13===0) && Array.isArray(q.events) && q.events.length<=10,'Invalid quarterly report.');
+      record(q.shares,'Market shares');
+      for (const [owner,count] of Object.entries(q.shares)) { check(!!company.companies[owner],'Unknown company in market shares.'); checkedInteger(count); }
+      q.events.forEach(note);
+      next=q.from;
+    }
+  }
+  for(const source of Object.values(products.offers)) {
+    if(source.lastPriceCutWeek!==undefined) check(checkedInteger(source.lastPriceCutWeek)<=state.week,'Invalid price cut week.');
+    const t=source.transition;
+    if (t===undefined) continue;
+    record(t,'Offer retirement');
+    const target=t.to===null?undefined:products.offers[t.to];
+    const terms=products.contracts[source.contractId];
+    check(source.companyId===state.playerCompanyId && source.kind!=='business-docs' && !source.retiredWeek
+      && checkedInteger(t.due)>0 && t.due<=state.week+13 && t.price===terms.weeklyPriceCents && t.allowance===terms.allowance
+      && (t.to===null || (target && target.companyId===source.companyId && target.id!==source.id && target.kind===source.kind && !target.transition)),
+      'Invalid retirement schedule.');
+    if (t.hold!==undefined) note(t.hold);
+  }
   const policy = products.operatingRules;
   if (policy !== undefined) check(validRules(policy) && Number.isSafeInteger(policy.quiet) && policy.quiet >= 0 && policy.quiet <= 3
     && typeof policy.note === 'string' && policy.note.length < 400, 'Invalid capacity policy.');
@@ -336,5 +371,14 @@ export function assertWave2MarketState(state: GameState, content: GameContent): 
     for (const value of [rival.interval, rival.reserveWeeks, rival.nextPlanWeek, rival.lastPriceWeek, rival.lastActionWeek]) checkedInteger(value);
     check(rival.interval > 0 && rival.interval <= 52 && rival.reserveWeeks > 0 && rival.reserveWeeks <= 52 && rival.lastPriceWeek <= state.week && rival.lastActionWeek <= state.week && typeof rival.withdrawn === 'boolean', 'Rival policy timing or reserves are invalid.');
     note(rival.publicActivity);
+    checkedInteger(rival.lastPaid??0); checkedInteger(rival.lastBill??0);
+    if (rival.serviceReview!==undefined) {
+      const r=rival.serviceReview;
+      check(models.versions[r.previous]?.companyId===id && models.versions[r.candidate]?.companyId===id && r.previous!==r.candidate
+        && checkedInteger(r.start)<=state.week,'Invalid deployment review.');
+      checkedInteger(r.paid); checkedInteger(r.revenue);
+    }
+    if (rival.avoid!==undefined) check(models.versions[rival.avoid.modelId]?.companyId===id
+      && checkedInteger(rival.avoid.until)<=state.week+52,'Invalid rival release cooldown.');
   }
 }

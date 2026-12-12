@@ -13,6 +13,10 @@ export interface SegmentDefinition {
 }
 export interface MarketCarries { conversion: number; churn: number; reach: number }
 export interface RivalState {
+  serviceReview?: { previous: string; candidate: string; start: number; paid: number; revenue: number };
+  avoid?: { modelId: string; until: number };
+  lastPaid?: number;
+  lastBill?: number;
   campaign?: import('./market-dynamics').RivalCampaign;
   companyId: string; style: 'frontier' | 'efficient' | 'enterprise'; interval: number;
   reserveWeeks: number; nextPlanWeek: number; lastPriceWeek: number;

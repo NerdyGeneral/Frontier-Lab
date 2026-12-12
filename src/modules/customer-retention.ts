@@ -9,7 +9,7 @@ export function signupHold(state: Readonly<GameState>, offer: ProductOffer) {
 }
 
 export function signupsOpen(state: Readonly<GameState>, offer: ProductOffer) {
-  return offer.trialLimit !== 0 && !signupHold(state, offer);
+  return !offer.transition && offer.trialLimit !== 0 && !signupHold(state, offer);
 }
 
 export function outreachPool(state: Readonly<GameState>, id: string) {

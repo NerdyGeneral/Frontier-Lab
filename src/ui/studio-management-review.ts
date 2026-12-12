@@ -1,3 +1,4 @@
+import { PRESETS } from '../contracts/operations';
 import { CUSTOMER_BRIEFS } from '../content/customer-briefs';
 import { CONTENT } from '../content/catalog';
 import { DATA_CATALOG } from '../content/wave2-lab';
@@ -236,8 +237,10 @@ export function getStudioManagementReview(game: GameState, payload: CommandPaylo
     handled.add('rules');
     if (!rules) add('Operating rules', 'Return to manual control');
     else {
-      add('Add capacity', rules.rent ? 'Above 90% projected load' : 'Manual');
-      add('Release rentals', rules.release ? 'After 3 weeks below 60%' : 'Manual');
+      const preset=PRESETS[rules.preset??'balanced'];
+      add('Operating preset',preset.label);
+      add('Add capacity', rules.rent ? 'Above '+preset.busy+'% projected load' : 'Manual');
+      add('Release rentals', rules.release ? 'After '+preset.wait+' weeks below '+preset.release+'%' : 'Manual');
       add('Trial intake', rules.protect ? 'Hold below 98% paid service' : 'Manual');
       if (rules.rent) {
         add('Rental ceiling', rules.ceilingCU + ' CU');

@@ -1,3 +1,4 @@
+import { isImmutableCopy } from './canonical';
 import { assertRivalDealsState } from './rival-deals-validation';
 import { validateCompanyProgressionState } from './company-progression-validation';
 import { assertWorkloadEvaluationState } from './workload-evaluation-validation';
@@ -70,13 +71,19 @@ function scores(v: unknown, label: string): void {
   if (Object.keys(v).sort().join(',') !== [...keys].sort().join(',')) fail(label + ' needs all four capability domains.');
   for (const key of keys) { integer(v[key], label); if ((v[key] as number) > 10000) fail(label + ' exceeds 100%.'); }
 }
+// Only coordinator-owned frozen plain graphs can reuse recursive validation.
+// A result checked further down the tree also satisfies a shallower depth limit.
+const checkedDepth = new WeakMap<object, number>();
 export function assertSerializableStateValue(v: unknown, depth = 0): void {
+  const immutable = depth<=4 && v && typeof v === 'object' && isImmutableCopy(v) ? v : undefined;
+  if (immutable && (checkedDepth.get(immutable) ?? -1) >= depth) return;
   if (depth > 30) fail('State nesting is too deep.');
   if (typeof v === 'number') integer(v, 'Stored number', false);
   else if (typeof v === 'string' && v.length > 2000) fail('Stored text is too long.');
   else if (Array.isArray(v)) { if (v.length > 10000) fail('State collection is too large.'); v.forEach(x => assertSerializableStateValue(x, depth + 1)); }
   else if (v && typeof v === 'object') { const entries = Object.entries(v); if (entries.length > 10000) fail('State record is too large.'); for (const [k, x] of entries) { id(k, 'Record key'); assertSerializableStateValue(x, depth + 1); } }
   else if (v === undefined || typeof v === 'function' || typeof v === 'bigint' || typeof v === 'symbol') fail('State contains an unsupported value.');
+  if (immutable) checkedDepth.set(immutable, depth);
 }
 /** The checks validateState applies to one queued command on its own: a legal ID,
  * a future week, a well-formed payload and an integer reservation. Submission runs

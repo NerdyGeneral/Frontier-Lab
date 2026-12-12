@@ -187,8 +187,14 @@ function applyTrainingWork(run: TrainingRun, work: number): void {
   }
   if (remaining) throw new Error('Training grant could not be assigned to its frozen work plan.');
 }
+// A weekly execution mutates the job records. Model versions and reports are
+// append-only here. Resolution replaces individual entries on reveal or completion.
+function weeklyModels(state:Readonly<GameState>) {
+  const {versions,reports,...jobs}=state.slices.models;
+  return {...structuredClone(jobs),versions:{...versions},reports:{...reports}};
+}
 function advanceLab(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
-  const data = structuredClone(state.slices.data), models = structuredClone(state.slices.models);
+  const data = structuredClone(state.slices.data), models = weeklyModels(state);
   advanceModelApplications(models, state, ctx);
   advanceStudioModelExperiments(models, state, ctx);
   advanceSandboxRuns(models, ctx);
@@ -275,7 +281,7 @@ function makeModel(state: Readonly<GameState>, run: TrainingRun, work: number, w
   return model;
 }
 function resolveLab(state: Readonly<GameState>, ctx: ModuleContext, content: GameContent): DomainResult {
-  const data = structuredClone(state.slices.data), models = structuredClone(state.slices.models), messages: NonNullable<DomainResult['messages']> = [];
+  const data = structuredClone(state.slices.data), models = weeklyModels(state), messages: NonNullable<DomainResult['messages']> = [];
   messages.push(...resolveFleetData(data, state, ctx.week));
   messages.push(...resolveModelApplications(models, state, ctx));
   messages.push(...resolveStudioModelExperiments(models, state, ctx));

@@ -61,6 +61,7 @@ export type ReasonCode = 'INVALID_COMMAND' | 'INVALID_NAME' | 'INVALID_ALLOCATIO
 export interface Rejection { code: ReasonCode; message: string }
 export type CommandPayload =
   | import('./operations').OperationsCommand
+  | import('./strategy').StrategyCommand
   | FleetCommand
   | IndustryCommand
   | import('./sandbox-runs').SandboxCommand

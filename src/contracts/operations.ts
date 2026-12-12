@@ -1,6 +1,12 @@
 import type { MarketSegmentId } from './types';
 
+export const PRESETS = {
+  conservative: { label:'Conservative', busy:97, target:96, release:78, wait:2 },
+  balanced: { label:'Balanced', busy:94, target:91, release:72, wait:3 },
+  growth: { label:'Growth', busy:86, target:80, release:60, wait:3 },
+} as const;
 export interface OperatingRules {
+  preset?: keyof typeof PRESETS;
   rent: boolean;
   release: boolean;
   protect: boolean;
@@ -23,7 +29,7 @@ export type OperationsCommand =
   | { kind: 'win_back'; productId: string };
 
 export function validRules(rules: OperatingRules) {
-  return !!rules && ['rent','release','protect'].every(key => typeof rules[key as keyof OperatingRules] === 'boolean')
+  return !!rules && (!Object.hasOwn(rules,'preset') || typeof rules.preset==='string' && Object.hasOwn(PRESETS,rules.preset)) && ['rent','release','protect'].every(key => typeof rules[key as keyof OperatingRules] === 'boolean')
     && (rules.rent || rules.release || rules.protect)
     && Number.isSafeInteger(rules.ceilingCU) && rules.ceilingCU >= 1 && rules.ceilingCU <= 128
     && Number.isSafeInteger(rules.reserveCents) && rules.reserveCents >= 0 && rules.reserveCents <= 1_000_000_000;

@@ -1,3 +1,4 @@
+import { defaults, FUND, validateStrategyCommand } from './company-strategy';
 import { rememberFor } from '../core/canonical';
 import { CONTENT } from '../content/catalog';
 import { meteredBill, tokenRates } from './commercial-pricing';
@@ -225,12 +226,19 @@ export function createProductsModule(content: GameContent): DomainModule {
   const featureError = (f: ProductFeatures) => !f || Object.keys(f).sort().join() !== ['deepReasoning', 'extendedContext', 'memory'].sort().join() || Object.values(f).some(v => typeof v !== 'boolean');
   const names: Record<ProductKind, string> = { 'basic-chat': 'Basic Chat', 'developer-api': 'Developer API', 'business-docs': 'Business Documents' };
   return {
-    id: 'products', owns: ['products'], commandKinds: ['set_operating_rules', 'win_back', 'configure_product_offer', 'retire_product', 'deploy_product', 'set_product_terms', 'set_offer_access', 'set_product_paused', 'set_product_features', 'set_consumer_sessions', 'upgrade_product', ...COMMERCE_COMMANDS, ...PRODUCT_EFFICIENCY_COMMANDS, ...PRODUCT_STRATEGY_COMMANDS, ...RELEASE_REHEARSAL_COMMANDS, ...PREPARED_RELEASE_COMMANDS, ...CANARY_COMMANDS, ...RUNTIME_GUARDRAIL_COMMANDS, ...ASSURANCE_COMMANDS, ...BATCH_COMMANDS],
+    id: 'products', owns: ['products'], commandKinds: ['schedule_transition','set_market_strategy','fund_distribution','set_operating_rules', 'win_back', 'configure_product_offer', 'retire_product', 'deploy_product', 'set_product_terms', 'set_offer_access', 'set_product_paused', 'set_product_features', 'set_consumer_sessions', 'upgrade_product', ...COMMERCE_COMMANDS, ...PRODUCT_EFFICIENCY_COMMANDS, ...PRODUCT_STRATEGY_COMMANDS, ...RELEASE_REHEARSAL_COMMANDS, ...PREPARED_RELEASE_COMMANDS, ...CANARY_COMMANDS, ...RUNTIME_GUARDRAIL_COMMANDS, ...ASSURANCE_COMMANDS, ...BATCH_COMMANDS],
     validateCommand(state, command) {
       const p = command.payload;
       const target = 'productId' in p ? p.productId : 'releaseId' in p ? state.slices.products.preparedReleases?.[p.releaseId]?.productId
         : 'canaryId' in p ? state.slices.products.canaryReleases?.[p.canaryId]?.productId : 'rehearsalId' in p ? state.slices.products.releaseRehearsals?.[p.rehearsalId]?.productId
           : 'jobId' in p ? state.slices.products.batchJobs?.[p.jobId]?.productId : 'contractId' in p ? state.slices.products.assuranceContracts?.[p.contractId]?.productId : undefined;
+      if (p.kind==='set_market_strategy' || p.kind==='fund_distribution' || p.kind==='schedule_transition')
+        return validateStrategyCommand(state, command);
+      if (target && (state.slices.products.offers[target]?.transition || state.queuedCommands.some(q=>q.payload.kind==='schedule_transition' && q.payload.weeks && q.payload.productId===target))
+        && ['configure_product_offer','set_product_terms','set_offer_access','set_product_paused','retire_product','upgrade_product','win_back'].includes(p.kind))
+        return {code:'NOT_READY',message:'Cancel the scheduled retirement before changing this offer.'};
+      if (target && p.kind==='retire_product' && Object.values(state.slices.products.offers).some(x=>x.transition?.to===target))
+        return {code:'NOT_READY',message:'Cancel incoming migrations before retiring their destination.'};
       if (target && state.slices.products.offers[target]?.retiredWeek !== undefined) return { code: 'NOT_READY', message: 'This offer is retired. Its delivery and invoice archive remains available; create a new offer to serve new customers.' };
       if (target && state.queuedCommands.some(other => other.id !== command.id && other.payload.kind === 'retire_product' && other.payload.productId === target)) return { code: 'ALREADY_ACTIVE', message: 'Retirement is already queued for this offer. Remove that queued action before starting other work.' };
       if ((CANARY_COMMANDS as readonly string[]).includes(p.kind)) return validateCanaryCommand(state, command, content);
@@ -262,7 +270,7 @@ export function createProductsModule(content: GameContent): DomainModule {
           (p.kind !== 'win_back' || q.payload.kind === 'win_back' && q.payload.productId === p.productId)))
           return { code: 'ALREADY_ACTIVE', message: 'A change is already queued.' };
         if (p.kind === 'set_operating_rules') {
-          if (p.rules !== null && (!validRules(p.rules) || Object.keys(p.rules).length !== 5))
+          if (p.rules !== null && (!validRules(p.rules) || Object.keys(p.rules).length !== (p.rules.preset ? 6 : 5)))
             return { code: 'INVALID_COMMAND', message: 'Choose a rent ceiling from 1 to 128 CU and a valid cash reserve.' };
           return;
         }
@@ -328,6 +336,11 @@ export function createProductsModule(content: GameContent): DomainModule {
       } else return { code: 'INVALID_COMMAND', message: 'This is not a product action.' };
     },
     quoteCommand(_state, command) {
+      const choice=command.payload;
+      if (choice.kind==='set_market_strategy') return {upfrontCostCents:0,weeklyCostDeltaCents:0,summary:'Change public positioning next week. The chosen objective takes effect at the next full quarter.'};
+      if (choice.kind==='fund_distribution') return {upfrontCostCents:FUND,weeklyCostDeltaCents:0,summary:'Spend $25,000 for 25% additional trial reach for 26 weeks. Demand and serving limits still apply.'};
+      if (choice.kind==='schedule_transition') return {upfrontCostCents:0,weeklyCostDeltaCents:0,summary:!choice.weeks?'Cancel retirement and restore the previous signup policy.':
+        'Close signups and keep existing terms for '+choice.weeks+' weeks. '+(choice.to?'Move customers to '+(_state.slices.products.offers[choice.to]?.name??'the replacement')+' after service checks. Session history resets.':'End remaining subscriptions after notice. This permanently retires the offer.')};
       if (command.payload.kind === 'set_operating_rules') return { upfrontCostCents: 0, weeklyCostDeltaCents: 0,
         summary: command.payload.rules ? 'Check service each week. Automatic capacity changes enter the normal queue and can be withdrawn.' : 'Stop future capacity decisions and remove automatic signup holds.' };
       if (command.payload.kind === 'win_back') return { upfrontCostCents: OUTREACH_COST, weeklyCostDeltaCents: 0,
@@ -367,6 +380,23 @@ export function createProductsModule(content: GameContent): DomainModule {
       return { upfrontCostCents: 0, weeklyCostDeltaCents: 0, summary };
     },
     applyCommand(state, command) {
+      const choice=command.payload;
+      if (choice.kind==='set_market_strategy' || choice.kind==='fund_distribution' || choice.kind==='schedule_transition'){
+        const products=structuredClone(state.slices.products);
+        if(choice.kind==='schedule_transition') {
+          const offer=products.offers[choice.productId], terms=products.contracts[offer.contractId];
+          if(choice.weeks) offer.transition={to:choice.to,due:state.week+choice.weeks-1,price:terms.weeklyPriceCents,allowance:terms.allowance};
+          else delete offer.transition;
+        } else {
+          const policy=products.strategy??=defaults();
+          if(choice.kind==='fund_distribution') {
+            policy.outreachUntil=state.week+25;
+            return {updates:{products}, facts:[{kind:'expense',category:'operating',week:state.week,amountCents:FUND,companyId:command.companyId,sourceId:command.id,id:'distribution:'+command.id,label:'Distribution program'}]};
+          }
+          policy.enrolled=true; policy.goal=choice.goal; policy.position=choice.position;
+        }
+        return {updates:{products}};
+      }
       if (command.payload.kind === 'set_operating_rules' || command.payload.kind === 'win_back') {
         const products = structuredClone(state.slices.products);
         if (command.payload.kind === 'win_back') {

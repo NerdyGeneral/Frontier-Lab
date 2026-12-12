@@ -1,3 +1,4 @@
+import { positionLabels, strategyReach } from './company-strategy';
 import { signupsOpen } from './customer-retention';
 import type { AudienceWeek } from '../contracts/operations';
 import { apiQuote, commercialPressure } from './commercial-pricing';
@@ -122,6 +123,20 @@ export function conversionFactors(state: Readonly<GameState>, market: MarketsSli
     push('government', 'Government access', governmentProductAccessBps(state, p));
     push('pressure', 'World pressure', 10_000 - Math.floor(state.slices.world.pressureBps / 5));
   }
+  const position = p.companyId===state.playerCompanyId && p.kind!=='business-docs' ? state.slices.products.strategy?.position : undefined;
+  if(position && position!=='general'){
+    const match = position==='privacy' ? !p.sessionProfile && !d.features.memory
+      : position==='efficiency' ? d.meter.work<=400000 : position==='reliability' ? service>=9900 && d.model.reliabilityBps>=9500
+      : position==='capability' ? taskScore(d.model,segment,d.features,d.documentBonusBps)>=7000
+      : (newStarterTerms(p,segment.id)?.weeklyPriceCents ?? d.contract.weeklyPriceCents)<=segment.referencePriceCents;
+    push('position',positionLabels[position]+(match?' promise met':' promise missed'),match?10800:8800);
+  }
+  // Professional traffic rewards efficient, dependable high-volume APIs.
+  if (p.kind==='developer-api' && d.contract.allowance>=600 && d.model.reliabilityBps>=9400 &&
+    service>=9900 && (state.slices.products.lastUsage[p.id]?.fulfillmentBps ?? 0)>=9900) {
+    const economy = d.meter.work<=600000 ? 700 : 250;
+    push('volume','Reliable bulk API service',10000+economy+Math.min(600,Math.floor(d.accounts/10)*100));
+  }
   // A held research title (Applied, Frontier, Horizon) adds a small standing bonus.
   const certified = certificationOfferBonusBps(state, p.companyId, d.model.id);
   if (certified) push('certification', 'Research title', 10000 + certified);
@@ -162,7 +177,7 @@ export function offerReachTerms(state: Readonly<GameState>, offers: readonly Pro
   const sameKind = offers.filter(o => o.companyId === p.companyId && o.kind === p.kind && signupsOpen(state, o) && productRuntimeActive(state, o)).length || 1;
   const base = Math.floor((p.kind === 'basic-chat' ? 20 * RESOURCE_SCALE : p.kind === 'developer-api' ? 3 * RESOURCE_SCALE : RESOURCE_SCALE / 4) / sameKind);
   const perFte = p.kind === 'basic-chat' ? 15 * RESOURCE_SCALE : p.kind === 'developer-api' ? 3 * RESOURCE_SCALE : RESOURCE_SCALE / 2;
-  return { activeCount, sameKind, commercial, base, perFte, numerator: base + mulDiv(commercial, perFte, RESOURCE_SCALE) };
+  return { activeCount, sameKind, commercial, base, perFte, numerator: mulDiv(base + mulDiv(commercial, perFte, RESOURCE_SCALE),strategyReach(state,p.companyId,state.week),10000) };
 }
 
 /** Offers that qualify for a segment with their shopper weights after each company's offers split

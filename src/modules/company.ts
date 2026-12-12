@@ -254,7 +254,7 @@ export function createCompanyModule(content: GameContent): DomainModule {
       }
     },
     grantResources(state, context) {
-      const next = structuredClone(state.slices.company);
+      const next = { ...state.slices.company, lastStaff: { ...state.slices.company.lastStaff } };
       const remaining: Record<string, RoleAllocation> = {};
       for (const id of Object.keys(next.companies)) {
         const { capacity, founderOutput } = operationsSuspended(state, id)
@@ -289,7 +289,7 @@ export function createCompanyModule(content: GameContent): DomainModule {
     },
     handlers: {
       commit(state, context) {
-        const next = structuredClone(state.slices.company);
+        const next = { ...state.slices.company, companies: structuredClone(state.slices.company.companies) };
         for (const id of Object.keys(next.companies)) next.companies[id].activeStaff = readyCount(next, id, context.week);
         return { updates: { company: next }, messages: Object.values(next.staff).filter(member => member.readyWeek === context.week).map(member => ({
           category: 'project' as const, companyId: member.companyId, message: `${content.staff.find(role => role.id === member.role)!.name} finished onboarding and can now contribute work points.`,

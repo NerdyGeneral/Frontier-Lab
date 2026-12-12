@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from 'react';
 import type { ProductOffer } from '../contracts/types';
-import { validRules } from '../contracts/operations';
+import { validRules, PRESETS } from '../contracts/operations';
 import { formatMoney, formatUnits } from '../core/math';
 import { productProfit } from '../modules/product-profit';
 import { outreachBlock, outreachPool, signupHold } from '../modules/customer-retention';
@@ -86,24 +86,31 @@ export function RetentionPart({ game, offer, canAct, onQueue }: Props) {
   </section>;
 }
 
-export function AutomationPart({ game, offer, canAct, onQueue, plans }: Props & { plans: () => void }) {
+export function AutomationPart({ game, canAct, onQueue, plans }: Omit<Props,'offer'> & { plans: () => void }) {
   const saved = game.slices.products.operatingRules, fleet = game.slices.compute.fleets[game.playerCompanyId];
   const [rent,setRent] = useState(saved?.rent ?? false), [release,setRelease] = useState(saved?.release ?? false);
   const [protect,setProtect] = useState(saved?.protect ?? false), [cap,setCap] = useState(String(saved?.ceilingCU ?? 32));
   const [cash,setCash] = useState(String((saved?.reserveCents ?? 500000)/100));
-  const rules = rent || release || protect ? { rent, release, protect, ceilingCU: Number(cap), reserveCents: Math.round(Number(cash)*100) } : null;
+  const [key,pick]=useState<keyof typeof PRESETS>(saved?.preset??'balanced');
+  const preset=PRESETS[key];
+  const rules = rent || release || protect ? { preset:key, rent, release, protect, ceilingCU: Number(cap), reserveCents: Math.round(Number(cash)*100) } : null;
   const invalid = rules && (!cash || !validRules(rules));
   const unchanged = (saved?.rent ?? false) === rent && (saved?.release ?? false) === release && (saved?.protect ?? false) === protect
-    && (!rules || saved && rules.reserveCents === saved.reserveCents && rules.ceilingCU === saved.ceilingCU);
-  const usage = game.slices.products.lastUsage[offer.id];
+    && (!rules || saved && key===(saved.preset??'balanced') && rules.reserveCents === saved.reserveCents && rules.ceilingCU === saved.ceilingCU);
+  const offers=Object.values(game.slices.products.offers).filter(p=>p.companyId===game.playerCompanyId && p.status==='active');
+  const paid=offers.map(p=>game.slices.products.lastUsage[p.id]).filter(u=>u?.paidAccounts);
+  const held=offers.filter(p=>signupHold(game,p));
   const queued = game.queuedCommands.find(c => c.companyId === game.playerCompanyId && c.id.startsWith('capacity-rule-'));
   return <section className="offer-ops" aria-label="Operating rules">
     <div className="op-heading"><h4>Lab-wide operating rules</h4><span>{saved ? 'Monitoring all public offers' : 'Manual control'}</span></div>
     <div className="op-columns">
       <section><h4>Capacity and service</h4>
         <fieldset disabled={!canAct} className="op-rules">
-          <label><input type="checkbox" checked={rent} onChange={e=>setRent(e.target.checked)}/> Add serving capacity above 90% projected load</label>
-          <label><input type="checkbox" checked={release} onChange={e=>setRelease(e.target.checked)}/> Return unused rentals after 3 weeks below 60%</label>
+          <div className="offer-choices" role="group" aria-label="Operating preset">{(Object.keys(PRESETS) as (keyof typeof PRESETS)[]).map(id=>
+            <button key={id} aria-pressed={id===key} type="button" onClick={()=>{pick(id);setRent(true);setRelease(true);setProtect(true);}}>{PRESETS[id].label}</button>)}</div>
+          <p className="small-note">Target {preset.target}% utilization after expansion. Choose a preset to enable all three rules, then adjust as needed.</p>
+          <label><input type="checkbox" checked={rent} onChange={e=>setRent(e.target.checked)}/> Add serving capacity above {preset.busy}% projected load</label>
+          <label><input type="checkbox" checked={release} onChange={e=>setRelease(e.target.checked)}/> Return unused rentals after {preset.wait} weeks below {preset.release}%</label>
           <label><input type="checkbox" checked={protect} onChange={e=>setProtect(e.target.checked)}/> Hold new trials on offers below 98% paid service</label>
           <div className="op-inputs"><label>Rental ceiling (CU)<input type="number" min="1" max="128" value={cap} onChange={e=>setCap(e.target.value)} /></label>
             <label>Cash reserve ($)<input type="number" min="0" max="10000000" value={cash} onChange={e=>setCash(e.target.value)} /></label></div>
@@ -114,11 +121,11 @@ export function AutomationPart({ game, offer, canAct, onQueue, plans }: Props & 
       </section>
       <section><h4>Capacity decision</h4>
         <p>{!queued && saved?.note.startsWith('Queued') ? 'Capacity plan withdrawn. Demand will be checked again next week.' : saved?.note ?? 'Rentals, serving allocations and signups remain under your control.'}</p>
-        <p>{formatUnits(fleet.cloudCU)} CU rented · {formatUnits(fleet.allocation.serving)} CU serving · {usage?.paidAccounts ? (weakestServiceBps(usage)/100).toFixed(1) + '% weakest paid plan' : 'No paid usage'}</p>
+        <p>{formatUnits(fleet.cloudCU)} CU rented · {formatUnits(fleet.allocation.serving)} CU serving · {paid.length ? (Math.min(...paid.map(u=>weakestServiceBps(u)))/100).toFixed(1) + '% weakest paid plan' : 'No paid usage'}</p>
         {queued && <p className="bottleneck">A capacity plan is in the queue. Withdraw it there to override the next change.</p>}
-        {signupHold(game, offer) && <p className="bottleneck">Trials held until paid service recovers. Your manual cap stays in place.</p>}
+        {held.length>0 && <p className="bottleneck">{held.map(p=>p.name).join(', ')} · Trials held until paid service recovers. Your manual cap stays in place.</p>}
         <p className="small-note">The forecast allows for one intake and memory. New rentals must leave the reserve after known bills. Other spending can still draw on that cash. Training and research allocations stay intact.</p>
-        {offer.kind === 'basic-chat' && <button type="button" className="offer-link-button" onClick={plans}>Automatic fallback · {offer.tierPolicy?.fallback ? 'On' : 'Set up in Plans'} →</button>}
+        <button type="button" className="offer-link-button" onClick={plans}>Review product plans and fallback →</button>
       </section>
     </div>
   </section>;

@@ -29,7 +29,7 @@ export class SimulationClient {
         }
         this.pending.delete(data.id);
         if (data.result?.accepted) this.retained = { id: data.id, state: data.result.state };
-        if (data.forecast) this.retained = { id: data.id, state: operation.state };
+        if (data.forecast || data.admissions) this.retained = { id: data.id, state: operation.state };
         operation.onReply(data);
       };
       this.worker.onerror = fail;

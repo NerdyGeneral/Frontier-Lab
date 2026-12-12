@@ -161,7 +161,7 @@ test('Offers is the registered screen for every old Offers panel and its deep li
   for (const heading of ['offers-all-heading', 'offers-new-heading', 'offers-appliances-heading']) assert.match(developerApi, new RegExp('<h3 id="' + heading + '" class="visually-hidden">'));
   assert.equal(developerApi.split('id="offers-selected"').length, 2, 'The chosen offer keeps its link target');
   const releaseDesk = render(game, { panel: 'release-desk' });
-  assert.match(releaseDesk, /data-offer-part="model"/); assert.match(releaseDesk, /aria-selected="true"[^>]*>Model</);
+  assert.match(releaseDesk, /data-offer-part="model"/); assert.match(releaseDesk, /aria-selected="true"[^>]*>Models</);
   assert.equal(openOffersTab(releaseDesk), 'offers-all');
   assert.equal(openOffersTab(render(game)), 'offers-all', 'A plain visit opens All offers');
   // With no offer to release, the release desk opens Private appliances, whose content shows without a second click.
@@ -189,8 +189,8 @@ test('the all-offers table lists every Chat and API offer with model, price, acc
   }
   assert.equal(openOffersTab(html), 'offers-all');
   assert.equal(screenTabLabels(html).length, 3);
-  assert.equal((html.split('id="offers-selected"')[1].match(/role="tab"/g) ?? []).length, 10, 'the open offer includes profit, retention and automation');
-  assert.equal((html.match(/role="tab"/g) ?? []).length, 13, 'three screen tabs and ten offer views, with no other tab sets');
+  assert.equal((html.split('id="offers-selected"')[1].match(/role="tab"/g) ?? []).length, 5, 'five primary product views');
+  assert.equal((html.match(/role="tab"/g) ?? []).length, 8, 'three screen tabs and five offer views, with no other tab sets');
   assert.doesNotMatch(html, /Model slot|Release desk/);
   assertNoShortSelects(ownParts(html));
   assert.equal(canonicalStateHash(game), before);
@@ -202,9 +202,9 @@ test('Overview names the growth limit with its numbers, an action and the demand
   assert.equal(growth.nextWeek.binding, 'reach');
   const reach = growth.limits.find(limit => limit.id === 'reach')!;
   const overview = text(html.slice(html.indexOf('data-offer-part="overview"')));
-  assert.ok(overview.includes(`Growth limited by Reach · up to ${reach.trialsPerWeek} prospective trials (${growth.lastWeek.trials} admitted last week)`));
+  assert.ok(overview.includes(`Growth factors Reach · up to ${reach.trialsPerWeek} prospective trials (${growth.lastWeek.trials} admitted last week)`));
   assert.ok(overview.includes(`Hire one commercial staff member to reach up to ${reach.fix!.liftsTrialsPerWeek} more shoppers a week`));
-  for (const label of ['Trials already queued', 'New trial demand', 'Spare trial slots', '2 weeks', '4 weeks', '8 weeks']) assert.ok(overview.includes(label));
+  for (const label of ['Trials already queued', 'Potential shoppers', 'Expected trials · W', 'Spare trial slots', '2 weeks', '4 weeks', '8 weeks']) assert.ok(overview.includes(label));
   assert.doesNotMatch(overview, /Cheapest fix/);
   assert.match(html, /<button[^>]*class="offer-link-button"[^>]*>Hire commercial staff<\/button>/);
   const demand = getOfferDemandBreakdown(game, productId, CONTENT)!;
@@ -232,7 +232,7 @@ test('Change model compares the current and candidate models and offers Swap now
   assert.match(html, new RegExp(`aria-pressed="true"[^>]*>${candidate.name}<`));
   // Side by side: skills, behaviour, cost, memory, gates and demand per segment.
   assert.match(body, new RegExp(`${current.name} now versus ${candidate.name}`));
-  for (const measure of ['Conversation', 'Reliability', 'Confident errors', 'False refusals', 'Serving work per 1,000 requests', 'Resident memory', 'Trials a week · Casual', 'Trials a week · Regular'])
+  for (const measure of ['Conversation', 'Reliability', 'Confident errors', 'False refusals', 'Serving work per 1,000 requests', 'Resident memory', 'Initial interest · Casual', 'Initial interest · Regular'])
     assert.match(body, new RegExp(measure));
   assert.match(html, /aria-label="Release gates"/);
   const swap = action('Swap to ' + candidate.name), rollout = action('Roll out ' + candidate.name + ' safely');
@@ -275,7 +275,7 @@ test('Plans contains pricing and service controls, separate from Settings and Bi
   const chat = ownOffer(game, 'basic-chat'), terms = getProductView(game, chat.id, CONTENT).contract;
   let html = render(game, { intent: { kind: 'task', task: 'manage-basic-chat' } }), body = text(html);
   for (const heading of ['Manage prices and signups in Plans', 'Pause or retire', 'Offer and customer needs', 'Audience', 'Runtime guardrails']) assert.match(body, new RegExp(heading));
-  assert.match(html, /<button type="button" role="tab"[^>]*>Billing<\/button>/, 'Billing is one of the open offer’s views');
+  assert.match(html, /<button type="button" role="tab"[^>]*>Financials<\/button>/, 'Financials is one of the open offer’s views');
   const billing = renderToStaticMarkup(<screen.OfferBillingPart game={game} view={getGameView(game)} canAct onQueue={noAction} offerId={chat.id} onOpenPanel={noAction} />);
   assert.match(billing, /data-offer-part="billing"/); assert.match(text(billing), /Invoice history/);
   assert.doesNotMatch(billing, /role="tablist"/, 'Billing has no row of tabs of its own');

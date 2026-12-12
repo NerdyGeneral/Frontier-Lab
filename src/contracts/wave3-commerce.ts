@@ -60,7 +60,7 @@ export interface RenewalBid {
   modelId: string;
   expanded: boolean;
   dedicated: boolean;
-  adjustment: -5 | 0 | 5 | 10;
+  adjustment: -5 | 0 | 5 | 10 | 15;
 }
 export interface CommercialContract extends CommercialServiceTerms {
   /** Larger delivery scope. Earlier saves and ordinary agreements omit this flag. */

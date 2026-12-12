@@ -24,6 +24,7 @@ import { parseFixed, parseWhole } from './components';
 import { getGameSectionVisibility } from './guide-links';
 import { NextWeekReports, nextWeekWarnings } from './next-week-forecast';
 import type { NextWeekReportTab } from './next-week-forecast';
+import { AutomationPart } from './offer-operations';
 import { ScreenTabs, screenPanel, useScreenTab } from './screen-tabs';
 import { useTabForHashLinks } from './screen-tab-links';
 import { useStudioCommandFlow, useStudioEntryTask, useStudioLaunchSelection, useStudioTaskActions } from './studio-interaction-context';
@@ -32,14 +33,15 @@ import type { StudioSectionScreenProps } from './studio-section-screens';
 
 /** The parts of the Capacity screen. Each is one tab and keeps its own anchor id; the old
  * panel ids that this screen replaced open the matching tab. */
-export type CapacityPart = 'now' | 'change' | 'staff' | 'forecast' | 'costs' | 'sell';
+export type CapacityPart = 'automation' | 'now' | 'change' | 'staff' | 'forecast' | 'costs' | 'sell';
 export const CAPACITY_PART_IDS: Readonly<Record<CapacityPart, string>> = {
-  now: 'compute', change: 'capacity-change', staff: 'capacity-staff', forecast: 'capacity-forecast', costs: 'compute-costs', sell: 'cloud-sales',
+  automation:'capacity-automation', now: 'compute', change: 'capacity-change', staff: 'capacity-staff', forecast: 'capacity-forecast', costs: 'compute-costs', sell: 'cloud-sales',
 };
 /** The row of tabs, left to right. `title` is the part's full heading, read out by screen readers. */
 export const CAPACITY_TABS: readonly { id: CapacityPart; label: string; title: string }[] = [
   { id: 'now', label: 'Now and next week', title: 'Now and next week' },
   { id: 'change', label: 'Change capacity', title: 'Change capacity and allocation' },
+  { id:'automation',label:'Automation',title:'Operating rules' },
   { id: 'forecast', label: 'Forecast', title: 'Forecast' },
   { id: 'costs', label: 'Costs', title: 'Costs' },
   { id: 'sell', label: 'Sell spare capacity', title: 'Sell spare capacity' },
@@ -343,7 +345,7 @@ function HardwareDetails({ game }: { game: GameState }) {
 
 /** Operations → Capacity: one row of tabs. Status now and next week, the one form that rents and
  * allocates compute, then the forecast, costs, cloud sales and the operations staff who run owned hardware. */
-export function CapacityScreen({ game, view, canAct, onQueue, paused, requestedPanel, intent, requestId, onOpenPanel, onApplyPlan, onWithdraw }: StudioSectionScreenProps) {
+export function CapacityScreen({ game, automation, view, canAct, onQueue, paused, requestedPanel, intent, requestId, onOpenPanel, onApplyPlan, onWithdraw }: StudioSectionScreenProps) {
   const entryTask = useStudioEntryTask() as StudioTaskId | null;
   const actions = useStudioTaskActions();
   const launch = useStudioLaunchSelection();
@@ -352,7 +354,7 @@ export function CapacityScreen({ game, view, canAct, onQueue, paused, requestedP
   const reportsLock = getStudioPanelLock('capacity-forecast', sections), salesLock = getStudioPanelLock('cloud-sales', sections);
   const rootRef = useRef<HTMLDivElement>(null);
   const intentTask = intent?.kind === 'task' ? intent.task : null;
-  const part = capacityPartFor(requestedPanel, intentTask ?? entryTask);
+  const part = automation ? 'automation' : capacityPartFor(requestedPanel, intentTask ?? entryTask);
   const hireOperations = () => actions?.hireStaff ? actions.hireStaff('infrastructure', status.limit.kind === 'operations' ? status.limit.sentence : undefined) : onOpenPanel('people');
   // A panel id, deep link or task opens its tab, also when the same one is asked for again.
   const tabs = CAPACITY_TABS.filter(item => item.id !== 'staff' || status.operations);
@@ -381,6 +383,7 @@ export function CapacityScreen({ game, view, canAct, onQueue, paused, requestedP
     {part_('now', <><CapacityNow status={status} week={game.week} onHireOperations={hireOperations} onOpenPanel={onOpenPanel} /><HardwareDetails game={game} /></>)}
     {part_('change', <>{launch?.offerDraft && <div className="studio-journey-actions"><button type="button" className="studio-surface-button" onClick={() => onOpenPanel('product')}>Back to Basic Chat draft</button></div>}
       <CapacityChange game={game} canAct={canAct} paused={paused} onApplyPlan={onApplyPlan} onWithdraw={onWithdraw} /></>)}
+    {part_('automation', tab==='automation' && <AutomationPart key={JSON.stringify(game.slices.products.operatingRules??null)} game={game} canAct={canAct} onQueue={onQueue} plans={()=>onOpenPanel('product')} />)}
     {part_('forecast', reportsLock ? <p className="planned-note">{reportsLock}</p> : <CapacityForecastSection game={game} canAct={canAct} onQueue={onQueue} />)}
     {part_('costs', reportsLock ? <p className="planned-note">{reportsLock}</p> : <CapacityCostsSection game={game} canAct={canAct} onQueue={onQueue} />)}
     {part_('sell', salesLock ? <p className="planned-note">{salesLock}</p> : <CloudSalesSection game={game} canAct={canAct} onQueue={onQueue} />)}

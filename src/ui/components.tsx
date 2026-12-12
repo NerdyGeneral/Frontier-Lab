@@ -107,6 +107,9 @@ export function commandLabel(payload: CommandPayload): string {
     case 'cancel_research_experiment': return 'Cancel research experiment';
     case 'deploy_product': return payload.productKind === 'developer-api' ? 'Deploy Developer API' : payload.productKind === 'business-docs' ? 'Deploy Business Documents' : 'Deploy Basic Chat';
     case 'set_product_terms': return 'Change product terms';
+    case 'fund_distribution': return 'Fund distribution';
+    case 'set_market_strategy': return 'Set commercial strategy';
+    case 'schedule_transition': return payload.weeks ? payload.to ? 'Schedule migration' : 'Schedule retirement' : 'Cancel retirement';
     case 'set_operating_rules': return payload.rules ? 'Update operating rules' : 'Disable operating rules';
     case 'win_back': return 'Invite former customers back';
     case 'set_offer_access': return 'Change trial and Starter limits';
@@ -300,7 +303,9 @@ function actionKey(payload: CommandPayload): string {
     case 'set_prepared_release_paused': case 'discard_prepared_release': case 'promote_prepared_release': case 'start_release_rollback': return payload.kind + ':' + payload.releaseId;
     case 'set_product_strategy':
     case 'accept_pilot_follow_on':
+    case 'fund_distribution': case 'set_market_strategy':
     case 'set_operating_rules': return payload.kind;
+    case 'schedule_transition':
     case 'win_back':
     case 'set_offer_access':
     case 'set_product_terms':

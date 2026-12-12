@@ -1,3 +1,5 @@
+import { settleTransitions, recordQuarter } from '../modules/company-strategy';
+import { enterVacantMarket } from './wave2-state';
 import { planCapacity } from '../modules/operating-rules';
 import { initializeMarketOpportunities } from '../modules/market-opportunities';
 import { withCurrentStudioTrainingPayload } from '../modules/model-design';
@@ -473,6 +475,10 @@ function runWeek(state: GameState, content: GameContent, modules: readonly Domai
     catch (error) { throw failedIn(error, 'lab', 'plan'); }
     try { advanceSafeRollouts(next, content, command => assessCommand(next, command, content, modules), (companyId, message) => { if (companyId === next.playerCompanyId) event(next, 'project', message); }); }
     catch (error) { throw failedIn(error, 'products', 'plan'); }
+    settleTransitions(next,content,message=>event(next,'market',message));
+    recordQuarter(state,next,message=>event(next,'market',message));
+    const entry = enterVacantMarket(next, content);
+    if (entry) event(next, 'market', entry);
     planCapacity(next, content, command => assessCommand(next, command, content, modules));
     const newlyPosted = next.slices.company.ledger.filter(f => !Object.hasOwn(state.slices.company.postedFacts, f.id));
     next.lastTick = { week: next.week, phases, chargedCents: newlyPosted.filter(f => f.kind === 'expense').reduce((a, f) => a + f.amountCents, 0), receivedCents: newlyPosted.filter(f => f.kind === 'receipt').reduce((a, f) => a + f.amountCents, 0), scheduledCount: next.scheduled.length };

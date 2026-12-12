@@ -16,6 +16,7 @@ import type { CampaignOrigin } from '../contracts/wave4-campaign';
 import { CampaignOriginPicker } from './campaign-origin-picker';
 import { CONTENT } from '../content/catalog';
 import type { CommandPayload, DiagnosticResult, GameState } from '../contracts/types';
+import { freezeDeep } from '../core/canonical';
 import { advanceWeek, BrowserClock, canonicalStateHash, createInitialState, formatMoney, getGameView, runDiagnostics, submitCommand, SnapshotTooLargeError, assertSnapshotCapacity, withdrawQueuedCommand } from '../core/index';
 import {
   browserOldSaveNotice, browserRecoveryOptions, dismissBrowserOldSaveNotice, openBrowserSession, readBrowserRecovery,
@@ -125,6 +126,9 @@ export default function FrontierLab() {
 
   const commit = useCallback((next: GameState) => {
     const sameWeek = next.week === gameRef.current.week;
+    // The worker boundary returns a mutable graph. Publish one immutable revision
+    // so product, market and capacity selectors can share results across views.
+    freezeDeep(next);
     gameRef.current = next;
     observeResults(next);
     setGame(next);

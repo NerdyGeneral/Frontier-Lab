@@ -94,17 +94,19 @@ const NON_PLAIN_CLONE = Symbol();
 // Only graphs copied here have both a plain prototype and immutable descendants.
 // Object.freeze alone is insufficient, e.g. a frozen Date can still be changed.
 const plainCopies = new WeakSet<object>();
+export const isImmutableCopy = (value: object) => plainCopies.has(value);
 
 /** Copy and freeze an already owned graph of plain records in one traversal.
  * The caller can use native structured cloning for objects with internal state. */
 export function cloneFrozenPlain<T extends object>(value: T): Readonly<T> | undefined {
   if (plainCopies.has(value)) return value;
   const copies = new WeakMap<object, object>();
-  const copy = (source: unknown): unknown => {
+  const copy = (source: unknown, depth = 0): unknown => {
     if (source === null || typeof source !== 'object') {
       if (typeof source === 'symbol' || typeof source === 'function') throw NON_PLAIN_CLONE;
       return source;
     }
+    if (depth<=2 && plainCopies.has(source)) return source;
     const previous = copies.get(source);
     if (previous) return previous;
     const array = Array.isArray(source);
@@ -114,9 +116,10 @@ export function cloneFrozenPlain<T extends object>(value: T): Readonly<T> | unde
     copies.set(source, result);
     for (const key of Object.keys(source)) {
       if (key === '__proto__') throw NON_PLAIN_CLONE;
-      result[key] = copy((source as Record<string, unknown>)[key]);
+      result[key] = copy((source as Record<string, unknown>)[key],depth+1);
     }
     Object.freeze(result);
+    if (depth<=2) plainCopies.add(result);
     deepFrozen.add(result);
     return result;
   };

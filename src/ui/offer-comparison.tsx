@@ -15,7 +15,7 @@ import type { PanelProps } from './panels';
 type Mode = 'draft' | 'reallocate' | 'rent' | 'terms' | 'model' | 'signups';
 type Comparison = Awaited<ReturnType<typeof compareOfferChange>>;
 
-export function OfferComparison({ game, offer, canAct, onQueue, draft, title, payback }: Pick<PanelProps, 'game' | 'canAct' | 'onQueue'> & { offer: ProductOffer; draft?: CommandPayload | null; title?: string; payback?: boolean }) {
+export function OfferComparison({ game, offer, canAct, onQueue, draft, title, payback, expanded }: Pick<PanelProps, 'game' | 'canAct' | 'onQueue'> & { offer: ProductOffer; draft?: CommandPayload | null; title?: string; payback?: boolean; expanded?: boolean }) {
   const pro = game.slices.products.contracts[offer.contractId];
   const servingModel = game.slices.products.deployments[offer.deploymentId].modelId;
   const [mode, setMode] = useState<Mode>(payback ? 'model' : draft !== undefined ? 'draft' : 'reallocate');
@@ -69,7 +69,7 @@ export function OfferComparison({ game, offer, canAct, onQueue, draft, title, pa
       .finally(() => { if (pending.current === controller) { pending.current = null; } });
   }
 
-  return <details className="offer-more offer-compare">
+  return <details className="offer-more offer-compare" open={expanded}>
     <summary>{payback ? 'Estimate model payback' : mode === 'draft' ? title ?? 'Compare these plan settings' : 'Compare an offer change'}</summary>
     <div className="forecast-controls">
     {mode !== 'draft' && <>

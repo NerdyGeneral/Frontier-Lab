@@ -198,12 +198,12 @@ test('Capacity is one row of tabs with every part mounted, and each old panel id
   const html = renderScreen(game);
   assert.match(html, /<h2>Capacity<\/h2>/);
   const order = [...html.matchAll(/data-capacity-part="([a-z]+)"/g)].map(match => match[1]);
-  assert.deepEqual(order, ['now', 'change', 'forecast', 'costs', 'sell'], 'a new lab owns no hardware, so the operations part is absent');
+  assert.deepEqual(order, ['now', 'change', 'automation', 'forecast', 'costs', 'sell'], 'a new lab owns no hardware, so the operations part is absent');
   assert.equal((html.match(/role="tablist"/g) ?? []).length, 1, 'one row of tabs, with no tabs inside a tab');
   assert.ok(html.indexOf('<h2>Capacity</h2>') < html.indexOf('role="tablist"') && html.indexOf('role="tablist"') < html.indexOf('data-capacity-part="now"'), 'the tabs sit under the heading, above the parts');
-  assert.deepEqual(tabRow(html), ['*Now and next week', 'Change capacity', 'Forecast', 'Costs', 'Sell spare capacity'], 'plain navigation opens the first tab');
+  assert.deepEqual(tabRow(html), ['*Now and next week', 'Change capacity', 'Automation', 'Forecast', 'Costs', 'Sell spare capacity'], 'plain navigation opens the first tab');
   assert.deepEqual(openParts(html), ['now'], 'the other parts stay mounted behind their tabs');
-  assert.deepEqual(CAPACITY_TABS.map(tab => tab.id), ['now', 'change', 'forecast', 'costs', 'sell', 'staff']);
+  assert.deepEqual(CAPACITY_TABS.map(tab => tab.id), ['now', 'change', 'automation', 'forecast', 'costs', 'sell', 'staff']);
   for (const tab of CAPACITY_TABS.filter(item => item.id !== 'staff')) {
     const id = CAPACITY_PART_IDS[tab.id];
     assert.match(html, new RegExp('role="tab" id="' + id + '-tab"[^>]*aria-controls="' + id + '"'), tab.id + ' tab opens its part');
@@ -236,7 +236,7 @@ test('Capacity is one row of tabs with every part mounted, and each old panel id
     assert.match(requested, new RegExp('id="' + CAPACITY_PART_IDS[part] + '"[^>]*data-capacity-part="' + part + '" data-requested="true"'), hash);
     assert.deepEqual(openParts(requested), [part], hash + ' opens only its own part');
     assert.deepEqual(tabRow(requested).filter(label => label.startsWith('*')), ['*' + CAPACITY_TABS.find(tab => tab.id === part)!.label], hash + ' selects its tab');
-    assert.equal([...requested.matchAll(/data-capacity-part="/g)].length, 5, hash + ' keeps every part mounted');
+    assert.equal([...requested.matchAll(/data-capacity-part="/g)].length, 6, hash + ' keeps every part mounted');
   }
   // A task opens its tab the same way.
   for (const [task, part] of [['rent-compute', 'change'], ['cloud-sale', 'sell'], ['compute-cost-decision', 'costs'], ['forecast-decision', 'forecast']] as const) {
@@ -260,7 +260,7 @@ test('when operations staff bind, the screen says how much they cover and what o
   assert.match(visible, /What limits you now: Operations staff cover [\d.,]+ of [\d.,]+ owned CU: one more operations hire covers [\d.,]+ CU more/);
   assert.match(visible, /Hire operations staff in Team/);
   assert.match(html, /data-capacity-part="staff"/);
-  assert.deepEqual(tabRow(html), ['*Now and next week', 'Change capacity', 'Forecast', 'Costs', 'Sell spare capacity', 'Operations staff'], 'owned hardware adds the Operations staff tab');
+  assert.deepEqual(tabRow(html), ['*Now and next week', 'Change capacity', 'Automation', 'Forecast', 'Costs', 'Sell spare capacity', 'Operations staff'], 'owned hardware adds the Operations staff tab');
   assert.match(html, /<section class="capacity-part" id="capacity-staff" role="tabpanel" aria-labelledby="capacity-staff-tab" hidden=""/);
   assert.match(visible, /Owned racks need [\d.,]+ Operations points a week to run/);
   assert.match(visible, /Hardware groups: \d+ connected pools?/);

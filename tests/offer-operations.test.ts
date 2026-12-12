@@ -1,3 +1,5 @@
+import { planRivals } from '../src/modules/rivals';
+import { serviceFit } from '../src/modules/service-fit';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CONTENT } from '../src/content/catalog';
@@ -113,4 +115,108 @@ test('outreach uses real exits, one paid campaign, capped trials and a four-week
   lab.step();
   assert.equal(productProfit(lab.state, lab.offers()[0])!.outreach, 0);
   assert.equal(lab.state.slices.markets.trials.some(t => t.winBack), false);
+});
+
+test('a migration closes intake, locks the old terms and moves live accounts after notice', () => {
+  const lab=start();
+  const source=lab.offers()[0];
+  lab.queue({kind:'deploy_product',name:'Next Chat',modelId:source.publicModelId!,priceCents:1100,allowance:100});
+  lab.queue({kind:'set_cloud_capacity',cu:16*U});
+  lab.queue({kind:'allocate_compute',serving:16*U,development:0,research:0});
+  lab.until(()=>lab.offers().filter(p=>p.status==='active').length===2,8);
+  const to=lab.offers().find(p=>p.id!==source.id)!;
+  lab.step(3);
+  lab.queue({kind:'schedule_transition',productId:source.id,to:to.id,weeks:4});
+  lab.step();
+  const active=lab.state.slices.products.offers[source.id];
+  assert.equal(signupsOpen(lab.state,active),false);
+  assert.equal(previewCommand(lab.state,{kind:'set_product_terms',productId:source.id,priceCents:1350,allowance:100}).accepted,false);
+  const resume=deserializeState(serializeState(lab.state));
+  assert.ok(resume.ok,resume.ok?'':resume.error);
+  assert.ok(lab.state.slices.markets.cohorts.some(c=>c.productId===source.id));
+  lab.step(3);
+  const {products,markets}=lab.state.slices;
+  assert.equal(products.offers[source.id].retiredWeek,lab.week,products.offers[source.id].transition?.hold);
+  assert.ok(markets.cohorts.every(c=>c.productId!==source.id));
+  assert.ok(markets.cohorts.some(c=>c.productId===to.id && c.id.startsWith('move-')));
+  assert.ok(deserializeState(serializeState(lab.state)).ok);
+});
+
+test('a notice can be withdrawn or end subscriptions with the old product archived',()=>{
+  const lab=start(), productId=lab.offers()[0].id;
+  const order={kind:'schedule_transition',productId,to:null,weeks:4} as const;
+  lab.queue(order); lab.step();
+  lab.queue({...order,weeks:0}); lab.step();
+  assert.ok(signupsOpen(lab.state,lab.offers()[0]));
+  lab.step(2);
+  lab.queue(order); lab.step(4);
+  assert.equal(lab.offers()[0].retiredWeek,lab.week);
+  assert.ok(lab.state.slices.markets.cohorts.every(c=>c.productId!==productId));
+  assert.ok(deserializeState(serializeState(lab.state)).ok);
+});
+
+test('reports pay objectives on full quarters only and distribution is billed once',()=>{
+  const lab=start();
+  lab.autoCapacity=true;
+  lab.queue({kind:'set_market_strategy',position:'affordability',goal:'service'});
+  lab.until(()=>!!lab.state.slices.products.strategy?.history.some(r=>r.goal==='service'&&r.eligible),26);
+  const policy=lab.state.slices.products.strategy!;
+  const q=policy.history[0];
+  assert.equal(q.to-q.from,12);
+  assert.equal(q.earned,true,JSON.stringify(q));
+  assert.equal(policy.rewardUntil,lab.week+13);
+  lab.until(()=>lab.company.earnedRevenueCents>=10000000&&lab.cash>=3000000,140);
+  lab.queue({kind:'fund_distribution'}); lab.step();
+  assert.equal(lab.state.slices.products.strategy?.outreachUntil,lab.week+25);
+  assert.equal(previewCommand(lab.state,{kind:'fund_distribution'}).accepted,false);
+  assert.ok(lab.state.slices.company.ledger.some(f=>f.id.startsWith('distribution:')&&f.amountCents===2500000));
+  assert.ok(deserializeState(serializeState(lab.state)).ok);
+  const broken=structuredClone(lab.state);
+  broken.slices.products.strategy!.history[0].serviceWeeks=15;
+  assert.throws(()=>assertWave2MarketState(broken,CONTENT),/quarterly/);
+});
+
+test('an expensive candidate cannot fit and a live failed launch triggers a paid rollback',()=>{
+  const s=structuredClone(initial), id='rival-atlas';
+  const {markets,products,models}=s.slices;
+  const offer=products.offers[id+'-product'], deployment=products.deployments[offer.deploymentId];
+  const original=deployment.modelId;
+  const candidate='oversize-model';
+  models.versions[candidate]={...models.versions[original],id:candidate,residentMU:120*U};
+  const fit=serviceFit(s,offer,candidate);
+  assert.ok(!fit.fits && fit.memory<fit.requiredMU);
+  // Inject a bad live rollout for the planning phase only.
+  deployment.modelId=candidate;
+  offer.publicModelId=candidate;
+  products.lastUsage[offer.id].fulfillmentBps=0;
+  markets.rivals[id].serviceReview={previous:original,candidate,start:s.week-1,paid:100,revenue:100000};
+  s.queuedCommands=s.queuedCommands.filter(c=>c.companyId!==id);
+  const next=planRivals(s,{week:s.week,phase:'plan',content:CONTENT,facts:[],resources:{requests:[],staffGrants:[],computeGrants:[]},random:{draw:()=>0}});
+  const rollback=next.commands?.find(c=>c.companyId===id);
+  assert.deepEqual(rollback?.payload,{kind:'upgrade_product',productId:offer.id,modelId:original});
+  assert.equal(next.updates?.markets?.rivals[id].avoid?.modelId,candidate);
+  assert.equal(deployment.modelId,candidate,'Recovery must pass through the normal command queue');
+});
+
+test('player discounts enter the quarter report and profitable rivals can counter once',()=>{
+  const lab=start(), p=lab.offers()[0];
+  lab.queue({kind:'set_product_terms',productId:p.id,priceCents:700,allowance:100});
+  lab.step();
+  const s=structuredClone(lab.state), id='rival-atlas';
+  assert.equal(s.slices.products.offers[p.id].lastPriceCutWeek,s.week);
+  assert.ok(s.slices.products.strategy?.current?.events.some(e=>e.includes('cut the price')));
+  const rival=s.slices.markets.rivals[id], offer=s.slices.products.offers[id+'-product'];
+  s.queuedCommands=s.queuedCommands.filter(c=>c.companyId!==id);
+  rival.nextPlanWeek=s.week;
+  rival.lastPriceWeek=0;
+  const u=s.slices.products.lastUsage[offer.id];
+  u.fulfillmentBps=10000;
+  s.slices.company.companies[id].lastWeek.revenueCents=u.billedCents=3000000;
+  const f=s.slices.compute.fleets[id];
+  f.cloudCU=40*U; f.allocation={serving:30*U,research:3*U,development:7*U};
+  const next=planRivals(s,{week:s.week,phase:'plan',content:CONTENT,facts:[],resources:{requests:[],staffGrants:[],computeGrants:[]},random:{draw:()=>0}});
+  const response=next.commands?.find(c=>c.companyId===id)?.payload;
+  assert.ok(response?.kind==='set_product_terms',JSON.stringify(response));
+  assert.ok(response.priceCents<s.slices.products.contracts[offer.contractId].weeklyPriceCents);
+  assert.equal(next.updates?.markets?.rivals[id].lastPriceWeek,s.week);
 });

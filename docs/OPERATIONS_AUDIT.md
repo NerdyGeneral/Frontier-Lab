@@ -1,5 +1,7 @@
 # Frontier Lab alpha.16 · Operations and campaign balance
 
+This report describes the earlier rules at `1ea5873`. See [the latest campaign results](CONSOLIDATION_AUDIT.md) for the current presets and rival behavior.
+
 ## Findings
 
 **Premium Chat led all six long campaigns.** The medium model at $30 for 200 requests finished Week 520 with $5.35–5.71 million in net cash growth. The API path needed the most rented compute and the most player commands at the median. The contract path used the least rented compute and earned less than Premium Chat. The Week 52 and 104 figures for the three research paths reflect the same opening strategy.

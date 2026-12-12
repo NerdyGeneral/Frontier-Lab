@@ -1,6 +1,7 @@
 import { RESOURCE_SCALE as U, type GameState, type GameContent, type GameCommand, type Rejection } from '../contracts/types';
 import { getKnownWeeklyBaseCost, reservedCash } from '../core/selectors';
 import { formatMoney, formatUnits } from '../core/math';
+import { PRESETS } from '../contracts/operations';
 import { commercialCapacityRequests } from './business';
 import { signupsOpen } from './customer-retention';
 import { getOfferDemandBreakdown } from './offer-insights';
@@ -41,15 +42,16 @@ export function planCapacity(state: GameState, content: GameContent, assess: (co
   const required = Math.max(fleet.lastWork.serving, requests.reduce((sum, r) => sum + Math.ceil(r.normalizedWorkCUw * (1 + (r.headroomBps ?? 0) / 10000)), intake));
   const memory = Math.max(fleet.lastReservedMemoryMU, requests.reduce((sum,r) => sum + r.memoryMU, sessions));
   const memoryFloor = Math.ceil(Math.max(0, memory - (fleet.memoryMU - 2 * fleet.cloudCU)) / (2 * U)) * U;
-  const busy = required > serving * .9 || memoryFloor > fleet.cloudCU;
+  const preset=PRESETS[rules.preset ?? 'balanced'];
+  const busy = required > serving * preset.busy/100 || memoryFloor > fleet.cloudCU;
   const short = Object.values(state.slices.products.offers).some(p => {
     const u = state.slices.products.lastUsage[p.id];
     return p.companyId === id && p.status === 'active' && u?.paidAccounts && weakestServiceBps(u) < 9800;
   });
-  rules.quiet = !short && !busy && required < serving * .6 ? Math.min(3, rules.quiet + 1) : 0;
+  rules.quiet = !short && !busy && required < serving * preset.release/100 ? Math.min(3, rules.quiet + 1) : 0;
   const free = Math.max(0, fleet.cloudCU + fleet.ownedCU - research - development);
   let target = serving, cloud = fleet.cloudCU;
-  const desired = Math.ceil(required / (.82 * U)) * U;
+  const desired = Math.ceil(required / (preset.target/100 * U)) * U;
   if (rules.rent && busy) {
     const headroom = company.cashCents - reservedCash(state) - getKnownWeeklyBaseCost(state, content) - rules.reserveCents;
     const affordable = Math.max(0, Math.floor(headroom / content.opening.rentCentsPerCUWeek)) * U;
@@ -58,14 +60,14 @@ export function planCapacity(state: GameState, content: GameContent, assess: (co
     cloud += increase;
     target = Math.max(serving, Math.min(desired, free + increase));
     if (target === serving && !increase) return waiting(affordable < U ? 'Cash reserve protects the next base bill. No extra rental.' : 'At the rental ceiling. Review serving demand.');
-  } else if (rules.release && rules.quiet === 3 && cloud >= U) {
+  } else if (rules.release && rules.quiet >= preset.wait && cloud >= U) {
     // Do not give up capacity assigned to training, research or private service.
     const floor = Math.max(desired, requests.length ? U : 0);
     const release = Math.max(0, Math.min(cloud - memoryFloor, Math.floor((free - floor) / U) * U));
     if (release < U) return waiting('Keeping the remaining compute for workloads and memory.');
     target = Math.min(serving, free - release);
     cloud -= release;
-  } else return waiting(rules.quiet && rules.release ? 'Low serving demand for ' + rules.quiet + ' of 3 weeks.' : 'Watching serving demand and connected memory.');
+  } else return waiting(rules.quiet && rules.release ? 'Low serving demand for ' + rules.quiet + ' of ' + preset.wait + ' weeks.' : 'Watching serving demand and connected memory.');
   const rent = { kind: 'set_cloud_capacity' as const, cu: cloud };
   const allocation = { kind: 'allocate_compute' as const, serving: target, development, research };
   const commands = [...(cloud > fleet.cloudCU ? [rent] : []), ...(target !== serving ? [allocation] : []), ...(cloud < fleet.cloudCU ? [rent] : [])];

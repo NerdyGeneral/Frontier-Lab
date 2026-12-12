@@ -229,7 +229,7 @@ export function renewalQuote(state: Readonly<GameState>, c: CommercialContract, 
     const reputation = state.slices.markets.companyTrustBps[id] ?? 5000;
     return [{ name: company.name, cents: mulDiv(base, 92 + Math.floor(reputation / 1000), 100) }];
   }).sort((a,b) => a.cents - b.cents)[0];
-  const premiumRoom = average >= 9950 ? (c.termIndex > 1 ? 10 : 5) : 0;
+  const premiumRoom = average >= 9950 ? (c.termIndex >= 3 ? 15 : c.termIndex > 1 ? 10 : 5) : 0;
   const ceiling = Math.min(mulDiv(base, 100 + premiumRoom, 100), competing ? mulDiv(competing.cents, 108, 100) : Infinity);
   const maximum = businessConductPrice(ceiling, premium, premium?.alignmentBps ?? null);
   const reason = c.status !== 'active' || c.termWeeksServed < 4 ? 'Deliver four weeks of service before negotiating.'
@@ -277,7 +277,7 @@ export function validateBusinessCommand(state: Readonly<GameState>, command: Gam
       return rejection('ALREADY_ACTIVE', 'This customer already has a pending offer.');
     if (p.bid === null) return c.proposal ? undefined : rejection('NOT_READY', 'There is no offer to withdraw.');
     if (!p.bid || Object.keys(p.bid).length !== 4 || typeof p.bid.expanded !== 'boolean' || typeof p.bid.dedicated !== 'boolean'
-      || ![-5,0,5,10].includes(p.bid.adjustment) || typeof p.bid.modelId !== 'string') return rejection('INVALID_COMMAND', 'Choose valid pricing, support and model terms.');
+      || ![-5,0,5,10,15].includes(p.bid.adjustment) || typeof p.bid.modelId !== 'string') return rejection('INVALID_COMMAND', 'Choose valid pricing, support and model terms.');
     const price = renewalQuote(state, c, p.bid, content);
     if (price.reason) return rejection('NOT_READY', price.reason);
     return renewalAdmission(state, c, price, content, admission);
@@ -406,7 +406,7 @@ function signatureFacts(state: Readonly<GameState>, contract: CommercialContract
 }
 
 export function businessCommit(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
-  const products = structuredClone(state.slices.products), messages: NonNullable<DomainResult['messages']> = [];
+  const products = weeklyProducts(state), messages: NonNullable<DomainResult['messages']> = [];
   messages.push(...commitPrivateApplianceShipments(products, ctx.week));
   for (const installation of Object.values(products.retrievalInstalls)) if (installation.status === 'ready' && installation.readyWeek! <= ctx.week) {
     installation.status = 'active'; installation.lastBottleneck = 'The index is ready. Each served organization now needs Data points.';
@@ -425,7 +425,7 @@ export function businessCommit(state: Readonly<GameState>, ctx: ModuleContext): 
 /** Commands commit before reserve, so a renewal choice made during the final service week is timely. */
 export function businessTermBoundary(state: Readonly<GameState>, ctx: ModuleContext, admission: BusinessAdmissionContext = { standardRequests: [] }): DomainResult {
   const facts: NonNullable<DomainResult['facts']> = [];
-  const products = structuredClone(state.slices.products), messages: NonNullable<DomainResult['messages']> = [];
+  const products = weeklyProducts(state), messages: NonNullable<DomainResult['messages']> = [];
   for (const contract of Object.values(products.commercialContracts)) {
     if (contract.status === 'active' && contract.termEndsWeek! <= ctx.week) {
       const proposal = contract.proposal;
@@ -497,7 +497,7 @@ export function businessCredits(gross: number, serviceBps: number, slaBps: numbe
   return Math.min(gross, mulDiv(gross, 10000 - serviceBps, 10000, 'nearest') + (serviceBps < slaBps ? mulDiv(gross, slaPenaltyBps, 10000, 'nearest') : 0));
 }
 export function businessExecute(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
-  const products = structuredClone(state.slices.products);
+  const products = weeklyProducts(state);
   const staff = (id: string, role: 'ml' | 'data' | 'commercial') => ctx.resources.staffGrants.find(grant => grant.requestId === id)?.grants.find(grant => grant.role === role)?.staffWeeks ?? 0;
   for (const installation of Object.values(products.retrievalInstalls)) {
     if (installation.status === 'building') {
@@ -548,7 +548,7 @@ export function businessExecute(state: Readonly<GameState>, ctx: ModuleContext):
 }
 
 export function businessResolve(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
-  const products = structuredClone(state.slices.products), messages: NonNullable<DomainResult['messages']> = [];
+  const products = weeklyProducts(state), messages: NonNullable<DomainResult['messages']> = [];
   for (const installation of Object.values(products.retrievalInstalls)) if (installation.status === 'building' && installation.completedStaff === installation.requiredStaff) {
     installation.status = 'ready'; installation.readyWeek = ctx.week + 1; installation.lastBottleneck = '';
     messages.push({ category: 'project', companyId: installation.companyId, message: 'Retrieval installation completed. The index starts serving at the next weekly boundary.' });
@@ -567,7 +567,7 @@ export function businessResolve(state: Readonly<GameState>, ctx: ModuleContext):
 }
 
 export function businessSettle(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
-  const products: ProductsSlice = structuredClone(state.slices.products), facts: NonNullable<DomainResult['facts']> = [];
+  const products: ProductsSlice = weeklyProducts(state), facts: NonNullable<DomainResult['facts']> = [];
   facts.push(...settlePrivateAppliances(state, products, ctx));
   for (const contract of Object.values(products.commercialContracts)) {
     const usage = contract.lastUsage; if (!usage || usage.week !== ctx.week) continue;
@@ -586,3 +586,10 @@ export function businessSettle(state: Readonly<GameState>, ctx: ModuleContext): 
 }
 
 export function isCommerceCommand(payload: CommandPayload): boolean { return (COMMERCE_COMMANDS as readonly string[]).includes(payload.kind); }
+
+// Weekly phases append invoices. Closed receipts are immutable and never
+// edited in place, even when history is trimmed at the end of settlement.
+function weeklyProducts(state:Readonly<GameState>):ProductsSlice {
+  const {invoices,commercialInvoices,...active}=state.slices.products;
+  return {...structuredClone(active),invoices:[...invoices],commercialInvoices:[...commercialInvoices]};
+}

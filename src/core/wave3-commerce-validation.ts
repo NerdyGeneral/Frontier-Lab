@@ -145,13 +145,13 @@ export function assertWave3CommerceState(state: GameState, content: GameContent)
     const bid = contract.proposal;
     if (bid !== undefined) {
       check(contract.status === 'active' && contract.autoRenew && contract.companyId === state.playerCompanyId && !!bid
-        && typeof bid.expanded === 'boolean' && typeof bid.dedicated === 'boolean' && [-5,0,5,10].includes(bid.adjustment)
+        && typeof bid.expanded === 'boolean' && typeof bid.dedicated === 'boolean' && [-5,0,5,10,15].includes(bid.adjustment)
         && models.versions[bid.modelId]?.companyId === contract.companyId, 'Invalid renewal offer.');
       checkedInteger(bid.weeklyCents); checkedInteger(bid.setupCents);
     }
     const change = contract.amendment;
     if (change !== undefined) check(!!change && contract.generation > 1 && typeof change.dedicated === 'boolean'
-      && typeof change.continued === 'boolean' && [-5,0,5,10].includes(change.adjustment)
+      && typeof change.continued === 'boolean' && [-5,0,5,10,15].includes(change.adjustment)
       && company.postedFacts[amendmentProofId(contract)] === true, 'Amended terms changed after renewal.');
     const conduct = contract.conductPremium;
     const conductPrefix = `business-conduct:${contract.companyId}:${contract.id}:${contract.generation}:`;

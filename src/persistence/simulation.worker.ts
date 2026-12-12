@@ -1,11 +1,12 @@
+import { nextAdmissions, type Admissions } from '../modules/admission-outlook';
 import { freezeDeep } from '../core/canonical';
 import { forecastPaths, type Forecast, type ForecastInput } from '../modules/offer-comparison';
 import type { GameState, TickResult } from '../contracts/types';
 import { advanceWeek } from '../core/engine';
 import { assertSnapshotCapacity, serializeState } from '../core/snapshot';
 
-export type SimulationRequest = { id: number; kind: 'week' | 'snapshot' | 'forecast'; input?: ForecastInput } & ({ state: GameState } | { reuse: number });
-export type SimulationReply = { id: number; forecast?: Forecast; result?: TickResult; snapshot?: string; error?: string; capacityExceeded?: boolean; missingState?: boolean };
+export type SimulationRequest = { id: number; kind: 'week' | 'snapshot' | 'forecast' | 'admissions'; input?: ForecastInput } & ({ state: GameState } | { reuse: number });
+export type SimulationReply = { id: number; admissions?: Admissions; forecast?: Forecast; result?: TickResult; snapshot?: string; error?: string; capacityExceeded?: boolean; missingState?: boolean };
 const context = self as unknown as {
   onmessage: ((event: MessageEvent<SimulationRequest>) => void) | null;
   postMessage: (reply: SimulationReply) => void;
@@ -16,6 +17,12 @@ context.onmessage = async ({ data }) => {
     const state = 'state' in data ? data.state : retained?.id === data.reuse ? retained.state : undefined;
     if (!state) {
       context.postMessage({ id: data.id, missingState: true });
+      return;
+    }
+    if (data.kind==='admissions') {
+      const admissions=nextAdmissions(freezeDeep(state));
+      retained={id:data.id,state};
+      context.postMessage({id:data.id,admissions});
       return;
     }
     if (data.kind === 'forecast') {

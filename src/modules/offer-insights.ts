@@ -1,3 +1,4 @@
+import { rememberFor } from '../core/canonical';
 import { signupHold, signupsOpen } from './customer-retention';
 import { weakestServiceBps } from './tier-rules';
 import { CONTENT } from '../content/catalog';
@@ -47,6 +48,7 @@ export interface SegmentDemand {
   /** Requirements the served model misses, or service and research conditions, when not eligible. */
   ineligibleReason: string | null;
   /** The conversion factors in the order the market applies them; they multiply out to `conversionBps`. */
+  competitor?: { name:string; score:number; yours:number; advantage:string };
   factors: { id: string; label: string; bps: number }[];
   /** Trial-to-paid conversion the market uses for this offer and segment after price resistance and the conversion ceiling. */
   conversionBps: number;
@@ -64,7 +66,11 @@ export interface SegmentDemand {
 }
 
 /** The factors behind an offer's demand in each segment it serves, read from the market's own functions. */
-export function getOfferDemandBreakdown(state: Readonly<GameState>, offerId: string, content: GameContent = CONTENT): { offerId: string; segments: SegmentDemand[] } | null {
+export function getOfferDemandBreakdown(state: Readonly<GameState>, offerId: string, content:GameContent=CONTENT) {
+  const calculate=()=>measureInterest(state,offerId,content);
+  return content===CONTENT ? rememberFor(state,'interest:'+offerId,calculate) : calculate();
+}
+function measureInterest(state: Readonly<GameState>, offerId: string, content: GameContent = CONTENT): { offerId: string; segments: SegmentDemand[] } | null {
   const offer = offerOf(state, offerId);
   if (!offer) return null;
   const market = state.slices.markets as MarketsSlice, offers = liveOffers(state), usage = state.slices.products.lastUsage[offer.id];
@@ -76,9 +82,18 @@ export function getOfferDemandBreakdown(state: Readonly<GameState>, offerId: str
     const shortlist = segmentShortlist(state, market, offers, segment, content);
     const total = shortlist.reduce((sum, item) => sum + item.weight, 0), own = shortlist.find(item => item.p.id === offer.id);
     const rivals = shortlist.filter(item => item.p.companyId !== offer.companyId).reduce((sum, item) => sum + item.weight, 0);
+    const leader = shortlist.find(row=>row.p.companyId!==offer.companyId);
+    const other=leader && productDemand(state,leader.p,content,state.week);
+    const rivalUsage=leader && state.slices.products.lastUsage[leader.p.id];
+    const theirFactors=leader ? conversionFactors(state,market,leader.p,segment,content,rivalUsage?weakestServiceBps(rivalUsage):10000).factors : [];
+    const strongest=theirFactors.map(f=>({label:f.label,diff:f.bps-(factors.find(x=>x.id===f.id)?.bps??10000)}))
+      .filter(f=>f.diff>0).sort((a,b)=>b.diff-a.diff)[0];
+    const competitor=leader && other ? {name:state.slices.company.companies[leader.p.companyId].name,
+      score:leader.weight,yours:own?.weight??0,advantage:strongest ? strongest.label+' (+'+(strongest.diff/100).toFixed(1)+' points)' :
+        own && own.weight<own.ownWeight ? 'Your offers split the same audience' : 'Price, model fit and observed service'} : undefined;
     const gaps = eligible ? [] : segmentRequirementGaps(state, offer, segment, content);
-    return { segmentId: segment.id, name: segment.name, eligible,
-      ineligibleReason: eligible ? null : signupHold(state, offer) ? 'Signups held until paid service recovers to 98%.' : offer.trialLimit === 0 ? 'New signups are closed.' : gaps.length ? `The model needs ${gaps.join(', ')}.` : !productRuntimeActive(state, offer) ? 'The offer is not serving.' : 'Service, research or staffing conditions for this segment are not met.',
+    return { ...(competitor?{competitor}:{}), segmentId: segment.id, name: segment.name, eligible,
+      ineligibleReason: eligible ? null : offer.transition ? 'Signups closed during retirement notice.' : signupHold(state, offer) ? 'Signups held until paid service recovers to 98%.' : offer.trialLimit === 0 ? 'New signups are closed.' : gaps.length ? `The model needs ${gaps.join(', ')}.` : !productRuntimeActive(state, offer) ? 'The offer is not serving.' : 'Service, research or staffing conditions for this segment are not met.',
       factors, conversionBps: rateBps, shoppers,
       shareBps: own && total ? mulDiv(own.weight, BPS, total) : 0, rivalPressureBps: total ? mulDiv(rivals, BPS, total) : 0,
       ownSplitBps: own && own.ownWeight ? Math.min(BPS, mulDiv(own.weight, BPS, own.ownWeight)) : 0,
@@ -117,7 +132,11 @@ function marketCtx(state: Readonly<GameState>, content: GameContent): ModuleCont
 }
 
 /** Estimate the binding constraint at the current load. Actual admissions are simulated by forecastPaths. */
-export function getOfferGrowthLimit(state: Readonly<GameState>, offerId: string, content: GameContent = CONTENT): OfferGrowthLimit | null {
+export function getOfferGrowthLimit(state: Readonly<GameState>, offerId: string, content: GameContent = CONTENT) {
+  const measure=()=>measureLimits(state,offerId,content);
+  return content===CONTENT ? rememberFor(state,'growth:'+offerId,measure) : measure();
+}
+function measureLimits(state: Readonly<GameState>, offerId: string, content: GameContent = CONTENT): OfferGrowthLimit | null {
   const offer = offerOf(state, offerId);
   if (!offer) return null;
   const market = state.slices.markets, offers = liveOffers(state), demand = getOfferDemandBreakdown(state, offerId, content)!;
@@ -146,14 +165,15 @@ export function getOfferGrowthLimit(state: Readonly<GameState>, offerId: string,
       fix: required && coverage < U ? { action: 'Hire one infrastructure staff member', liftsTrialsPerWeek: null, restoresCU: hire, upfrontCents: infrastructure?.recruitmentCents, weeklyCents: infrastructure?.weeklyCents }
         : { action: 'Compare reallocation and rent to check actual admissions', liftsTrialsPerWeek: null } },
     { id: 'price-value', label: 'Price and value', trialsPerWeek: requested,
-      detail: `Shoppers choose this offer for ${requested} trials a week at today’s fit, price, service and trust.`,
+      detail: `Initial preference is ${requested} trials before competitors fill up. The weekly forecast includes overflow and returning customers.`,
       fix: weakest ? { action: `Improve its weakest factor: ${weakest.label.toLowerCase()} (${weakest.bps / 100}%)`, liftsTrialsPerWeek: null } : null },
     { id: 'model-gate', label: 'Model gate', trialsPerWeek: eligible.length ? null : 0,
       detail: eligible.length ? `The model qualifies for ${eligible.length} of ${demand.segments.length} segments.` : demand.segments.map(row => `${row.name}: ${row.ineligibleReason}`).join(' '),
       fix: eligible.length === demand.segments.length ? null : { action: 'Serve a model that meets the missing segment requirements', liftsTrialsPerWeek: null } },
     { id: 'market-size', label: 'Market size', trialsPerWeek: outside, detail: `${outside} people in this offer’s segments are not yet customers or in a trial.`, fix: null },
   ];
-  if (signupHold(state, offer)) limits.push({ id: 'signup-limit', label: 'Service protection', trialsPerWeek: 0,
+  if (offer.transition) limits.push({id:'signup-limit',label:'Retirement notice',trialsPerWeek:0,detail:'Current customers stay on their existing terms.',fix:null});
+  else if (signupHold(state, offer)) limits.push({ id: 'signup-limit', label: 'Service protection', trialsPerWeek: 0,
     detail: 'New trials resume once every paid plan reaches 98% fulfillment.', fix: null });
   else if (offer.trialLimit !== undefined) limits.push({ id: 'signup-limit', label: 'Signup limit', trialsPerWeek: offer.trialLimit,
     detail: offer.trialLimit === 0 ? 'New signups are closed. Paid service and existing trials continue.' : 'You allow up to ' + offer.trialLimit + ' new trials weekly.', fix: null });

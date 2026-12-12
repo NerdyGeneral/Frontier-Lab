@@ -26,7 +26,8 @@ class Campaign extends NaturalBusinessCampaign {
     const total = Object.values(shares).reduce((a,b) => a + b, 0), paid = shares[this.state.playerCompanyId] ?? 0;
     const sorted = this.times.slice().sort((a,b) => a-b);
     const pct = (p: number) => Math.round(sorted[Math.floor((sorted.length-1)*p)] * 10) / 10;
-    console.log(JSON.stringify({ origin, seed, path: this.path, week: this.week, cash: this.cash, net: this.cash - this.startCash,
+    const survivors = Object.values(this.state.slices.markets.rivals).filter(r=>!this.state.slices.company.companies[r.companyId].bankruptWeek).map(r=>r.companyId);
+    console.log(JSON.stringify({ origin, seed, survivors, path: this.path, week: this.week, cash: this.cash, net: this.cash - this.startCash,
       minimum: this.minimumCashCents, arrears: this.arrears, failed: this.company.bankruptWeek ?? null,
       weeklyProfit: this.company.lastWeek.revenueCents - this.company.lastWeek.operatingExpenseCents, worstService: this.worstService,
       paid, total, shares, rivals: this.state.slices.markets.activeRivalIds.length, rentedCU: this.fleet.cloudCU/U,
@@ -52,7 +53,7 @@ class Campaign extends NaturalBusinessCampaign {
     return this;
   }
   run() {
-    if (this.path === 'standard' || this.path === 'automated' || this.path === 'stress') {
+    if (this.path === 'standard' || ['automated','conservative','growth'].includes(this.path) || this.path === 'stress') {
       const packetId = CONTENT.starterData.id;
       this.queue({ kind: 'prepare_data', packetId });
       this.queue({ kind: 'allocate_compute', serving: 0, development: 4 * U, research: 0 });
@@ -62,8 +63,8 @@ class Campaign extends NaturalBusinessCampaign {
       this.queue({ kind: 'deploy_product', modelId, priceCents: this.path === 'stress' ? 10000 : 1200, allowance: 100 });
       this.queue({ kind: 'allocate_compute', serving: 4 * U, development: 0, research: 0 });
       this.until(() => this.offers().some(p => p.status === 'active'), 8);
-      if (this.path === 'automated') this.queue({ kind: 'set_operating_rules', rules:
-        { rent: true, release: true, protect: true, reserveCents: 500000, ceilingCU: 64 } });
+      if (['automated','conservative','growth'].includes(this.path)) this.queue({ kind: 'set_operating_rules', rules:
+        { preset: this.path === 'conservative' ? 'conservative' : this.path==='growth' ? 'growth' : 'balanced', rent: true, release: true, protect: true, reserveCents: 500000, ceilingCU: 64 } });
       else this.autoCapacity = true;
     } else {
       const opening = prepare(this);
