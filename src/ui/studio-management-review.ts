@@ -208,7 +208,7 @@ export function getStudioManagementReview(game: GameState, payload: CommandPaylo
     }
   }
   if ('contractId' in payload) {
-    const contract = payload.kind === 'set_business_renewal' ? owned(game.slices.products.commercialContracts[payload.contractId]) : owned(game.slices.products.assuranceContracts?.[payload.contractId]);
+    const contract = payload.kind === 'set_business_renewal' || payload.kind === 'propose_renewal' ? owned(game.slices.products.commercialContracts[payload.contractId]) : owned(game.slices.products.assuranceContracts?.[payload.contractId]);
     const buyerId = contract && ('customerId' in contract ? contract.customerId : contract.buyerId);
     const name = buyerId ? BUSINESS_BY_ID[buyerId]?.name ?? ASSURANCE_BUYERS.find(item => item.id === buyerId)?.name ?? buyerId : undefined;
     field('contractId', 'Contract', identity('contract', payload.contractId, name));
@@ -217,6 +217,32 @@ export function getStudioManagementReview(game: GameState, payload: CommandPaylo
       add('Term ends', contract.termEndsWeek === null ? 'Term has not started' : `Week ${contract.termEndsWeek}`);
       if ('modelId' in contract) add('Contract model', modelName(contract.modelId));
       if ('productId' in contract) product(contract.productId);
+    }
+  }
+  if (payload.kind === 'propose_renewal') {
+    const { bid } = payload;
+    handled.add('bid');
+    if (!bid) add('Renewal offer', 'Withdraw proposed changes');
+    else {
+      add('Renewal model', modelName(bid.modelId));
+      add('Coverage', bid.expanded ? 'Company-wide' : 'Team');
+      add('Support', bid.dedicated ? 'Dedicated' : 'Standard');
+      add('Price vs. list', bid.adjustment > 0 ? '+' + bid.adjustment + '%' : bid.adjustment + '%');
+      notes.push('The buyer checks the offer at renewal. A model or coverage change requires delivery before billing resumes.');
+    }
+  }
+  if (payload.kind === 'set_operating_rules') {
+    const { rules } = payload;
+    handled.add('rules');
+    if (!rules) add('Operating rules', 'Return to manual control');
+    else {
+      add('Add capacity', rules.rent ? 'Above 90% projected load' : 'Manual');
+      add('Release rentals', rules.release ? 'After 3 weeks below 60%' : 'Manual');
+      add('Trial intake', rules.protect ? 'Hold below 98% paid service' : 'Manual');
+      if (rules.rent) {
+        add('Rental ceiling', rules.ceilingCU + ' CU');
+        add('Cash reserve', formatMoney(rules.reserveCents));
+      }
     }
   }
   if ('releaseId' in payload) {

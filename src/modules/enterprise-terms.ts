@@ -22,6 +22,12 @@ export function enterpriseTerms(customer: BusinessCustomerDefinition, kind: Comm
 }
 
 /** Check the agreement against what was accepted, even after a board rebalance. */
+export function amendmentProofId(c: CommercialContract) {
+  return 'renewal:' + c.companyId + ':' + c.id + ':' + c.generation + ':' + canonicalStateHash({
+    change: c.amendment, terms: expansionProofId(c), signedWeek: c.signedWeek,
+  });
+}
+
 export function expansionProofId(c: CommercialContract) {
   const { modelId, contractKind, weeklyPriceCents, setupFeeCents, requiredDeliveryStaff, weeklyRequests,
     reservedWorkCUw, reservedMemoryMU, servingHeadroomBps, dataStaffPerWeek, supportStaffPerWeek,

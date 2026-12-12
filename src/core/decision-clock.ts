@@ -183,6 +183,9 @@ export const CORE_DECISION_STOP_RULES: readonly DecisionStopRule[] = [
   projectStage('evaluation-run', 1200, 'A paid evaluation finished.', '#models', state => state.slices.models.evaluationRuns),
   { id: 'deadline', order: 1300, policy: 'deadlines', check: (state, _content, _policy, { before }) => {
     const deadline = deadlineEntries(state).find(p => !p.incident && p.week > before.week && p.week <= state.week + 1);
+    const renewal = Object.values(state.slices.products.commercialContracts).find(c => c.companyId === state.playerCompanyId
+      && c.status === 'active' && !c.autoRenew && !c.proposal && c.termEndsWeek === state.week + 4);
+    if (!deadline && renewal) return { reason: BUSINESS_BY_ID[renewal.customerId].name + ' ends in four weeks. Review renewal terms or let the contract expire.', target: '#business-commitments' };
     return deadline ? { reason: `${deadline.label} is due in Week ${deadline.week}. Review delivery before advancing.`, target: deadline.target } : null;
   } },
   { id: 'product-service', order: 1400, policy: 'service', check: (state, _content, _policy, { before }) => {

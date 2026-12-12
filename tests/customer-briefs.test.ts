@@ -287,7 +287,10 @@ test('a shared deployment falls back before throttling and protects Pro during a
   assert.equal(fallback.fallback, true);
   assert.equal(fallback.throttled, 0);
   assert.equal(fallback.starter.fulfillmentBps, 10000);
-  const low = serve(115);
+  // With the new retention curve the shared deployment first misses
+  // included Starter work under both throttle settings at 110 CU.
+  const shortageCU = 110;
+  const low = serve(shortageCU);
   const usage = low.slices.products.lastUsage[productId], limited = usage.plans!;
   assert.ok(limited.throttled > 0 && limited.satisfactionBps < 10000);
   assert.equal(limited.pro.fulfillmentBps, 10000);
@@ -296,7 +299,7 @@ test('a shared deployment falls back before throttling and protects Pro during a
   assert.equal(limited.service!.included, limited.starter.accounts * access.starter.allowance);
   assert.equal(limited.service!.optional, limited.starter.accounts * 10);
   assert.equal(limited.satisfactionBps, Math.floor(limited.starter.served * 10000 / limited.service!.included));
-  const heavierCut = step(queue(queue(s, { ...run.fleet.allocation, kind: 'allocate_compute', serving: 115 * U }), {
+  const heavierCut = step(queue(queue(s, { ...run.fleet.allocation, kind: 'allocate_compute', serving: shortageCU * U }), {
     kind: 'set_offer_access', trialLimit: access.trialLimit, productId, starter: access.starter, tierPolicy: { ...policy, throttlePercent: 50 },
   }));
   const cut = heavierCut.slices.products.lastUsage[productId].plans!;

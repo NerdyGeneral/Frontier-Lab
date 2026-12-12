@@ -1,3 +1,4 @@
+import { validRules } from '../contracts/operations';
 import { REVIEW_LIMIT } from '../modules/offer-results';
 import { validTierPolicy, planKey } from '../modules/tier-rules';
 import { MAX_WEEKLY_TRIAL_LIMIT, validStarterTerms, validStarterBill } from '../modules/offer-access';
@@ -57,6 +58,32 @@ export function assertUsageMeter(usage: WeeklyUsage): UsageMeter {
  * with the other saved records of that week, never with a re-run of today's formulas. */
 export function assertWave2MarketState(state: GameState, content: GameContent): void {
   const { company, models, products, markets } = state.slices;
+  const policy = products.operatingRules;
+  if (policy !== undefined) check(validRules(policy) && Number.isSafeInteger(policy.quiet) && policy.quiet >= 0 && policy.quiet <= 3
+    && typeof policy.note === 'string' && policy.note.length < 400, 'Invalid capacity policy.');
+  if (markets.audience !== undefined) record(markets.audience, 'Audience history');
+  const exits = new Map<string, number>();
+  let switches = 0, wins = 0;
+  for (const [id, week] of Object.entries(markets.audience ?? {})) {
+    check(!!products.offers[id], 'Unknown customer group.');
+    for (const n of [week.returned, week.won, week.switched, week.saved]) checkedInteger(n);
+    record(week.departures, 'Departures');
+    const offer = products.offers[id];
+    const movement = markets.movements?.[id];
+    const total = Object.values(week.departures).reduce((sum, n) => sum + n, 0);
+    if (movement) check(total <= movement.lost && week.saved <= movement.downgraded, 'Departures exceed settled cancellations.');
+    switches += week.switched;
+    wins += week.won;
+    if (week.returned) check(offer.winBackWeek === state.week, 'Unexpected win-back campaign.');
+    for (const [key, count] of Object.entries(week.departures)) {
+      const segment = MARKET_SEGMENTS.find(item => item.id === key);
+      const departed = checkedAdd(exits.get(key) ?? 0, checkedInteger(count));
+      check(segment && segment.market !== 'business' && segmentForProduct(offer.kind).some(s => s.id === key)
+        && departed <= (markets.returnedNextWeek[key] ?? 0), 'Invalid audience history.');
+      exits.set(key, departed);
+    }
+  }
+  check(wins === switches, 'Customer transfers do not reconcile.');
   check(markets.priceReviews === undefined, 'Unsettled renewal review.');
   for (const [id, row] of Object.entries(markets.movements ?? {})) {
     check(products.offers[id]?.companyId === state.playerCompanyId && row.week === state.week, 'Stale customer movement.');
@@ -93,6 +120,7 @@ export function assertWave2MarketState(state: GameState, content: GameContent): 
   for (const product of Object.values(products.offers)) {
     if (product.trialLimit !== undefined) check(Number.isSafeInteger(product.trialLimit) && product.trialLimit >= 0 && product.trialLimit <= MAX_WEEKLY_TRIAL_LIMIT, 'Invalid weekly trial cap.');
     if (product.starter !== undefined) check(product.kind === 'basic-chat' && validStarterTerms(product.starter), 'Invalid Starter plan.');
+    if (product.winBackWeek !== undefined) check(Number.isSafeInteger(product.winBackWeek) && product.winBackWeek >= product.createdWeek && product.winBackWeek <= state.week, 'Invalid outreach date.');
     if (product.tierPolicy !== undefined) {
       const policy = product.tierPolicy;
       check(product.kind === 'basic-chat' && validTierPolicy(policy), 'Invalid plan serving policy.');
@@ -274,6 +302,7 @@ export function assertWave2MarketState(state: GameState, content: GameContent): 
     const usage = products.lastUsage[cohort.productId];
     const starter = cohort.starter;
     if (starter !== undefined) check(product.kind === 'basic-chat' && segment.id === 'casual' && validStarterTerms(starter), 'Invalid Starter customer terms.');
+    if (cohort.tenure !== undefined) check(Number.isSafeInteger(cohort.tenure) && cohort.tenure >= 0 && cohort.tenure <= 5200, 'Invalid subscriber tenure.');
     const renewalId = 'renewals:' + product.id + ':' + segment.id + planKey(starter);
     const renewed = cohort.id === renewalId && cohort.activeWeek === state.week;
     const row = renewed && usage?.week === state.week && usage.consumerSessions && usage.paidRequestedWork ? usage.segments?.find(item => item.segmentId === segment.id) : undefined;
@@ -291,6 +320,8 @@ export function assertWave2MarketState(state: GameState, content: GameContent): 
   for (const trial of markets.trials) {
     const product = products.offers[trial.productId], segment = SEGMENT_BY_ID[trial.segmentId ?? 'regular'];
     check(segment && segmentForProduct(product.kind).some(item => item.id === segment.id), 'Trial is assigned to an incompatible product market.');
+    if (trial.winBack !== undefined) check(trial.winBack === true && product.winBackWeek === trial.createdWeek
+      && product.companyId === state.playerCompanyId, 'Trial has no matching win-back campaign.');
     const perAccount = trial.workPerAccount;
     checkedInteger(perAccount); check(perAccount > 0 && trial.requiredWork === trial.count * perAccount && trial.workCompleted < perAccount, 'Trial work does not retain a valid unfinished account fraction.');
   }

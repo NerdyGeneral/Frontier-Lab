@@ -39,4 +39,4 @@ export const COMMERCE_RULES = {
   reofferDelayWeeks: 4,
   invoiceHistoryLimit: 100,
 } as const;
-export const COMMERCE_COMMANDS = ['install_retrieval', 'sign_business_contract', 'set_business_renewal', ...PRIVATE_APPLIANCE_COMMANDS] as const;
+export const COMMERCE_COMMANDS = ['install_retrieval', 'sign_business_contract', 'propose_renewal', 'set_business_renewal', ...PRIVATE_APPLIANCE_COMMANDS] as const;

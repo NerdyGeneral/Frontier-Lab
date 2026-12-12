@@ -1,3 +1,4 @@
+import { signupHold, signupsOpen } from './customer-retention';
 import { weakestServiceBps } from './tier-rules';
 import { CONTENT } from '../content/catalog';
 import { conversationAdmissionBps, SEGMENT_BY_ID } from '../content/wave2-market';
@@ -68,7 +69,7 @@ export function getOfferDemandBreakdown(state: Readonly<GameState>, offerId: str
   if (!offer) return null;
   const market = state.slices.markets as MarketsSlice, offers = liveOffers(state), usage = state.slices.products.lastUsage[offer.id];
   const segments = segmentForProduct(offer.kind).map(segment => {
-    const eligible = offer.trialLimit !== 0 && offerEligible(state, offer, segment, content);
+    const eligible = signupsOpen(state, offer) && offerEligible(state, offer, segment, content);
     const { factors, rateBps } = conversionFactors(state, market, offer, segment, content, usage ? weakestServiceBps(usage) : BPS);
     const shopping = mulDiv(segment.shoppingBps, marketOpportunityDemandMultiplierBps(state, segment.id, state.week + 1), BPS);
     const shoppers = Math.floor((segmentOutsideCount(state, market, segment, state.week) * shopping + (market.shopperCarry[segment.id] ?? 0)) / BPS);
@@ -77,7 +78,7 @@ export function getOfferDemandBreakdown(state: Readonly<GameState>, offerId: str
     const rivals = shortlist.filter(item => item.p.companyId !== offer.companyId).reduce((sum, item) => sum + item.weight, 0);
     const gaps = eligible ? [] : segmentRequirementGaps(state, offer, segment, content);
     return { segmentId: segment.id, name: segment.name, eligible,
-      ineligibleReason: eligible ? null : offer.trialLimit === 0 ? 'New signups are closed.' : gaps.length ? `The model needs ${gaps.join(', ')}.` : !productRuntimeActive(state, offer) ? 'The offer is not serving.' : 'Service, research or staffing conditions for this segment are not met.',
+      ineligibleReason: eligible ? null : signupHold(state, offer) ? 'Signups held until paid service recovers to 98%.' : offer.trialLimit === 0 ? 'New signups are closed.' : gaps.length ? `The model needs ${gaps.join(', ')}.` : !productRuntimeActive(state, offer) ? 'The offer is not serving.' : 'Service, research or staffing conditions for this segment are not met.',
       factors, conversionBps: rateBps, shoppers,
       shareBps: own && total ? mulDiv(own.weight, BPS, total) : 0, rivalPressureBps: total ? mulDiv(rivals, BPS, total) : 0,
       ownSplitBps: own && own.ownWeight ? Math.min(BPS, mulDiv(own.weight, BPS, own.ownWeight)) : 0,
@@ -152,10 +153,12 @@ export function getOfferGrowthLimit(state: Readonly<GameState>, offerId: string,
       fix: eligible.length === demand.segments.length ? null : { action: 'Serve a model that meets the missing segment requirements', liftsTrialsPerWeek: null } },
     { id: 'market-size', label: 'Market size', trialsPerWeek: outside, detail: `${outside} people in this offer’s segments are not yet customers or in a trial.`, fix: null },
   ];
-  if (offer.trialLimit !== undefined) limits.push({ id: 'signup-limit', label: 'Signup limit', trialsPerWeek: offer.trialLimit,
+  if (signupHold(state, offer)) limits.push({ id: 'signup-limit', label: 'Service protection', trialsPerWeek: 0,
+    detail: 'New trials resume once every paid plan reaches 98% fulfillment.', fix: null });
+  else if (offer.trialLimit !== undefined) limits.push({ id: 'signup-limit', label: 'Signup limit', trialsPerWeek: offer.trialLimit,
     detail: offer.trialLimit === 0 ? 'New signups are closed. Paid service and existing trials continue.' : 'You allow up to ' + offer.trialLimit + ' new trials weekly.', fix: null });
   const pick = (trials: number, reach: number, requestedTrials: number, capacityTrials: number): GrowthLimitId | null => {
-    if (offer.trialLimit === 0) return 'signup-limit';
+    if (!signupsOpen(state, offer)) return 'signup-limit';
     if (!eligible.length) return 'model-gate';
     if (outside === 0) return 'market-size';
     const candidates: [GrowthLimitId, number][] = [['reach', reach], ['capacity', capacityTrials], ['price-value', requestedTrials]];
@@ -256,7 +259,7 @@ export function previewOfferOverlap(state: Readonly<GameState>, companyId: strin
     offers: { ...products.offers, [id]: offer },
     deployments: { ...products.deployments, [offer.deploymentId]: { id: offer.deploymentId, companyId, productId: id, modelId: draft.modelId, status: 'active', startedWeek: state.week, requiredStaff: 0, completedStaff: 0, readyWeek: state.week, lastBottleneck: '' } },
     contracts: { ...products.contracts, [offer.contractId]: { id: offer.contractId, companyId, productId: id, weeklyPriceCents: draft.priceCents, allowance: draft.allowance, creditBps: BPS, effectiveWeek: state.week } } } } };
-  const eligibleFor = (s: Readonly<GameState>, item: ProductOffer) => item.trialLimit === 0 ? [] : segmentForProduct(item.kind).filter(segment => offerEligible(s, item, segment, content)).map(segment => segment.id);
+  const eligibleFor = (s: Readonly<GameState>, item: ProductOffer) => !signupsOpen(s, item) ? [] : segmentForProduct(item.kind).filter(segment => offerEligible(s, item, segment, content)).map(segment => segment.id);
   const draftSegments = eligibleFor(hypothetical, offer);
   const overlaps = liveOffers(state).filter(item => item.companyId === companyId).map(item => {
     const segments = eligibleFor(state, item), shared = draftSegments.filter(segment => segments.includes(segment));

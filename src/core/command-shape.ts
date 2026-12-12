@@ -1,5 +1,6 @@
 import { validTierPolicy } from '../modules/tier-rules';
 import { productPortfolioShapeRejection, isProductWorkloadId, validProductName } from '../modules/product-workloads';
+import { validRules } from '../contracts/operations';
 import { AUTO_EVALUATION_RULES } from '../content/model-housekeeping';
 import { assertCompanyProgressionCommand } from './company-progression-validation';
 import { assertStrategicVarietyCommand } from './strategic-variety-validation';
@@ -50,11 +51,11 @@ const COMMAND_KIND_TABLE: Readonly<Record<CommandPayload['kind'], true>> = {
   set_cloud_capacity: true, prepare_data: true, set_dataset_archived: true, start_training: true, evaluate_model: true, set_job_paused: true,
   rename_model: true, set_model_archived: true, set_models_archived: true, set_model_offline: true, queue_model_evaluations: true, set_model_pinned: true, set_model_housekeeping: true,
   cancel_lab_job: true, cancel_research_job: true, deploy_product: true,
-  set_offer_access: true, accept_pilot_follow_on: true, set_product_terms: true, set_product_paused: true, buy_data: true, curate_data: true, deduplicate_data: true, start_research: true,
+  win_back: true, set_operating_rules: true, set_offer_access: true, accept_pilot_follow_on: true, set_product_terms: true, set_product_paused: true, buy_data: true, curate_data: true, deduplicate_data: true, start_research: true,
   set_research_paused: true, order_rack: true, install_rack: true, set_rack_parked: true, start_facility: true, fund_facility_stage: true,
   set_facility_paused: true, set_product_features: true, upgrade_product: true, start_agent_job: true, set_agent_job_paused: true,
   review_agent_job: true, recover_agent_job: true, cancel_agent_job: true, install_retrieval: true, sign_business_contract: true,
-  set_business_renewal: true, create_model_variant: true, install_product_efficiency: true, set_product_efficiency_enabled: true,
+  propose_renewal: true, set_business_renewal: true, create_model_variant: true, install_product_efficiency: true, set_product_efficiency_enabled: true,
   start_system_rollout: true, configure_research_assistant: true, start_chip_design: true, start_chip_prototype: true, set_chip_project_paused: true, retire_chip_design: true,
   order_chip_batch: true, accept_hardware_order: true, install_fast_fabric: true, set_fabric_paused: true, start_facility_retrofit: true,
   set_facility_retrofit_paused: true, start_rack_relocation: true, set_rack_relocation_paused: true, start_release_rehearsal: true,
@@ -348,6 +349,10 @@ export function assertCommandShape(payload: CommandPayload, saved = false): void
       if (Object.keys(payload).sort().join() !== 'jobId,kind') throw new Error('Choose one exact job to cancel.');
       break;
     case 'deploy_product': id(payload.modelId); number(payload.priceCents); number(payload.allowance); if (payload.name !== undefined && !validProductName(payload.name)) throw new Error('Choose a product name of 1–48 characters.'); if (payload.workload !== undefined && !isProductWorkloadId(payload.workload)) throw new Error('Choose a listed customer workload.'); break;
+    case 'set_operating_rules':
+      if (payload.rules !== null && (!validRules(payload.rules) || Object.keys(payload.rules).length !== 5)) throw new Error('Invalid operating rules.');
+      break;
+    case 'win_back': id(payload.productId); break;
     case 'set_offer_access':
       id(payload.productId);
       if (payload.trialLimit !== null) number(payload.trialLimit);
@@ -409,6 +414,14 @@ export function assertCommandShape(payload: CommandPayload, saved = false): void
     case 'sign_business_contract':
       if (payload.expanded !== undefined && typeof payload.expanded !== 'boolean') throw new Error('Invalid enterprise delivery scope.');
       id(payload.customerId); id(payload.modelId); if (!['private-hosted','customer-hosted'].includes(payload.contractKind)) throw new Error('Business hosting choice is invalid.'); if (payload.packetId !== undefined) id(payload.packetId); break;
+    case 'propose_renewal':
+      id(payload.contractId);
+      if (payload.bid !== null) {
+        if (!payload.bid || Object.keys(payload.bid).length !== 4 || ![-5, 0, 5, 10].includes(payload.bid.adjustment)
+          || typeof payload.bid.dedicated !== 'boolean' || typeof payload.bid.expanded !== 'boolean') throw new Error('Invalid renewal bid.');
+        id(payload.bid.modelId);
+      }
+      break;
     case 'set_business_renewal': id(payload.contractId); if (typeof payload.renew !== 'boolean') throw new Error('Renewal flag is invalid.'); break;
     case 'create_model_variant': id(payload.modelId); if (!['compression','memory-format'].includes(payload.variant)) throw new Error('Unknown deployment variant.'); break;
     case 'install_product_efficiency':

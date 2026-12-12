@@ -164,3 +164,36 @@
 .studio-priorities button span { min-width: 0; white-space: normal; }
 .studio-priorities button span:last-child { color: var(--fl-accent); display: flex; align-items: center; gap: 4px; }
 .discovery-impact { border-inline-start: 2px solid var(--fl-accent); padding-inline-start: 10px; }
+
+/* Product results and operating rules share the business workspace's desktop widths. */
+.offer-ops { display:grid; gap:12px; min-width:0; font-size:14px; line-height:1.45; color:var(--fl-text); font-variant-numeric:tabular-nums; }
+.offer-ops :is(p,h4,dl,ul) { margin:0; }
+.offer-ops h4 { font-size:15px; font-weight:650; }
+.offer-ops .small-note, .offer-ops summary { font-size:13px; line-height:1.45; }
+.offer-ops summary { cursor:pointer; color:var(--fl-accent); }
+.op-heading, .op-ledger > div { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.op-heading > span, .op-figure span, .op-ledger dt { color:var(--fl-muted); font-size:13px; }
+.op-figures, .op-columns { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
+.op-columns { grid-template-columns:minmax(0, .95fr) minmax(0,1.05fr); }
+.op-columns > section,.op-figure { border:1px solid var(--fl-line); border-radius:8px; padding:12px 14px; background:var(--fl-panel); min-width:0; display:grid; align-content:start; gap:9px; }
+.op-figure { gap:2px; }
+.op-figure strong { font-size:20px; font-weight:650; }
+.op-figure:first-child strong { color:var(--fl-accent); }
+.offer-ops [data-loss="true"], .offer-ops .op-figure[data-loss="true"] strong { color:var(--fl-danger); }
+.op-ledger > div { padding-block:5px; border-bottom:1px solid var(--fl-line); }
+.op-ledger dd { margin:0; }
+.op-ledger > div:last-child { border:0; font-weight:650; }
+.op-rules { border:none; margin:0; min-inline-size:0; padding:0; display:grid; gap:10px; }
+.op-rules > label { display:flex; gap:8px; align-items:center; }
+.op-rules input[type=checkbox] { width:16px; height:16px; flex-shrink:0; }
+.op-rules select { min-width:0; max-width:70%; }
+.op-inputs { display:flex; gap:12px; }
+.op-inputs label { display:grid; gap:5px; color:var(--fl-muted); font-size:13px; min-width:0; }
+.op-inputs input { width:100%; min-width:0; }
+.op-reasons { list-style:none; display:grid; gap:10px; padding:0; }
+.op-reasons li { display:grid; gap:1px; }
+.op-reasons span { color:var(--fl-muted); font-size:13px; }
+@media (min-width:1180px) and (max-width:1350px) {
+  .studio-mode .studio-content .offer-tabs button { padding-inline:8px; }
+  .offer-ops .compact-table :is(th,td) { white-space:normal; padding-inline:4px; }
+}

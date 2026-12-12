@@ -15,11 +15,11 @@ import type { PanelProps } from './panels';
 type Mode = 'draft' | 'reallocate' | 'rent' | 'terms' | 'model' | 'signups';
 type Comparison = Awaited<ReturnType<typeof compareOfferChange>>;
 
-export function OfferComparison({ game, offer, canAct, onQueue, draft, title }: Pick<PanelProps, 'game' | 'canAct' | 'onQueue'> & { offer: ProductOffer; draft?: CommandPayload | null; title?: string }) {
+export function OfferComparison({ game, offer, canAct, onQueue, draft, title, payback }: Pick<PanelProps, 'game' | 'canAct' | 'onQueue'> & { offer: ProductOffer; draft?: CommandPayload | null; title?: string; payback?: boolean }) {
   const pro = game.slices.products.contracts[offer.contractId];
   const servingModel = game.slices.products.deployments[offer.deploymentId].modelId;
-  const [mode, setMode] = useState<Mode>(draft !== undefined ? 'draft' : 'reallocate');
-  const [weeks, setWeeks] = useState<Horizon>(2);
+  const [mode, setMode] = useState<Mode>(payback ? 'model' : draft !== undefined ? 'draft' : 'reallocate');
+  const [weeks, setWeeks] = useState<Horizon>(payback ? 8 : 2);
   const [price, setPrice] = useState(String(pro.weeklyPriceCents / 100));
   const [allowance, setAllowance] = useState(String(pro.allowance));
   const [modelId, setModelId] = useState('');
@@ -70,13 +70,13 @@ export function OfferComparison({ game, offer, canAct, onQueue, draft, title }: 
   }
 
   return <details className="offer-more offer-compare">
-    <summary>{mode === 'draft' ? title ?? 'Compare these plan settings' : 'Compare an offer change'}</summary>
+    <summary>{payback ? 'Estimate model payback' : mode === 'draft' ? title ?? 'Compare these plan settings' : 'Compare an offer change'}</summary>
     <div className="forecast-controls">
     {mode !== 'draft' && <>
-    <label className="line-control">Change to compare<select value={mode} onChange={event => { setMode(event.target.value as Mode); setStatus(undefined); }}>
+    {!payback && <label className="line-control">Change to compare<select value={mode} onChange={event => { setMode(event.target.value as Mode); setStatus(undefined); }}>
       <option value="reallocate">Reallocate 1 CU to serving</option><option value="rent">Rent 1 CU for serving</option>
       <option value="signups">Cap new trials</option><option value="terms">Change price and allowance</option><option value="model">Replace the serving model</option>
-    </select></label>
+    </select></label>}
     {mode === 'signups' && <label className="line-control">New trials per week<input type="number" min={0} max={5000} value={trialCap} onChange={event => { setTrialCap(event.target.value); setStatus(undefined); }} /></label>}
     {mode === 'terms' && <>
       <label className="line-control">{offer.kind === 'developer-api' ? 'Reference bill per 600 requests ($)' : 'Price ($)'}<input type="number" min={1} step={.01} value={price} onChange={event => { setPrice(event.target.value); setStatus(undefined); }} /></label>
@@ -145,6 +145,10 @@ function ForecastTable({ comparison, week, chat }: { comparison: Comparison; wee
     <p className="forecast-payback"><strong>{unchangedProfit ? 'Same cumulative profit throughout' : breakEvenWeek
       ? 'Break-even in Week ' + breakEvenWeek : 'No sustained break-even within ' + weeks + ' weeks'}</strong>
       {' · '}Compared with keeping your current plan. Operating profit covers the whole lab and excludes financing and capital purchases.</p>
+    {comparison.modelPayback && <p className="small-note"><strong>Model payback · </strong>{breakEvenWeek
+      ? 'The switch recovers its deployment cost in Week ' + breakEvenWeek + '.'
+      : comparison.modelPayback.projectedWeek ? 'Estimated Week ' + comparison.modelPayback.projectedWeek + ' if the final two weeks’ average advantage of ' + formatMoney(Math.round(comparison.modelPayback.runRate)) + '/week holds.'
+      : 'No payback visible at the recent rate.'} Includes deployment interruption. Past training costs are already paid.</p>}
     {projects.map(({ before, after }) => after?.blocked && before && !before.blocked ?
       <p key={after.id} className="workload-warning">{after.name} would receive no research compute during these {weeks} weeks. Current plan · {progress(before)}.</p> : null)}
     <table className="compact-table forecast-table"><caption>Forecast from Week {week + 1} to {week + weeks}</caption>

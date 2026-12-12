@@ -100,7 +100,10 @@ export async function forecastPaths(game: GameState, { offerId, change, weeks }:
   // Equal profits before first conversion don't constitute payback.
   const differences = proposed.map((value, i) => value - cumulative[i]);
   const payback = differences.findIndex((delta, i) => (delta > 0 || (delta === 0 && differences.slice(0, i).some(v => v < 0))) && differences.slice(i).every(v => v >= 0));
-  return { current, alternative, breakEvenWeek: payback < 0 ? null : game.week + payback + 1,
+  const gap = differences.at(-1)!, runRate = (gap - (differences.at(-3) ?? 0)) / 2;
+  const modelPayback = change.kind !== 'upgrade_product' ? undefined : { gap, runRate, projectedWeek:
+    payback >= 0 ? game.week + payback + 1 : gap < 0 && runRate > 0 ? game.week + weeks + Math.ceil(-gap / runRate) : null };
+  return { current, alternative, ...(modelPayback ? { modelPayback } : {}), breakEvenWeek: payback < 0 ? null : game.week + payback + 1,
     unchangedProfit: differences.every(d => d === 0), weeks };
 }
 export type Forecast = Awaited<ReturnType<typeof forecastPaths>>;

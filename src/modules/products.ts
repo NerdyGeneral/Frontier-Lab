@@ -26,6 +26,8 @@ import { checkedAdd, mulDiv } from '../core/math';
 import { modelExecutionHints, modelWorkBps, inheritedModelRights, pairedModelExecutionHints } from './model-runtime';
 import { PREFIX_CACHE, ROUTING } from '../content/wave4-research';
 import { PRODUCT_EFFICIENCY_COMMANDS, activeEfficiency, advanceProductEfficiency, applyProductEfficiency, cacheWarm, commitProductEfficiency, productEfficiencyMemory, productEfficiencyRequests, productRoutingStateMemory, quoteProductEfficiency, resolveProductEfficiency, routedModel, validateProductEfficiency, warmProductCache } from './product-efficiency';
+import { validRules } from '../contracts/operations';
+import { OUTREACH_COST, outreachBlock } from './customer-retention';
 import { COMMERCE_COMMANDS, applyBusinessCommand, businessCommit, businessExecute, businessRequests, businessResolve, businessSettle, businessTermBoundary, commercialCapacityRequests, queuedBusinessCapacityRequests, getProductRetrieval, isCommerceCommand, quoteBusinessCommand, retrievalDocumentBonus, validateBusinessCommand } from './business';
 import type { EvidenceCheckUsage } from '../contracts/wave6-evidence';
 import type { RuntimeGuardrailUsage } from '../contracts/wave12-guardrails';
@@ -223,7 +225,7 @@ export function createProductsModule(content: GameContent): DomainModule {
   const featureError = (f: ProductFeatures) => !f || Object.keys(f).sort().join() !== ['deepReasoning', 'extendedContext', 'memory'].sort().join() || Object.values(f).some(v => typeof v !== 'boolean');
   const names: Record<ProductKind, string> = { 'basic-chat': 'Basic Chat', 'developer-api': 'Developer API', 'business-docs': 'Business Documents' };
   return {
-    id: 'products', owns: ['products'], commandKinds: ['configure_product_offer', 'retire_product', 'deploy_product', 'set_product_terms', 'set_offer_access', 'set_product_paused', 'set_product_features', 'set_consumer_sessions', 'upgrade_product', ...COMMERCE_COMMANDS, ...PRODUCT_EFFICIENCY_COMMANDS, ...PRODUCT_STRATEGY_COMMANDS, ...RELEASE_REHEARSAL_COMMANDS, ...PREPARED_RELEASE_COMMANDS, ...CANARY_COMMANDS, ...RUNTIME_GUARDRAIL_COMMANDS, ...ASSURANCE_COMMANDS, ...BATCH_COMMANDS],
+    id: 'products', owns: ['products'], commandKinds: ['set_operating_rules', 'win_back', 'configure_product_offer', 'retire_product', 'deploy_product', 'set_product_terms', 'set_offer_access', 'set_product_paused', 'set_product_features', 'set_consumer_sessions', 'upgrade_product', ...COMMERCE_COMMANDS, ...PRODUCT_EFFICIENCY_COMMANDS, ...PRODUCT_STRATEGY_COMMANDS, ...RELEASE_REHEARSAL_COMMANDS, ...PREPARED_RELEASE_COMMANDS, ...CANARY_COMMANDS, ...RUNTIME_GUARDRAIL_COMMANDS, ...ASSURANCE_COMMANDS, ...BATCH_COMMANDS],
     validateCommand(state, command) {
       const p = command.payload;
       const target = 'productId' in p ? p.productId : 'releaseId' in p ? state.slices.products.preparedReleases?.[p.releaseId]?.productId
@@ -252,6 +254,21 @@ export function createProductsModule(content: GameContent): DomainModule {
           if (state.queuedCommands.some(other => other.id !== command.id && 'productId' in other.payload && other.payload.productId === offer.id)) return { code: 'ALREADY_ACTIVE', message: 'Settle other queued work for this offer before retiring it.' };
         } else if (activePortfolio(state, command.companyId).some(other => other.id !== offer.id && other.name.toLowerCase() === p.name.trim().toLowerCase())) return { code: 'ALREADY_ACTIVE', message: 'Choose a different name for this offer.' };
         else if (offer.name === p.name.trim() && offer.workload?.id === p.workload) return { code: 'NO_IMPROVEMENT', message: 'This offer already has that name and customer promise.' };
+        return;
+      }
+      if (p.kind === 'win_back' || p.kind === 'set_operating_rules') {
+        if (command.companyId !== state.playerCompanyId) return { code: 'INVALID_COMMAND', message: 'Choose your own company.' };
+        if (state.queuedCommands.some(q => q.id !== command.id && q.companyId === command.companyId && q.payload.kind === p.kind &&
+          (p.kind !== 'win_back' || q.payload.kind === 'win_back' && q.payload.productId === p.productId)))
+          return { code: 'ALREADY_ACTIVE', message: 'A change is already queued.' };
+        if (p.kind === 'set_operating_rules') {
+          if (p.rules !== null && (!validRules(p.rules) || Object.keys(p.rules).length !== 5))
+            return { code: 'INVALID_COMMAND', message: 'Choose a rent ceiling from 1 to 128 CU and a valid cash reserve.' };
+          return;
+        }
+        const offer = state.slices.products.offers[p.productId];
+        const reason = offer?.companyId === command.companyId ? outreachBlock(state, offer, command.issuedForWeek) : 'Select your own product.';
+        if (reason) return { code: 'NOT_READY', message: reason };
         return;
       }
       if (p.kind === 'set_offer_access') return validateOfferAccess(state, command);
@@ -311,6 +328,10 @@ export function createProductsModule(content: GameContent): DomainModule {
       } else return { code: 'INVALID_COMMAND', message: 'This is not a product action.' };
     },
     quoteCommand(_state, command) {
+      if (command.payload.kind === 'set_operating_rules') return { upfrontCostCents: 0, weeklyCostDeltaCents: 0,
+        summary: command.payload.rules ? 'Check service each week. Automatic capacity changes enter the normal queue and can be withdrawn.' : 'Stop future capacity decisions and remove automatic signup holds.' };
+      if (command.payload.kind === 'win_back') return { upfrontCostCents: OUTREACH_COST, weeklyCostDeltaCents: 0,
+        summary: 'Contact last week’s cancellations. Up to half, rounded up across all groups, may retry through ordinary trial slots. The $75 fee applies even if no one returns.' };
       if ((CANARY_COMMANDS as readonly string[]).includes(command.payload.kind)) return quoteCanaryCommand(_state, command);
       const p = command.payload;
       if ((BATCH_COMMANDS as readonly string[]).includes(p.kind)) return quoteBatchCommand(_state, command, content);
@@ -346,6 +367,18 @@ export function createProductsModule(content: GameContent): DomainModule {
       return { upfrontCostCents: 0, weeklyCostDeltaCents: 0, summary };
     },
     applyCommand(state, command) {
+      if (command.payload.kind === 'set_operating_rules' || command.payload.kind === 'win_back') {
+        const products = structuredClone(state.slices.products);
+        if (command.payload.kind === 'win_back') {
+          const id = command.payload.productId;
+          products.offers[id].winBackWeek = state.week;
+          return { updates: { products }, facts: [{ kind: 'expense', category: 'operating', amountCents: OUTREACH_COST,
+            sourceId: id, companyId: command.companyId, week: state.week, id: 'win-back:' + command.id, label: 'Win-back campaign' }] };
+        }
+        if (command.payload.rules) products.operatingRules = { ...command.payload.rules, quiet: 0, note: 'Watching paid service.' };
+        else delete products.operatingRules;
+        return { updates: { products } };
+      }
       if (command.payload.kind === 'set_product_strategy') return applyProductStrategy(state, command);
       if ((CANARY_COMMANDS as readonly string[]).includes(command.payload.kind)) return applyCanaryCommand(state, command, content);
       if ((BATCH_COMMANDS as readonly string[]).includes(command.payload.kind)) return applyBatchCommand(state, command, content);
@@ -402,7 +435,8 @@ export function createProductsModule(content: GameContent): DomainModule {
         return { updates: { products }, messages };
       },
       reserve(state, ctx) {
-        const commercial = businessTermBoundary(state, ctx), reservingProducts = commercial.updates!.products!;
+        const renewing = Object.values(state.slices.products.commercialContracts).some(c => c.proposal && c.termEndsWeek === ctx.week);
+        const commercial = businessTermBoundary(state, ctx, renewing ? { standardRequests: standardServingRequests(state, content, ctx.week) } : undefined), reservingProducts = commercial.updates!.products!;
         const schedule: NonNullable<DomainResult['schedule']> = [];
         for (const d of Object.values(reservingProducts.deployments)) {
           if (!newBasicChatOpening(state, d) || d.readyWeek === null || d.readyWeek > ctx.week) continue;

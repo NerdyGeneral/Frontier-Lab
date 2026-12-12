@@ -189,8 +189,8 @@ test('the all-offers table lists every Chat and API offer with model, price, acc
   }
   assert.equal(openOffersTab(html), 'offers-all');
   assert.equal(screenTabLabels(html).length, 3);
-  assert.equal((html.split('id="offers-selected"')[1].match(/role="tab"/g) ?? []).length, 7, 'the open offer has one row of seven views');
-  assert.equal((html.match(/role="tab"/g) ?? []).length, 10, 'the screen tabs and the open offer’s seven views, and no other tab sets');
+  assert.equal((html.split('id="offers-selected"')[1].match(/role="tab"/g) ?? []).length, 10, 'the open offer includes profit, retention and automation');
+  assert.equal((html.match(/role="tab"/g) ?? []).length, 13, 'three screen tabs and ten offer views, with no other tab sets');
   assert.doesNotMatch(html, /Model slot|Release desk/);
   assertNoShortSelects(ownParts(html));
   assert.equal(canonicalStateHash(game), before);

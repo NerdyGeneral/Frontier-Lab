@@ -1,10 +1,12 @@
 'use client';
 
+import { PRIVATE_APPLIANCE_BUYER } from '../content/wave27-appliance';
+import { servingCost, staffCost } from '../modules/product-profit';
 import { modelAvailableForNewWork } from '../modules/model-library';
 import { formatWorkPoints } from '../modules/workforce-points';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { CommandPayload } from '../contracts/types';
-import type { BusinessView, CommercialContract, CommercialContractKind, RetrievalInstallation } from '../contracts/wave3-commerce';
+import type { RenewalBid, BusinessView, CommercialContract, CommercialContractKind, RetrievalInstallation } from '../contracts/wave3-commerce';
 import { CommercialPricePreview } from './commercial-price-preview';
 import { CONTENT } from '../content/catalog';
 import { DEFAULT_FEATURES, SEGMENT_BY_ID } from '../content/wave2-market';
@@ -12,7 +14,7 @@ import { BUSINESS_BY_ID, COMMERCE_RULES } from '../content/wave3-commerce';
 import { formatMoney, formatUnits } from '../core/index';
 import { enterpriseTerms } from '../modules/enterprise-terms';
 import { getAvailableRoleCapacity } from '../modules/workforce';
-import { getBusinessView, quoteEnterpriseDeal } from '../modules/business';
+import { getBusinessView, quoteEnterpriseDeal, renewalQuote } from '../modules/business';
 import { getProductView } from '../modules/products';
 import { ActionControl, Metric, Metrics, parseFixed, parseWhole, Section } from './components';
 import type { PanelProps } from './panels';
@@ -287,12 +289,55 @@ function BusinessContractForm(props: PanelProps & { business: BusinessView }) {
   </div>;
 }
 
+function RenewalEditor({ game, canAct, onQueue, contract, business }: Omit<PanelProps, 'view'> & { contract: CommercialContract; business: BusinessView }) {
+  const draft = contract.proposal;
+  const [modelId, choose] = useState(draft?.modelId ?? contract.modelId);
+  const [expanded, expand] = useState(draft?.expanded ?? !!contract.expanded);
+  const [dedicated, addSupport] = useState(draft?.dedicated ?? !!contract.amendment?.dedicated);
+  const [adjustment, adjust] = useState<RenewalBid['adjustment']>(draft?.adjustment ?? 0);
+  const bid = { modelId, expanded, dedicated, adjustment };
+  const q = renewalQuote(game, contract, bid);
+  const models = business.models.filter(m => m.evaluated && modelAvailableForNewWork(game, game.playerCompanyId, m.id));
+  const saved = draft && draft.adjustment === adjustment && draft.modelId === modelId && draft.dedicated === dedicated && draft.expanded === expanded;
+  return <section className="offer-ops" aria-label="Negotiate renewal">
+    <div className="op-heading"><h4>Next term · Week {contract.termEndsWeek}</h4><span>{percent(q.average)} average service · {contract.termWeeksServed} weeks delivered</span></div>
+    <div className="op-columns">
+      <section><h4>New terms</h4>
+        <fieldset className="op-rules" disabled={!canAct}>
+          <label className="line-control">Renewal model<select value={modelId} onChange={e => choose(e.target.value)}>
+            {!models.some(m => m.id === modelId) && <option value={modelId}>Unavailable model</option>}
+            {models.map(m => <option key={m.id} value={m.id}>{m.name} · {m.family}</option>)}</select></label>
+          <label><input type="checkbox" disabled={!!contract.expanded} checked={expanded} onChange={e=>expand(e.target.checked)} /> Company-wide coverage</label>
+          <label><input type="checkbox" checked={dedicated} onChange={e=>addSupport(e.target.checked)} /> Dedicated support · +20% base fee, 5 more Business points</label>
+          <label className="line-control">Price vs. list<select value={adjustment} onChange={e=>adjust(Number(e.target.value) as RenewalBid['adjustment'])}>
+            {([-5,0,5,10] as const).map(n => <option value={n} key={n}>{n === 0 ? 'List price' : (n > 0 ? '+' : '') + n + '%'}</option>)}</select></label>
+        </fieldset>
+        <p className="small-note">{q.continued ? 'No new setup or delivery. Service continues.' : 'New delivery needs ' + formatWorkPoints(q.delivery) + ' Design points. Billing pauses until delivery finishes.'} The old terms remain in force through Week {contract.termEndsWeek! - 1}.</p>
+      </section>
+      <section><h4>Buyer response</h4>
+        <dl className="op-ledger">{[
+          ['Weekly bid',formatMoney(q.weeklyCents)],['Buyer limit',formatMoney(q.maximum)],['Setup at renewal',formatMoney(q.setupCents)],
+          ['Support / week',formatWorkPoints(q.support) + ' Business points'],['Service promise',percent(q.sla)],
+          ['Hosting', q.requests ? count(q.requests) + ' requests / week' : 'Customer GPUs'],
+        ].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+        <p className="small-note">{q.competing ? q.competing.name + ' bids ' + formatMoney(q.competing.cents) + '/week. The buyer allows an 8% switching margin before audit premiums.' : 'No qualified rival bid.'} The buyer checks service and competing bids again at renewal.</p>
+        <ActionControl game={game} canAct={canAct} onQueue={onQueue} label="Submit renewal offer" compact
+          payload={saved ? null : {kind:'propose_renewal', contractId:contract.id, bid}} emptyReason="These terms are already proposed."/>
+      </section>
+    </div>
+    {draft && <ActionControl game={game} canAct={canAct} onQueue={onQueue} label="Withdraw renewal offer" compact payload={{kind:'propose_renewal', contractId:contract.id, bid:null}}/>}
+  </section>;
+}
+
 function BusinessContractRow({ game, canAct, onQueue, contract, business }: PanelProps & { contract: CommercialContract; business: BusinessView }) {
   const customer = BUSINESS_BY_ID[contract.customerId];
   const model = business.models.find(item => item.id === contract.modelId);
   const usage = contract.lastUsage, hosted = contract.contractKind === 'private-hosted';
   const active = contract.status !== 'expired' && contract.status !== 'terminated';
-  const [view, setView] = useState<'service' | 'terms'>('service');
+  const [view, setView] = useState<'service' | 'terms' | 'negotiate'>('service');
+  const canNegotiate = contract.status === 'active' && contract.customerId !== PRIVATE_APPLIANCE_BUYER.id;
+  const costs = usage && usage.week === game.week && servingCost(game, contract.id);
+  const labor = usage ? staffCost(game,'commercial',usage.supportStaffGranted) + staffCost(game,'data',usage.dataStaffGranted) : 0;
   return <article className="business-contract" aria-label={customer.name + ' ' + KIND_NAME[contract.contractKind]}>
     <header className="business-contract-header"><div><h3>{customer.name}</h3><p className="small-note">{KIND_NAME[contract.contractKind]}{contract.expanded && ' · Company-wide'} · {model?.name ?? 'Contract model'}</p></div><span className="business-status">{contract.status}</span></header>
     {contract.status === 'building' && <><p className="small-note">Design delivery: {formatWorkPoints(contract.completedDeliveryStaff)} / {formatWorkPoints(contract.requiredDeliveryStaff)} points.</p><progress value={contract.completedDeliveryStaff} max={contract.requiredDeliveryStaff} aria-label={customer.name + ' delivery effort'} /></>}
@@ -301,9 +346,13 @@ function BusinessContractRow({ game, canAct, onQueue, contract, business }: Pane
       {active && <ActionControl game={game} payload={{ kind: 'set_business_renewal', contractId: contract.id, renew: !contract.autoRenew }} label={(contract.autoRenew ? 'Do not renew · ' : 'Enable renewal · ') + customer.name} canAct={canAct} onQueue={onQueue} compact />}
     </div>
     {contract.lastBottleneck && <p className="bottleneck" role="status">{contract.lastBottleneck}</p>}
-    {active && <p className="small-note">Renewal changes the next term. The current delivery and service commitment must still be completed.</p>}
-    <BusinessViewChoices label={customer.name + ' contract details'} value={view} onChange={setView} choices={[{ id: 'service', label: 'Service & resources' }, { id: 'terms', label: 'Terms & payments' }]} />
-    <div className="business-workspace-grid" hidden={view !== 'service'}>
+    {active && <p className="small-note">{contract.proposal
+      ? 'Proposed ' + formatMoney(contract.proposal.weeklyCents) + '/week at renewal. Disabling renewal withdraws the offer.'
+      : contract.amendment?.dedicated ? 'Dedicated support included. Renewal applies to the next term.' : 'Renewal changes the next term. The current delivery and service commitment must still be completed.'}</p>}
+    {costs && usage && <p className="small-note">Week {usage.week} · {formatMoney(usage.billedCents - costs.cents - labor)} estimated contribution after {formatMoney(costs.cents)} compute and {formatMoney(labor)} staffing. Setup excluded.</p>}
+    <BusinessViewChoices label={customer.name + ' contract details'} value={!canNegotiate && view === 'negotiate' ? 'service' : view} onChange={setView} choices={[{ id: 'service', label: 'Service & resources' }, { id: 'terms', label: 'Terms & payments' }, ...(canNegotiate ? [{ id: 'negotiate' as const, label: 'Negotiate renewal' }] : [])]} />
+    {canNegotiate && view === 'negotiate' && <RenewalEditor key={contract.generation} game={game} canAct={canAct} onQueue={onQueue} contract={contract} business={business} />}
+    <div className="business-workspace-grid" hidden={view === 'terms' || canNegotiate && view === 'negotiate'}>
       <section className="business-card"><h4>{usage ? (hosted ? 'Service' : 'Support') + ' · Week ' + usage.week : 'Service record'}</h4>{usage ? <><Metrics><Metric label="Delivered service">{percent(usage.serviceBps)}</Metric><Metric label="Service target">{percent(contract.slaBps)}</Metric><Metric label="Credits">{formatMoney(usage.creditsCents)}</Metric><Metric label="Net bill">{formatMoney(usage.billedCents)}</Metric><Metric label="Gross weekly bill">{formatMoney(usage.grossCents)}</Metric></Metrics><p className="small-note">{usage.explanation}</p></> : <p className="small-note">Payments and service measurements begin after delivery is complete.</p>}</section>
       <section className="business-card"><h4>{hosted ? 'Reserved resources and usage' : 'Customer-hosted support'}</h4><Metrics>{hosted ? <><Metric label="Hosted baseline work reserved">{formatUnits(contract.reservedWorkCUw)} CUw</Metric><Metric label="Connected memory reserved">{formatUnits(contract.reservedMemoryMU)} MU</Metric></> : <><Metric label="Runtime compute">Customer GPUs</Metric><Metric label="Weekly support need">{formatWorkPoints(contract.supportStaffPerWeek)} Business points / week</Metric></>}
         {usage && <>{hosted && <><Metric label="Effective work / demand">{formatUnits(usage.executedWorkCUw)} / {formatUnits(usage.requestedWorkCUw)} CUw</Metric><Metric label="Physical GPU work">{formatUnits(usage.physicalWorkCUw)} CUw</Metric><Metric label="Input / output tokens">{count(usage.inputTokens)} / {count(usage.outputTokens)}</Metric><Metric label="Data upkeep / needed">{formatWorkPoints(usage.dataStaffGranted)} / {formatWorkPoints(usage.dataStaffRequired)} points / week</Metric><Metric label="Source freshness">{percent(usage.freshnessBps)}</Metric>{usage.technicalErrorBps !== null && <Metric label="Technical execution errors">{percent(usage.technicalErrorBps)}</Metric>}</>}<Metric label="Support / needed">{formatWorkPoints(usage.supportStaffGranted)} / {formatWorkPoints(usage.supportStaffRequired)} points / week</Metric></>}

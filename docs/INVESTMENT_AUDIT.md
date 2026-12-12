@@ -1,5 +1,7 @@
 # Frontier Lab alpha.16 · Premium Chat and enterprise contracts
 
+This earlier study used revision `1427b26` before the customer retention changes. See the [operations audit](OPERATIONS_AUDIT.md) for new campaigns with the updated rules.
+
 **The new model justifies a higher price in all three campaigns.** Moving the same compact Chat offer to $24 with 200 requests cut cash growth roughly in half. At the same price and allowance, a medium model that qualified for professional customers earned more than twice as much as the compact model. The $30 medium plan finished first in these runs, with 120–124 professional accounts. It needed 47–48 rented CU at the last checkpoint.
 
 **Private hosting came close with fewer GPUs.** A company-wide Vector Studio license plus a company-wide Aster Services deployment finished within 4% of the $30 plan, using 15–18 rented CU. A pair of company-wide licenses in Garage Lab finished only $142 behind adding the API and used 10 rented CU to the API path’s 35. The buyer supplies the GPUs for a license. Business staff must still support the customer every week.

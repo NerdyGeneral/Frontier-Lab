@@ -95,12 +95,18 @@ test('estimated cancellation reasons round to the exact number lost', () => {
 
 test('eight-week forecasts reproduce normal receipts and the price ceiling for existing labs', async () => {
   for (const [kind, allowance, originalBill, exits] of [
-    ['developer-api', 600, 21_686_749, 181], ['business-docs', 3000, 5_250_000, 22],
+    ['developer-api', 600, 20_997_806, 181], ['business-docs', 3000, 5_250_000, 22],
   ] as const) {
     const offerId = find(kind).id;
     const { current, alternative } = await forecastPaths(initial, { offerId, weeks: 8,
       change: { kind: 'set_product_terms', productId: offerId, priceCents: 100000, allowance } });
-    assert.equal(current.bills, originalBill);
+    let played = initial, billed = 0;
+    for (let i = 0; i < 8; i++) {
+      played = advance(played);
+      billed += played.slices.products.lastUsage[offerId].billedCents;
+    }
+    assert.equal(current.bills, billed);
+    assert.equal(billed, originalBill);
     assert.equal(alternative.exitCount, exits);
     assert.equal(alternative.bills, 0);
     assert.equal(alternative.accounts, 0);

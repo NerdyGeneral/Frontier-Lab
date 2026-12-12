@@ -39,14 +39,16 @@ import { StudioPrivateAppliance } from './studio-appliance-desk';
 import { useStudioLaunchSelection, useStudioResearchApplicationSelection, useStudioTaskActions } from './studio-interaction-context';
 import type { StudioSectionScreenProps } from './studio-section-screens';
 
-export type OfferTab = 'overview' | 'plans' | 'settings' | 'billing' | 'model' | 'efficiency' | 'feedback';
+import { AutomationPart, ProfitPart, RetentionPart } from './offer-operations';
+export type OfferTab = 'profit' | 'retention' | 'automation' | 'overview' | 'plans' | 'settings' | 'billing' | 'model' | 'efficiency' | 'feedback';
 export type OffersPart = 'offers' | 'selected' | 'new' | 'appliances';
 export const OFFERS_PART_ANCHOR: Record<OffersPart, string> = { offers: 'offers-all', selected: 'offers-selected', new: 'offers-new', appliances: 'offers-appliances' };
 /** The tabs of the Offers screen. The selected offer opens inside the table, so it has no tab of its own. */
 export type OffersTab = Exclude<OffersPart, 'selected'>;
 export const OFFERS_TABS: readonly { id: OffersTab; label: string }[] = [{ id: 'offers', label: 'All offers' }, { id: 'new', label: 'New offer' }, { id: 'appliances', label: 'Private appliances' }];
 export const offersTabFor = (part: OffersPart): OffersTab => part === 'selected' ? 'offers' : part;
-const OFFER_TABS: { id: OfferTab; label: string }[] = [{ id: 'overview', label: 'Overview' }, { id: 'plans', label: 'Plans' }, { id: 'settings', label: 'Settings' }, { id: 'billing', label: 'Billing' }, { id: 'model', label: 'Model' }, { id: 'efficiency', label: 'Efficiency' }, { id: 'feedback', label: 'Feedback' }];
+const OFFER_TABS: { id: OfferTab; label: string }[] = [{ id: 'overview', label: 'Overview' }, { id: 'plans', label: 'Plans' }, { id: 'settings', label: 'Settings' }, { id: 'billing', label: 'Billing' }, { id: 'model', label: 'Model' }, { id: 'efficiency', label: 'Efficiency' }, { id: 'feedback', label: 'Feedback' },
+  { id: 'profit', label: 'Profit' }, { id: 'retention', label: 'Retention' }, { id: 'automation', label: 'Automation' }];
 const PLAYER_KINDS: PlayerProductKind[] = ['basic-chat', 'developer-api'];
 /** The height of one offer's row in the table on a desktop window. */
 const OFFER_ROW_PX = 38;
@@ -424,6 +426,9 @@ function SelectedOffer(props: PanelProps & { row: OfferRow; tab: OfferTab; onTab
         if (typeof document !== 'undefined') document.getElementById(tabId(next.id))?.focus();
       }}>{item.label}</button>)}</div>
     <div role="tabpanel" id={offer.id + '-panel'} aria-labelledby={tabId(tab)} tabIndex={0} className="offer-tabpanel">
+      {tab === 'profit' && <ProfitPart {...props} offer={offer} />}
+      {tab === 'retention' && <RetentionPart {...props} offer={offer} />}
+      {tab === 'automation' && <AutomationPart {...props} offer={offer} plans={() => onTab('plans')} />}
       {tab === 'overview' && <OverviewPart {...props} />}
       {tab === 'plans' && <PlansPart {...props} />}
       {tab === 'settings' && <SettingsPart {...props} />}

@@ -1,3 +1,4 @@
+import { planCapacity } from '../modules/operating-rules';
 import { initializeMarketOpportunities } from '../modules/market-opportunities';
 import { withCurrentStudioTrainingPayload } from '../modules/model-design';
 import { advanceDevelopmentPlans, developmentPlanForCommand, developmentStageAdmission } from '../modules/development-plans';
@@ -472,6 +473,7 @@ function runWeek(state: GameState, content: GameContent, modules: readonly Domai
     catch (error) { throw failedIn(error, 'lab', 'plan'); }
     try { advanceSafeRollouts(next, content, command => assessCommand(next, command, content, modules), (companyId, message) => { if (companyId === next.playerCompanyId) event(next, 'project', message); }); }
     catch (error) { throw failedIn(error, 'products', 'plan'); }
+    planCapacity(next, content, command => assessCommand(next, command, content, modules));
     const newlyPosted = next.slices.company.ledger.filter(f => !Object.hasOwn(state.slices.company.postedFacts, f.id));
     next.lastTick = { week: next.week, phases, chargedCents: newlyPosted.filter(f => f.kind === 'expense').reduce((a, f) => a + f.amountCents, 0), receivedCents: newlyPosted.filter(f => f.kind === 'receipt').reduce((a, f) => a + f.amountCents, 0), scheduledCount: next.scheduled.length };
     const errors = validateState(next, content); if (errors.length) throw failedIn(new EngineError('INVARIANT_FAILED', errors[0].message), 'engine', 'validation');

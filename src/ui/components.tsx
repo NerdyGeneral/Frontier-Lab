@@ -107,6 +107,8 @@ export function commandLabel(payload: CommandPayload): string {
     case 'cancel_research_experiment': return 'Cancel research experiment';
     case 'deploy_product': return payload.productKind === 'developer-api' ? 'Deploy Developer API' : payload.productKind === 'business-docs' ? 'Deploy Business Documents' : 'Deploy Basic Chat';
     case 'set_product_terms': return 'Change product terms';
+    case 'set_operating_rules': return payload.rules ? 'Update operating rules' : 'Disable operating rules';
+    case 'win_back': return 'Invite former customers back';
     case 'set_offer_access': return 'Change trial and Starter limits';
     case 'accept_pilot_follow_on': return 'Accept the Alder & Finch follow-on';
     case 'set_product_paused': return payload.paused ? 'Pause product' : 'Resume product';
@@ -147,6 +149,7 @@ export function commandLabel(payload: CommandPayload): string {
     case 'cancel_agent_job': return 'Cancel support job';
     case 'install_retrieval': return 'Install document retrieval index';
     case 'sign_business_contract': return payload.contractKind === 'customer-hosted' ? 'Sign customer-hosted model license' : 'Sign private-hosted business contract';
+    case 'propose_renewal': return payload.bid ? 'Offer new renewal terms' : 'Withdraw renewal offer';
     case 'set_business_renewal': return payload.renew ? 'Enable business contract renewal' : 'End business contract at term';
     case 'create_model_variant': return payload.variant === 'compression' ? 'Apply model compression' : 'Apply compact memory format';
     case 'install_product_efficiency': return 'Install ' + EFFICIENCY_RULES[payload.method].name.toLowerCase();
@@ -297,6 +300,8 @@ function actionKey(payload: CommandPayload): string {
     case 'set_prepared_release_paused': case 'discard_prepared_release': case 'promote_prepared_release': case 'start_release_rollback': return payload.kind + ':' + payload.releaseId;
     case 'set_product_strategy':
     case 'accept_pilot_follow_on':
+    case 'set_operating_rules': return payload.kind;
+    case 'win_back':
     case 'set_offer_access':
     case 'set_product_terms':
     case 'set_consumer_sessions':
@@ -310,7 +315,7 @@ function actionKey(payload: CommandPayload): string {
     case 'cancel_agent_job': return payload.kind + ':' + payload.jobId;
     case 'install_retrieval': return payload.kind + ':' + payload.productId;
     case 'sign_business_contract': return payload.kind + ':' + payload.customerId;
-    case 'set_business_renewal': return payload.kind + ':' + payload.contractId;
+    case 'propose_renewal': case 'set_business_renewal': return payload.kind + ':' + payload.contractId;
     case 'create_model_variant': return payload.kind + ':' + payload.modelId + ':' + payload.variant;
     case 'install_product_efficiency':
     case 'set_product_efficiency_enabled': return payload.kind + ':' + payload.productId + ':' + payload.method;

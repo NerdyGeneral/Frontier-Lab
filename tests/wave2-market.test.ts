@@ -311,3 +311,28 @@ test('answer quality reduces ordinary Chat churn only with at least 98% plan ser
   assert.equal(accuracyReliefBps(1000, 10000), 0);
   assert.equal(accuracyReliefBps(0, 10000), 3000);
 });
+
+test('win-back invitations round once across odd-sized segments and remain in the finite market', () => {
+  const state = reference('basic-chat', 0);
+  state.slices.products.offers.service.winBackWeek = state.week;
+  state.slices.markets.audience = { service: {
+    departures: { casual: 9, regular: 9 }, returned: 0, won: 0, switched: 0, saved: 0,
+  } };
+  state.slices.markets.returnedNextWeek = { casual: 9, regular: 9 };
+  const after = run(execute(state, 0), markets, 'market');
+  const winBack = after.slices.markets.trials.filter(t => t.winBack);
+  assert.equal(winBack.reduce((n,t) => n+t.count, 0), 9);
+  assert.equal(after.slices.markets.audience!.service.returned, 9);
+  assertPopulation(after);
+});
+
+test('retained accounts see less normal churn and the stored tenure stays bounded', () => {
+  const lost = (tenure: number) => {
+    const state = reference('basic-chat', 1000);
+    state.slices.markets.cohorts[0].tenure = tenure;
+    const after = run(execute(state, demand(state).paidWork), markets, 'market');
+    assert.equal(after.slices.markets.cohorts.find(c => c.tenure)!.tenure, Math.min(5200, tenure + 100));
+    return after.slices.markets.movements!.service.lost;
+  };
+  assert.ok(lost(5200) < lost(0));
+});

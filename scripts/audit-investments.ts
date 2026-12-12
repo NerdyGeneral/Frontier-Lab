@@ -1,3 +1,4 @@
+import { pathToFileURL } from 'node:url';
 /** Compare investments from one earned save per origin.
  * node --import tsx scripts/audit-investments.ts garage [path ...]
  * The common investment is sunk. Output cash differences are in cents. */
@@ -11,8 +12,7 @@ import { serializeState, deserializeState } from '../src/core/snapshot';
 
 const paths = ['keep', 'price24', 'premium24', 'premium30', 'api', 'licenses', 'hosted', 'expanded', 'expanded-hosted'];
 
-function prepare(origin: CampaignOrigin) {
-  const lab = new NaturalBusinessCampaign(createInitialState(CONTENT, origin, { housekeepingOn: true }), 'audit');
+export function prepare(lab: NaturalBusinessCampaign) {
   lab.incidentResponse = 'compensate';
   const packetId = CONTENT.starterData.id;
   lab.queue({ kind: 'prepare_data', packetId });
@@ -56,13 +56,7 @@ function prepare(origin: CampaignOrigin) {
   return { snapshot: serializeState(lab.state), api, medium, documents, productId };
 }
 
-function compare(origin: CampaignOrigin, path: string, { snapshot, api, medium, documents, productId }: ReturnType<typeof prepare>) {
-  const loaded = deserializeState(snapshot);
-  assert.ok(loaded.ok, loaded.ok ? '' : loaded.error);
-  const lab = new NaturalBusinessCampaign(loaded.state, 'compare');
-  lab.autoCapacity = true;
-  lab.incidentResponse = 'compensate';
-  const initialCash = lab.cash, start = lab.week;
+export function invest(lab: NaturalBusinessCampaign, path: string, { api, medium, documents, productId }: ReturnType<typeof prepare>) {
   if (path === 'api') {
     lab.queue({ kind: 'deploy_product', productKind: 'developer-api', modelId: api, priceCents: 6000, allowance: 600,
       features: { memory: false, extendedContext: true, deepReasoning: true } });
@@ -90,6 +84,16 @@ function compare(origin: CampaignOrigin, path: string, { snapshot, api, medium, 
     lab.step();
     for (const customerId of buyers) lab.queue({ kind: 'set_business_renewal', contractId: 'business:' + customerId, renew: true });
   }
+}
+function compare(origin: CampaignOrigin, path: string, opening: ReturnType<typeof prepare>) {
+  const { snapshot } = opening;
+  const loaded = deserializeState(snapshot);
+  assert.ok(loaded.ok, loaded.ok ? '' : loaded.error);
+  const lab = new NaturalBusinessCampaign(loaded.state, 'compare');
+  lab.autoCapacity = true;
+  lab.incidentResponse = 'compensate';
+  const initialCash = lab.cash, start = lab.week;
+  invest(lab, path, opening);
   for (const elapsed of [12, 52, 104]) {
     lab.step(start + elapsed - lab.week);
     const counts: Record<string, number> = {};
@@ -104,9 +108,11 @@ function compare(origin: CampaignOrigin, path: string, { snapshot, api, medium, 
   }
 }
 
-const origin = process.argv[2] as CampaignOrigin;
-assert.ok(['garage', 'university', 'consultancy'].includes(origin));
-const choices = process.argv.length > 3 ? process.argv.slice(3) : paths;
-assert.ok(choices.every(path => paths.includes(path)));
-const opening = prepare(origin);
-for (const path of choices) compare(origin, path, opening);
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const origin = process.argv[2] as CampaignOrigin;
+  assert.ok(['garage', 'university', 'consultancy'].includes(origin));
+  const choices = process.argv.length > 3 ? process.argv.slice(3) : paths;
+  assert.ok(choices.every(path => paths.includes(path)));
+  const opening = prepare(new NaturalBusinessCampaign(createInitialState(CONTENT, origin, { housekeepingOn: true }), 'audit'));
+  for (const path of choices) compare(origin, path, opening);
+}
