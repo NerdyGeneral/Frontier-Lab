@@ -1,6 +1,7 @@
 import { queueSupply } from '../modules/supplier-agreements';
 import { settleTransitions, recordQuarter } from '../modules/company-strategy';
 import { enterVacantMarket } from './wave2-state';
+import { advanceSiteBuilds, cancelPendingSiteStep, siteRackProgress, siteSpendingBlock } from '../modules/site-build';
 import { planCapacity } from '../modules/operating-rules';
 import { initializeMarketOpportunities } from '../modules/market-opportunities';
 import { withCurrentStudioTrainingPayload } from '../modules/model-design';
@@ -166,6 +167,17 @@ function assessCommand(state: GameState, command: GameCommand, content: GameCont
   const authorizedStage = developmentPlanForCommand(state, command.id)?.steps.find(step => step.commandId === command.id);
   if (authorizedStage && authorizedStage.feeCents !== quote.upfrontCostCents) return rejected({ code: 'NOT_READY', message: 'The stage fee changed after scheduling. Review the plan limits and resume to use the new quote.' });
   const available = availableCash ?? state.slices.company.companies[command.companyId].cashCents - reservedCash(state, command.companyId);
+  if (command.id.startsWith('site-auto-') && command.issuedForWeek === state.week) {
+    const site = Object.values(state.slices.compute.facilities).find(site => site.autoBuild?.pending === command.id);
+    const build = site?.autoBuild;
+    if (!site || !build) return rejected({ code: 'NOT_READY', message: 'This site plan is no longer active.' });
+    const progress = siteRackProgress(state, site, content);
+    if (command.payload.kind === 'order_rack' && (progress.committed >= build.target || quote.upfrontCostCents > build.unitPriceCents)
+      || command.payload.kind === 'install_rack' && progress.installed + progress.installing >= build.target)
+      return rejected({ code: 'NOT_READY', message: 'The rack plan changed. Skipped this step without charging.' });
+    const block = siteSpendingBlock(state, content, build, quote, available, state.week);
+    if (block) return { quote, rejection: { code: 'INSUFFICIENT_FUNDS', message: block } };
+  }
   // In a crisis there is no cash by definition, and the allowed commands are the way
   // out. Their one-off costs, such as severance, join the unpaid bills at settlement.
   if (crisis || quote.payoffAfterBills) return { quote };
@@ -298,7 +310,7 @@ export function submitCommand(state: GameState, payload: CommandPayload, content
   try {
     const invalid = knownValid(state, content) ? [] : validateState(state, content); if (invalid.length) return { state, accepted: false, reason: invalid[0] };
     const id = explicitId ?? `command-${state.nextId}`;
-    if (typeof id !== 'string' || !id.length || id.length > 80 || ['__proto__', 'constructor', 'prototype'].includes(id)) return { state, accepted: false, reason: { code: 'INVALID_COMMAND', message: 'The command ID is invalid or too long.' } };
+    if (typeof id !== 'string' || !id.length || id.length > 80 || id.startsWith('site-auto-') || ['__proto__', 'constructor', 'prototype'].includes(id)) return { state, accepted: false, reason: { code: 'INVALID_COMMAND', message: 'The command ID is invalid or too long.' } };
     if (Object.hasOwn(state.commandReceipts, id)
       || state.queuedCommands.some(c => c.id === id || evaluationBatchMembers(c).some(member => member.id === id))) return { state, accepted: false, reason: { code: 'DUPLICATE_COMMAND', message: 'This command has already been queued or applied.' } };
     if (state.queuedCommands.length >= 128) return { state, accepted: false, reason: { code: 'QUEUE_FULL', message: 'Apply the queued changes before adding more.' } };
@@ -307,10 +319,9 @@ export function submitCommand(state: GameState, payload: CommandPayload, content
     const assessment = assessCommand(state, command, content, modules); if (assessment.rejection) return { state, accepted: false, reason: assessment.rejection };
     const quote = assessment.quote!; command.reservedCents = quote.payoffAfterBills ? 0 : quote.upfrontCostCents;
     const next = structuredClone(state); next.nextId = checkedAdd(next.nextId, 1); next.revision = checkedAdd(next.revision, 1); next.queuedCommands.push(command);
+    cancelPendingSiteStep(next, command.payload);
     event(next, 'command', 'Queued: ' + quote.summary);
-    // Queuing only appends a checked command and a journal line. From a state already
-    // known to be valid that cannot break an invariant, so the full pass is kept for
-    // strict mode and for states of unknown provenance.
+    // The fast path appends a checked command and may withdraw the selected site's pending step.
     if (!knownValid(state, content)) { const errors = validateState(next, content); if (errors.length) throw new EngineError('INVARIANT_FAILED', errors[0].message); }
     else { try { assertQueuedCommand(command, next.week); } catch (error) { throw new EngineError('INVARIANT_FAILED', error instanceof Error ? error.message : 'The command is malformed.'); } }
     return { state: rememberValid(next, content), accepted: true, commandId: id };
@@ -407,10 +418,10 @@ function runWeek(state: GameState, content: GameContent, modules: readonly Domai
         }
       }
       if (phase === 'commit') {
-        // Stops first; capacity changes last, so an allocation change queued for the same
-        // week applies before the rent changes and the capacity change fits what remains.
+        // Apply allocations before rent changes. Last, recheck automatic site steps
+        // against purchases and capacity changes the player made this week.
         const stopPriority = (command: GameCommand) => command.payload.kind === 'cancel_development_plan' || command.payload.kind === 'set_development_plan_paused' && command.payload.paused ? 0
-          : isCapacityChange(command) ? 2 : 1;
+          : command.id.startsWith('site-auto-') ? 3 : isCapacityChange(command) ? 2 : 1;
         const due = next.queuedCommands.filter(c => c.issuedForWeek <= next.week).sort((a, b) => stopPriority(a) - stopPriority(b)); next.queuedCommands = next.queuedCommands.filter(c => c.issuedForWeek > next.week);
         for (const [index, command] of due.entries()) {
           if (Object.hasOwn(next.commandReceipts, command.id)) continue;
@@ -485,6 +496,7 @@ function runWeek(state: GameState, content: GameContent, modules: readonly Domai
     if (entry) event(next, 'market', entry);
     queueSupply(next,command=>assessCommand(next,command,content,modules));
     planCapacity(next, content, command => assessCommand(next, command, content, modules));
+    advanceSiteBuilds(next, content, command => assessCommand(next, command, content, modules), message => event(next, 'project', message));
     const newlyPosted = next.slices.company.ledger.filter(f => !Object.hasOwn(state.slices.company.postedFacts, f.id));
     next.lastTick = { week: next.week, phases, chargedCents: newlyPosted.filter(f => f.kind === 'expense').reduce((a, f) => a + f.amountCents, 0), receivedCents: newlyPosted.filter(f => f.kind === 'receipt').reduce((a, f) => a + f.amountCents, 0), scheduledCount: next.scheduled.length };
     const errors = validateState(next, content); if (errors.length) throw failedIn(new EngineError('INVARIANT_FAILED', errors[0].message), 'engine', 'validation');
@@ -532,6 +544,10 @@ export function withdrawQueuedCommand(state: GameState, commandId: string, conte
     if (developmentPlanForCommand(state, commandId)) return { state, accepted: false, reason: { code: 'NOT_READY', message: 'This stage belongs to a development plan. Pause or cancel the plan to stop it.' } };
     const next = structuredClone(state); next.revision = checkedAdd(next.revision, 1);
     next.queuedCommands = next.queuedCommands.filter(queued => queued.id !== commandId);
+    for (const site of Object.values(next.slices.compute.facilities)) if (site.autoBuild?.pending === commandId) {
+      delete site.autoBuild;
+      event(next, 'project', site.name + ' · Auto-build stopped.');
+    }
     next.commandReceipts[commandId] = { id: commandId, week: next.week, status: 'rejected', reason: { code: 'WITHDRAWN', message: 'You withdrew this change before it applied. Nothing was charged for it.' } };
     event(next, 'command', `Withdrawn before it applied: ${commandName(command)}.`);
     const errors = validateState(next, content); if (errors.length) throw new EngineError('INVARIANT_FAILED', errors[0].message);
@@ -547,7 +563,7 @@ export function replaceQueuedCommands(state: GameState, commandIds: readonly str
     const ids = new Set(commandIds);
     for (const id of ids) {
       const command = state.queuedCommands.find(queued => queued.id === id);
-      if (!command || command.companyId !== state.playerCompanyId || developmentPlanForCommand(state, id)) return { state, accepted: false, reason: { code: 'NOT_READY', message: 'A queued change this plan replaces is no longer available. Review the plan again.' } };
+      if (!command || command.companyId !== state.playerCompanyId || id.startsWith('site-auto-') || developmentPlanForCommand(state, id)) return { state, accepted: false, reason: { code: 'NOT_READY', message: 'A queued change this plan replaces is no longer available. Review the plan again.' } };
     }
     const next = structuredClone(state); next.revision = checkedAdd(next.revision, 1);
     next.queuedCommands = next.queuedCommands.filter(queued => !ids.has(queued.id));

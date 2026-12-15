@@ -28,6 +28,7 @@ import { RackRelocationControls } from './rack-relocation-controls';
 import { ReliabilityPanel } from './reliability-panel';
 import { researchPercent as percent } from './research-era-view';
 import { RivalRackSaleControl, RivalRackSaleHistory } from './rival-deal-controls';
+import { BuildEstimate, defaultReserve, ReserveField, reserveCents, SiteAutoBuild } from './site-auto-build';
 import { SiteMemory } from './site-memory';
 import { SiteProfileWorkspace } from './site-profile-workspace';
 import { DEFAULT_BUY_DRAFT, MaterialsBuyForm, type MaterialsBuyDraft } from './silicon-materials';
@@ -108,13 +109,16 @@ export function SitesRegionMap({ summaries, overlay, region, lawOpen, onOverlay,
  * Orders configured in place.
  * ------------------------------------------------------------------------- */
 
-export interface SiteDraft { siteClass: SiteClassId; hardwareId: string; racks: number; includeMaterials: boolean }
+export interface SiteDraft { siteClass: SiteClassId; hardwareId: string; racks: number; includeMaterials: boolean; autoBuild?: boolean; reserve?: string }
 export const DEFAULT_SITE_DRAFT: SiteDraft = { siteClass: 'standard', hardwareId: 'general', racks: 1, includeMaterials: true };
 
 /** The order a site draft makes in a region. The first data center has no region (it opens at home). */
 export function siteOrderPayload(region: WorldRegionId, draft: SiteDraft, firstSite: boolean): CommandPayload | null {
-  if (firstSite) return region === HOME_REGION ? { kind: 'start_facility', includeMaterials: draft.includeMaterials } : null;
-  return { kind: 'start_facility', region, ...(draft.siteClass === 'campus' ? { siteClass: 'campus' as const } : {}), includeMaterials: draft.includeMaterials };
+  const cash = reserveCents(draft.reserve ?? defaultReserve);
+  if (draft.autoBuild && cash < 0) return null;
+  const auto = draft.autoBuild ? { autoBuild: { hardwareId: draft.hardwareId, target: draft.racks, reserveCents: cash } } : {};
+  if (firstSite) return region === HOME_REGION ? { kind: 'start_facility', ...auto, includeMaterials: draft.includeMaterials } : null;
+  return { kind: 'start_facility', ...auto, region, ...(draft.siteClass === 'campus' ? { siteClass: 'campus' as const } : {}), includeMaterials: draft.includeMaterials };
 }
 
 /** Build a site here: class, planned racks, the materials choice and its three prices, then Reserve. Hook-free. */
@@ -125,8 +129,8 @@ export function SiteOrderForm({ game, canAct, onQueue, region, draft, onDraft, f
   const siteClass = campusReady ? draft.siteClass : 'standard';
   const terms = siteClassDefinition(siteClass);
   const maxRacks = Math.max(1, CONTENT.infrastructure.siteSlotsCU * terms.slotsMultiplier / CONTENT.infrastructure.rackCU);
-  const racks = Math.min(draft.racks, maxRacks);
-  const payload = siteOrderPayload(region, { ...draft, siteClass }, firstSite);
+  const racks = Math.max(draft.autoBuild ? 0 : 1, Math.min(draft.racks, maxRacks));
+  const payload = siteOrderPayload(region, { ...draft, siteClass, racks }, firstSite);
   if (firstSite && region !== HOME_REGION) return <div className="sites-order" id="sites-build-form">
     <h4>Build a site here</h4>
     <p className="small-note">Your first data center opens in {regionName(HOME_REGION)}. Once it is operational you can build in any region.</p>
@@ -140,16 +144,24 @@ export function SiteOrderForm({ game, canAct, onQueue, region, draft, onDraft, f
       {!firstSite && <label>Site class<select value={siteClass} disabled={!canAct} onChange={event => set({ siteClass: event.target.value as SiteClassId })}>
         {SITE_CLASSES.map(item => <option key={item.id} value={item.id} disabled={item.id === 'campus' && !campusReady}>{item.name}{item.id === 'campus' && !campusReady ? ' · needs Campus engineering' : ''}</option>)}
       </select></label>}
-      <label>Planned hardware<select value={draft.hardwareId} disabled={!canAct} onChange={event => set({ hardwareId: event.target.value })}>{CONTENT.hardware.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-      <label>Planned racks<select value={racks} disabled={!canAct} onChange={event => set({ racks: Number(event.target.value) })}>{Array.from({ length: maxRacks }, (_, index) => <option key={index + 1} value={index + 1}>{index + 1}</option>)}</select></label>
+      <label>Planned hardware<select value={draft.hardwareId} disabled={!canAct || !racks} onChange={event => set({ hardwareId: event.target.value })}>{CONTENT.hardware.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+      <label>Planned racks<select value={racks} disabled={!canAct} onChange={event => set({ racks: Number(event.target.value) })}>{draft.autoBuild && <option value={0}>Construction only</option>}{Array.from({ length: maxRacks }, (_, index) => <option key={index + 1} value={index + 1}>{index + 1}</option>)}</select></label>
     </div>
     <Metrics><Metric label="Space for racks">{units(CONTENT.infrastructure.siteSlotsCU * terms.slotsMultiplier)} CU</Metric><Metric label="Usable compute with this plan">{units(forecast.usableCU)} CU</Metric>
       <Metric label="Power / cooling limit">{units(forecast.powerUnits)} / {units(forecast.coolingUnits)}</Metric><Metric label="Site upkeep">{formatMoney(forecast.fixedCentsPerWeek)} / week</Metric>
       <Metric label="Operations points / week">{formatWorkPoints(forecast.requiredStaff)}</Metric><Metric label="Construction">{formatMoney(forecast.constructionCents)} · {forecast.constructionWeeks} weeks minimum</Metric></Metrics></div>
     <div className="sites-order-commit">{forecast.materials && <SupplyMaterialReading game={game} region={forecast.materials.region} kind="kits" quantity={forecast.materials.kits} />}
       <IncludeMaterialsChoice checked={draft.includeMaterials} onChange={includeMaterials => set({ includeMaterials })} plan={forecast.materialsPlan} />
-      <p className="small-note">Reserve the land, then fund construction in stages from the site’s row under Your sites and racks. Racks are bought separately.</p>
-      <ActionControl game={game} payload={payload} label={siteClass === 'campus' ? 'Reserve campus' : 'Reserve site'} taskAction="site-decision" canAct={canAct} onQueue={onQueue} /></div>
+      <div className="site-auto">
+        <label className="site-auto-check"><input type="checkbox" checked={!!draft.autoBuild} disabled={!canAct} onChange={event=>set({ autoBuild:event.target.checked, racks:event.target.checked?racks:Math.max(racks,1) })}/>Auto-complete site and install racks</label>
+        {draft.autoBuild && <div className="site-auto-form">
+          <div className="industry-form-row"><ReserveField value={draft.reserve ?? defaultReserve} disabled={!canAct} onChange={reserve=>set({reserve})}/></div>
+          <BuildEstimate hardwareId={draft.hardwareId} count={racks} remaining={forecast.materialsPlan?.netCents ?? forecast.constructionCents}/>
+          <p className="small-note">Uses available Operations staff. Choose Construction only under Planned racks to skip hardware.</p>
+        </div>}
+      </div>
+      {!draft.autoBuild && <p className="small-note">Reserve the land, then fund construction in stages from the site’s row under Your sites and racks. Racks are bought separately.</p>}
+      <ActionControl game={game} payload={payload} emptyReason="Enter a cash reserve in whole dollars." label={draft.autoBuild ? 'Reserve & auto-build' : siteClass === 'campus' ? 'Reserve campus' : 'Reserve site'} taskAction="site-decision" canAct={canAct} onQueue={onQueue} /></div>
   </div>;
 }
 
@@ -296,11 +308,12 @@ function RackControls(props: PanelProps & { rack: RackView }) {
 }
 
 const RACKS_PER_PAGE = 8;
-function SiteRacks(props: PanelProps & { racks: RackView[]; highlight: string | null }) {
+function SiteRacks(props: PanelProps & { automatic?: boolean; racks: RackView[]; highlight: string | null }) {
   const { game, racks, highlight } = props;
   const highlighted = highlight?.startsWith('rack:') ? highlight.slice(5) : null;
   const [open, setOpen] = useState<string | null>(highlighted);
   const [page, setPage] = useState(() => Math.max(0, Math.floor(racks.findIndex(rack => rack.id === highlighted) / RACKS_PER_PAGE)));
+  if (!racks.length && props.automatic) return <p className="small-note">Auto-build will order racks as commissioning approaches.</p>;
   if (!racks.length) return <p className="small-note">No racks here yet. Buy one for this region under Map &amp; regions.</p>;
   const current = Math.min(page, Math.ceil(racks.length / RACKS_PER_PAGE) - 1);
   return <>
@@ -329,7 +342,7 @@ function SiteRowDetail(props: PanelProps & { rowId: string; infrastructure: Infr
     <div className="sites-retrofits">{(['power-feed', 'cooling-loop'] as const).map(kind => <FacilityRetrofitsPanel key={kind} {...props} facilityId={site.id} retrofitKind={kind} showStatus={false} idSuffix={'-' + kind} />)}</div>
   </section>;
   const hardware = <div className="sites-site-hardware">
-    <section className="sites-block" aria-label="Racks at this site"><h4>Racks</h4><SiteRacks {...props} racks={racks} /></section>
+    <section className="sites-block" aria-label="Racks at this site"><h4>Racks</h4><SiteRacks {...props} automatic={!!site.autoBuild?.target} racks={racks} /></section>
     {!!fabs.length && <section className="sites-block" aria-label="Fabs at this site"><h4>Fabs</h4><ul className="sites-owned-list">{fabs.map(fab => <li key={fab.id} data-highlight={fab.id === highlightedFab || undefined}>
       <a href={'#fabs/' + encodeURIComponent(fab.id)}>{fab.name}</a><span>{fab.paused ? 'Paused' : fab.status === 'active' ? 'Operating' : 'Under construction'}</span></li>)}</ul></section>}
     {site.materials && <SupplyMaterialReading game={game} region={site.materials.region} kind="kits" quantity={site.materials.kits} consumedWeek={site.materials.grantedWeek} />}
@@ -337,13 +350,14 @@ function SiteRowDetail(props: PanelProps & { rowId: string; infrastructure: Infr
   </div>;
   const hardwareLabel = 'Racks · ' + racks.length + (fabs.length ? ' · Fabs · ' + fabs.length : '');
   return <div className={'sites-row-detail' + (site.status === 'active' ? ' campus-desktop-workspace' : '')}>
+    <SiteAutoBuild key={site.id} game={game} canAct={canAct} onQueue={onQueue} siteId={site.id} />
     {site.status !== 'active' ? <><section className="sites-block" aria-label="Construction">
       <h4>Construction</h4>
       <Metrics><Metric label="Stage">{site.stageName}</Metric><Metric label="Time">{site.elapsedWeeks} / {site.requiredWeeks} weeks</Metric><Metric label="Work">{formatWorkPoints(site.completedStaff)} / {formatWorkPoints(site.requiredStaff)} Operations points</Metric>
         <Metric label="Paid / remaining">{formatMoney(site.paidCents)} / {formatMoney(site.remainingCostCents)}</Metric>{site.readyWeek !== null && <Metric label="Operational from">Week {site.readyWeek}</Metric>}</Metrics>
-      {site.lastBottleneck && <p className="bottleneck">{site.lastBottleneck}</p>}
+      {site.lastBottleneck && !(site.autoBuild && site.canFund) && <p className={site.autoBuild ? "small-note" : "bottleneck"}>{site.lastBottleneck}</p>}
       <div className="sites-inline-actions">
-        {site.canFund && <ActionControl game={game} payload={{ kind: 'fund_facility_stage', facilityId: site.id }} label={'Fund ' + site.stageName.toLowerCase()} canAct={canAct} onQueue={onQueue} />}
+        {site.canFund && !site.autoBuild && <ActionControl game={game} payload={{ kind: 'fund_facility_stage', facilityId: site.id }} label={'Fund ' + site.stageName.toLowerCase()} canAct={canAct} onQueue={onQueue} />}
         {site.status === 'building' && <ActionControl game={game} payload={{ kind: 'set_facility_paused', facilityId: site.id, paused: !site.paused }} label={site.paused ? 'Resume construction' : 'Pause construction'} canAct={canAct} onQueue={onQueue} compact />}
       </div>
     </section>{hardware}</>

@@ -1,5 +1,6 @@
 import { PRESETS } from '../contracts/operations';
 import { CUSTOMER_BRIEFS } from '../content/customer-briefs';
+import { sitePlanSummary, siteRackProgress } from '../modules/site-build';
 import { CONTENT } from '../content/catalog';
 import { DATA_CATALOG } from '../content/wave2-lab';
 import { quoteEnterpriseDeal } from '../modules/business';
@@ -148,7 +149,7 @@ export function getStudioManagementReview(game: GameState, payload: CommandPaylo
     field('facilityId', 'Site', identity('site', payload.facilityId, site?.name));
     if (site) {
       work(site);
-      const stage = CONTENT.infrastructure.stages[site.stageIndex];
+      const stage = payload.kind === 'set_site_automation' ? undefined : CONTENT.infrastructure.stages[site.stageIndex];
       if (stage) add('Current construction stage', `${stage.name} · ${formatMoney(stage.costCents)} · ${stage.elapsedWeeks} weeks and ${staffEffort(stage.staffWeeks, 'infrastructure')}`);
     }
   }
@@ -437,7 +438,20 @@ export function getStudioManagementReview(game: GameState, payload: CommandPaylo
       break;
     }
     case 'install_rack': add('Installation effort', staffEffort(CONTENT.infrastructure.installationStaffWeeks, 'infrastructure')); break;
+    case 'set_site_automation': {
+      const site = game.slices.compute.facilities[payload.facilityId];
+      handled.add('plan');
+      if (site && payload.plan) {
+        if (site.status === 'building') add('Construction remaining', formatMoney(site.stages.reduce((n,s) => n + s.costCents - s.paidCents, 0)));
+        notes.push(sitePlanSummary(payload.plan, CONTENT, siteRackProgress(game, site, CONTENT).committed, site.status === 'building'));
+      }
+      break;
+    }
     case 'start_facility': {
+      if (payload.autoBuild) {
+        handled.add('autoBuild');
+        notes.push(sitePlanSummary(payload.autoBuild, CONTENT));
+      }
       const stages = getRegionalConstructionStages(CONTENT.infrastructure, payload.region, payload.siteClass);
       const siteClass = siteClassDefinition(payload.siteClass);
       if (payload.siteClass) field('siteClass', 'Site class', siteClass.name);
@@ -448,7 +462,7 @@ export function getStudioManagementReview(game: GameState, payload: CommandPaylo
         add('Utility limits', units(powerUnits, 'power units') + ' · ' + units(coolingUnits, 'cooling units'));
       }
       add('Site construction', stages.map(stage => `${stage.name}: ${formatMoney(stage.costCents)}`).join(' · '));
-      add('Capacity when built', units(CONTENT.infrastructure.siteSlotsCU * siteClass.slotsMultiplier, 'CU of rack slots; hardware purchased separately'));
+      add('Capacity when built', units(CONTENT.infrastructure.siteSlotsCU * siteClass.slotsMultiplier, payload.autoBuild ? 'CU of rack slots' : 'CU of rack slots; hardware purchased separately'));
       break;
     }
     case 'start_facility_retrofit': {

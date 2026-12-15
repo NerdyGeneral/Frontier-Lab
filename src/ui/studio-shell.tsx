@@ -1090,6 +1090,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   }
 
   function resolveAttention(item:Attention){
+    if(item.site){openNavigationIntent({kind:'industry-site',siteId:item.site});return;}
     if(item.incident){openNavigationIntent({kind:'incident',incidentId:item.incident});return;}
     const job=item.job&&studio.projects.find(p=>p.id===item.job);
     if(job){inspectProject(job);setScreen('projects');setProjectTab('work');setQueueView('queued');return;}

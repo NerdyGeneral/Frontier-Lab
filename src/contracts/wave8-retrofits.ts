@@ -25,6 +25,8 @@ export interface FacilityRetrofit {
   weeklyCents: number;
   operatingStaff: number;
   paymentId: string;
+  /** Amount from settlement, retained when the rolling ledger drops this entry. */
+  paidCents?: number;
   lastBottleneck: string;
 }
 

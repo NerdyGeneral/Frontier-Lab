@@ -5,13 +5,34 @@ and evaluate models, ship them as products, and run the company (staff, compute,
 customers and cash) week by week against rival labs that play by the same rules. The game is a
 deterministic weekly simulation written in TypeScript with a React interface.
 
-## Desktop alpha.20.6
+## Desktop alpha.20.7
 
-[Download the standalone ZIP](https://github.com/NerdyGeneral/Frontier-Lab/archive/refs/heads/downloads/alpha.20.6.zip)
+[Download the standalone ZIP](https://github.com/NerdyGeneral/Frontier-Lab/archive/refs/heads/downloads/alpha.20.7.zip)
 and open the extracted `frontier-lab.html` in a desktop browser. Export an existing
 lab first, then load the export in the new file. Keep the original export for older builds.
 
-Start with [what changed in alpha.20.6](docs/ALPHA20-6.md) for service protection,
+### Auto-build a site
+
+Open **Operations → Sites & power**. On **Map & regions**, pick the location and
+enable **Auto-complete site and install racks** before reserving the site.
+For a site you already own, expand its row in **Your sites and racks** and open
+the auto-build controls. You can finish construction only, choose a rack total
+or fill the site. Hardware selection applies to new orders.
+
+- The total counts existing racks, including parked racks, and inbound equipment.
+  Auto-build installs available inventory first and never buys replacements beyond
+  the original order allowance. It switches off when the site is operational and
+  the installation target is met.
+- The initial reservation is a manual payment. Future automatic steps check the
+  cash reserve you set against known bills and other commitments. The default is
+  $5,000. Your other spending and variable costs can still reduce your cash.
+- Stages, shipments and installation use normal costs, timing and Operations staff.
+  Plans wait when blocked. **Attention** opens the affected site. Power, cooling
+  and staffing still limit usable compute.
+- **Stop auto-build** cancels the pending automatic step. Paid work and deliveries
+  continue. Imported campaigns start with all existing sites under manual control.
+
+See [what changed in alpha.20.6](docs/ALPHA20-6.md) for service protection,
 regional comparisons, automation, commercial strategy and company endings.
 The [alpha.20 expansion guide](docs/ALPHA20.md) covers the underlying markets,
 industry, world projects and space program.

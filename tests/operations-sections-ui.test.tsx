@@ -317,3 +317,14 @@ test('fab build and fab batch orders show the materials choice and submit it bot
   invoke(find(build(), item => name(item) === 'IncludeMaterialsChoice').props.onChange, false);
   assert.deepEqual(action(build(), 'Build a fab').props.payload, { kind: 'build_fab', type: 'pilot', name: 'Second line', siteId: site.id, includeMaterials: false });
 });
+
+test('site automation uses the selected region, rack type, count and cash reserve only when opted in', () => {
+  const game = supplied();
+  const draft = { ...DEFAULT_SITE_DRAFT, autoBuild: true, hardwareId: 'training', racks: 3, reserve: '12000' };
+  const form = SiteOrderForm({ game, canAct: true, onQueue: noAction, region: 'europe', draft, onDraft: noAction, firstSite: false });
+  assert.deepEqual(action(form, 'Reserve & auto-build').props.payload, {
+    kind: 'start_facility', region: 'europe', includeMaterials: true,
+    autoBuild: { hardwareId: 'training', target: 3, reserveCents: 1_200_000 },
+  });
+  assert.match(text(html(form)), /3 new racks/);
+});

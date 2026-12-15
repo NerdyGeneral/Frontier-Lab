@@ -11,7 +11,7 @@ import { serviceFit } from './service-fit';
 import { weakestServiceBps } from './tier-rules';
 import { rememberFor } from '../core/canonical';
 
-export interface Attention { priority:number; title:string; detail:string; panel:StudioPanelId; job?:string; incident?:string; due?:number; marketView?:'Customers'|'Deployment'|'World & space'; offer?:string; region?:import('../contracts/expansion').Region }
+export interface Attention { priority:number; title:string; detail:string; panel:StudioPanelId; site?:string; job?:string; incident?:string; due?:number; marketView?:'Customers'|'Deployment'|'World & space'; offer?:string; region?:import('../contracts/expansion').Region }
 export function needsAttention(s:GameState):Attention[]{
   return rememberFor(s,'attention',()=>{
     const rows:Attention[]=[], id=s.playerCompanyId, {products,company,models}=s.slices;
@@ -21,6 +21,10 @@ export function needsAttention(s:GameState):Attention[]{
     const free=cash-reservedCash(s);
     if(company.companies[id].arrearsCents || free<base*3 && (reservedCash(s)>0 || company.companies[id].lastWeek.revenueCents<base))
       add(1,'Runway at risk',formatMoney(free)+' after commitments. Known weekly bills are '+formatMoney(base)+'.','business');
+    for (const site of Object.values(s.slices.compute.facilities)) {
+      if (site.companyId === id && site.autoBuild?.blocked)
+        rows.push({ priority:2, panel:'sites', site:site.id, title:site.name+' · Auto-build on hold', detail:site.autoBuild.blocked });
+    }
     const check=(p:ProductOffer, modelId:string)=>{
       if (!models.versions[modelId] || !products.deployments[p.deploymentId]) return;
       const fit=serviceFit(s,p,modelId);

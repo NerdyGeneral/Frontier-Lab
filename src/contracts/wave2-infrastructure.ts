@@ -4,11 +4,29 @@ import type { SiteRegionId, WorldRegionId } from '../content/industry/world-regi
 export type FacilityRegionId = SiteRegionId;
 
 /** Wave 2 infrastructure contracts. Resource quantities use 1e9; money uses cents. */
+export interface SiteBuildPlan {
+  hardwareId: string;
+  /** Total including existing racks. Zero finishes just the building. */
+  target: number;
+  reserveCents: number;
+}
+export interface SiteBuild extends SiteBuildPlan {
+  ordersLeft:number;
+  unitPriceCents:number;
+  pending?:string;
+  blocked?:string;
+}
+export function validSitePlan(p: SiteBuildPlan){
+  return !!p && typeof p.hardwareId==='string' && p.hardwareId.length>0 && p.hardwareId.length<=80
+    && Number.isSafeInteger(p.target) && p.target>=0 && p.target<=256
+    && Number.isSafeInteger(p.reserveCents) && p.reserveCents>=0 && p.reserveCents<=100_000_000_000;
+}
 export type InfrastructureCommandPayload =
+  | { kind:'set_site_automation'; facilityId:string; plan:SiteBuildPlan|null }
   | { kind: 'order_rack'; hardwareId: string; location: string }
   | { kind: 'install_rack'; rackId: string }
   | { kind: 'set_rack_parked'; rackId: string; parked: boolean }
-  | { kind: 'start_facility'; region?: FacilityRegionId; siteClass?: 'campus'; includeMaterials?: boolean }
+  | { kind: 'start_facility'; region?: FacilityRegionId; siteClass?: 'campus'; includeMaterials?: boolean; autoBuild?:SiteBuildPlan }
   | { kind: 'fund_facility_stage'; facilityId: string }
   | { kind: 'set_facility_paused'; facilityId: string; paused: boolean };
 
@@ -54,6 +72,7 @@ export interface FacilityStageProgress {
 }
 
 export interface FacilityProject {
+  autoBuild?:SiteBuild;
   id: string;
   companyId: string;
   name: string;

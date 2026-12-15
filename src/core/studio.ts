@@ -113,7 +113,7 @@ function queuedStation(payload: CommandPayload): StudioStationId | null {
     case 'hire_staff': case 'specialize_staff': case 'specialize_team': case 'dismiss_staff': case 'assign_founder': case 'set_staff_allocation': return 'people';
     case 'allocate_compute': case 'set_cloud_capacity': case 'set_batch_capacity':
     case 'start_facility_specialization': case 'set_facility_specialization_paused': case 'start_chip_successor': case 'retire_chip_design':
-    case 'sell_rack_to_rival': case 'order_rack': case 'install_rack': case 'set_rack_parked': case 'start_facility': case 'fund_facility_stage':
+    case 'sell_rack_to_rival': case 'order_rack': case 'install_rack': case 'set_rack_parked': case 'start_facility': case 'set_site_automation': case 'fund_facility_stage':
     case 'buy_materials': case 'dispatch_freight': return 'compute';
     case 'accept_systems_brief': case 'accept_customer_brief': case 'accept_pilot_follow_on': case 'deploy_product': case 'expand_lab': case 'schedule_transition': case 'set_market_strategy': case 'fund_distribution': case 'set_operating_rules': case 'win_back': case 'set_offer_access': case 'set_product_terms': case 'set_product_paused':
     case 'start_release_canary': case 'stop_release_canary': case 'accept_private_appliance_order': return 'product';
@@ -285,14 +285,16 @@ export function getStudioView(state: GameState, content: GameContent = CONTENT):
   }
   for (const facility of mine(state.slices.compute.facilities)) {
     const definition = content.infrastructure.stages[facility.stageIndex], stage = facility.stages[facility.stageIndex];
+    const auto = facility.autoBuild;
     const complete = facility.status === 'active', commissioning = facility.status === 'commissioning';
     const stageProgress = stage ? Math.min(percent(stage.elapsedWeeks, stage.requiredWeeks), percent(stage.completedStaff, stage.requiredStaff)) : 0;
     projects.push({ id: facility.id, title: facility.name, kind: 'facility',
-      status: complete ? 'complete' : commissioning || facility.paused ? 'waiting'
+      status: auto?.blocked ? 'blocked' : complete ? 'complete' : commissioning || facility.paused ? 'waiting'
+        : auto ? 'working'
         : !stage?.paidCents || facility.lastBottleneck ? 'blocked' : 'working',
       progressBps: complete || commissioning ? 10000 : Math.min(10000, Math.floor((facility.stageIndex * 10000 + stageProgress) / Math.max(1, facility.stages.length))),
       detail: complete ? 'Data center ready' : commissioning ? `Ready in Week ${facility.readyWeek}` : definition?.name ?? 'Construction',
-      bottleneck: !complete && !commissioning && !stage?.paidCents && !facility.paused ? facility.lastBottleneck || `Fund ${definition?.name ?? 'the current construction stage'} to continue.` : facility.lastBottleneck,
+      bottleneck: auto ? auto.blocked ?? '' : !complete && !commissioning && !stage?.paidCents && !facility.paused ? facility.lastBottleneck || `Fund ${definition?.name ?? 'the current construction stage'} to continue.` : facility.lastBottleneck,
       targetPanel: 'infrastructure', stationId: 'compute', startedWeek: facility.startedWeek,
       ...(facility.paused ? { queuePhase: 'paused' } : !complete && !commissioning && stage?.paidCents
         && stage.completedStaff >= stage.requiredStaff && stage.elapsedWeeks < stage.requiredWeeks ? { queuePhase: 'waiting' } : {}) });

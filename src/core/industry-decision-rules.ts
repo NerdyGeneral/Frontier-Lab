@@ -36,6 +36,19 @@ export const INDUSTRY_DECISION_RULES: readonly DecisionStopRule[] = [
       && (before.slices.compute.facilities[item.id]?.status !== 'active' || !coolingConstrained(before, item.id, content)));
     return site ? { reason: `Cooling capacity is below hardware demand at ${site.name}. Review cooling or move equipment.`, target: '#sites/' + encodeURIComponent(site.id) } : null;
   } },
+  { id: 'industry-site-auto-build', order: 2710, policy: 'projects', check: (state, _content, _policy, { before }) => {
+    for (const site of Object.values(state.slices.compute.facilities)) {
+      if (site.companyId !== state.playerCompanyId) continue;
+      const previous = before.slices.compute.facilities[site.id]?.autoBuild;
+      const target = '#sites/' + encodeURIComponent(site.id);
+      if (site.autoBuild?.blocked && !previous?.blocked)
+        return { reason: site.name + ' · Auto-build on hold. ' + site.autoBuild.blocked, target };
+      if (previous && !site.autoBuild && site.status === 'active'
+        && !before.queuedCommands.some(q => q.payload.kind === 'set_site_automation' && q.payload.facilityId === site.id))
+        return { reason: site.name + ' · Auto-build complete. Review usable capacity.', target };
+    }
+    return null;
+  } },
   { id: 'industry-fab-queue-empty', order: 2720, policy: 'projects', check: (state, _content, _policy, { before }) => {
     const fab = Object.values(state.slices.industry.fabs).find(item => item.companyId === state.playerCompanyId && item.status === 'active'
       && !hasFabQueue(state, item.id) && (before.slices.industry.fabs[item.id]?.status !== 'active' || hasFabQueue(before, item.id))

@@ -60,7 +60,7 @@ test('the registry keeps the original stop order, adds Expansion stops and ends 
     ['world-opened', 'world'], ['model-rogue', 'world'], ['threat-spawned', 'world'], ['law-announced', 'world'],
     ['certificate-suspended', 'world'], ['corruption-warning', 'world'], ['tender-opened', 'world'], ['tender-decided', 'world'],
     ['accord-expiring', 'world'], ['consortium-expiring', 'world'], ['threat-contained', 'world'], ['intel-detected', 'world'], ['act-iv-complete', 'world'],
-    ['industry-cloud-delivery-missed', 'service'], ['industry-site-cooling-constrained', 'service'], ['industry-fab-queue-empty', 'projects'],
+    ['industry-cloud-delivery-missed', 'service'], ['industry-site-cooling-constrained', 'service'], ['industry-site-auto-build', 'projects'], ['industry-fab-queue-empty', 'projects'],
     ['industry-energy-contract-ending', 'deadlines'], ['industry-sandbox-complete', 'projects'],
     ['industry-robot-program-suspended', 'projects'], ['industry-spot-shock-ahead', 'opportunities'],
     ['run-duration', 'always'],

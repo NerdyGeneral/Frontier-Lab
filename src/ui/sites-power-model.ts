@@ -186,10 +186,12 @@ export function siteRows(game: GameState, infrastructure = getInfrastructureView
   const regionName = (id: WorldRegionId) => WORLD_REGIONS.find(region => region.id === id)!.name;
   const rows: SiteRow[] = infrastructure.facilities.map(site => {
     const { worldRegion, energyBasisBps } = regionalEnergyTerms(site.region);
+    const build = game.slices.compute.facilities[site.id]?.autoBuild;
     const active = site.status === 'active';
     return {
       id: site.id, name: site.name, region: worldRegion, regionName: regionName(worldRegion),
-      status: site.paused ? 'Construction paused' : active ? 'Operational' : site.status === 'commissioning' ? 'Commissioning' : site.stageName,
+      status: (site.paused ? 'Construction paused' : active ? 'Operational' : site.status === 'commissioning' ? 'Commissioning' : site.stageName)
+        + (build?.blocked ? ' · Auto-build held' : build ? ' · Auto-build' : ''),
       installedCU: site.installedCU, usableCU: site.activeCU,
       powerHeadroom: active ? site.powerLimit - site.powerDemand : null, coolingHeadroom: active ? site.coolingLimit - site.coolingDemand : null,
       energyBasisBps, reliabilityBps: site.installedCU ? Math.floor(site.activeCU * 10_000 / site.installedCU) : null,

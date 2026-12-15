@@ -76,6 +76,7 @@ function queueAction(game: GameState, project: StudioProject, phase: QueuePhase,
     if (site?.materials?.grantedWeek === null && site.stages[site.stageIndex]?.paidCents && /\bkits?\b/i.test(reason)) {
       return { label: 'Open the regional kit market', href: `#supply-chain/markets/${encodeURIComponent(site.materials.region)}/kits` };
     }
+    if (site?.autoBuild) return { label: 'Review auto-build', href: '#sites/' + encodeURIComponent(site.id) };
     if (site?.region && /^fund /i.test(reason)) return { label: 'Review this construction stage', href: `#sites/${encodeURIComponent(site.id)}` };
     if (/fast fabric|site power|site cooling|infrastructure staff|fund .+ to continue construction/i.test(reason)) return { label: 'Review infrastructure', href: '#infrastructure' };
     if (/\bcompute\b|\bmemory\b|\bcapacity\b|\bstaff\b|\bpoints\b|\bsupervision\b/i.test(reason)) return { label: 'Review capacity', href: '#planner' };

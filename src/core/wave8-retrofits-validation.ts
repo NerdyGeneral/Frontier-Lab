@@ -58,6 +58,8 @@ export function assertWave8RetrofitsState(state: GameState, content: GameContent
     check(project.paymentId === `facility-retrofit-capital:${key}` && !payments.has(project.paymentId), 'Facility retrofit payment identity was changed or reused.');
     payments.add(project.paymentId);
     check(company.postedFacts[project.paymentId] === true, 'Facility retrofit has no settled capital payment.');
+    if (project.paidCents !== undefined)
+      check(project.paidCents === project.purchaseCents, 'Facility retrofit payment does not match its funded project.');
     const payment = company.ledger.find(item => item.id === project.paymentId);
     if (payment) check(payment.companyId === project.companyId && payment.sourceId === key && payment.week === project.startedWeek
       && payment.kind === 'expense' && payment.category === 'capital' && payment.amountCents === project.purchaseCents

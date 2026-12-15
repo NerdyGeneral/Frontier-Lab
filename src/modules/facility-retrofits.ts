@@ -101,9 +101,15 @@ export function applyFacilityRetrofitCommand(state: Readonly<GameState>, command
   return { updates: { compute }, facts, messages: [{ companyId: command.companyId, category: 'project', message }] };
 }
 
-export function facilityRetrofitCommit(_state: Readonly<GameState>, context: ModuleContext, compute: ComputeSlice): NonNullable<DomainResult['messages']> {
+export function facilityRetrofitCommit(state: Readonly<GameState>, context: ModuleContext, compute: ComputeSlice): NonNullable<DomainResult['messages']> {
   const messages: NonNullable<DomainResult['messages']> = [];
   for (const project of records(compute)) {
+    // The shared ledger can rotate out a receipt before the project commissions.
+    // Keep the actual settlement on the first weekly boundary after payment.
+    if (project.paidCents === undefined && project.startedWeek === context.week - 1) {
+      const payment = state.slices.company.ledger.find(entry => entry.id === project.paymentId);
+      if (payment) project.paidCents = payment.paidCents;
+    }
     if (project.status !== 'ready' || project.readyWeek === null || project.readyWeek > context.week) continue;
     project.status = 'active'; project.lastBottleneck = '';
     const d = facilityRetrofitDefinition(project.kind);

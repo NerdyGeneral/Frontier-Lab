@@ -139,7 +139,8 @@ export function commandLabel(payload: CommandPayload): string {
     case 'order_rack': return 'Order GPU rack';
     case 'install_rack': return 'Install GPU rack';
     case 'set_rack_parked': return payload.parked ? 'Park GPU rack' : 'Activate GPU rack';
-    case 'start_facility': return 'Reserve a data-center site';
+    case 'start_facility': return payload.autoBuild?'Reserve site and start auto-build':'Reserve a data-center site';
+    case 'set_site_automation':return payload.plan?'Auto-complete site':'Stop site automation';
     case 'start_facility_retrofit': return payload.retrofitKind === 'power-feed' ? 'Extend site power feed' : 'Expand site cooling loop';
     case 'set_facility_retrofit_paused': return payload.paused ? 'Pause site extension' : 'Resume site extension';
     case 'start_rack_relocation': return 'Relocate GPU rack';
@@ -287,6 +288,7 @@ function actionKey(payload: CommandPayload): string {
     case 'order_rack': return payload.kind + ':' + payload.hardwareId + ':' + payload.location;
     case 'install_rack':
     case 'set_rack_parked': return payload.kind + ':' + payload.rackId;
+    case 'set_site_automation':
     case 'fund_facility_stage':
     case 'set_facility_paused': return payload.kind + ':' + payload.facilityId;
     case 'start_facility_retrofit': return payload.kind + ':' + payload.facilityId + ':' + payload.retrofitKind;

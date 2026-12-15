@@ -193,3 +193,31 @@
   :is(.studio-mode, .classic-mode) .sites-overlay-switch { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); width: 100%; }
   :is(.studio-mode, .classic-mode) .sites-overlay-switch button { padding-inline: 4px; }
 }
+
+/* One optional construction and equipment plan per owned site. */
+.sites-power-screen .site-auto {
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--fl-line);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--fl-accent) 4%, transparent);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.sites-row-detail > .site-auto { margin-bottom: 10px; }
+.site-auto summary, .site-auto > strong, .site-auto-progress strong { color: var(--fl-accent); font-weight: 650; }
+.site-auto summary, .site-auto-check { cursor: pointer; }
+.sites-power-screen .site-auto-check { display: flex; gap: 8px; align-items: center; font-weight: 600; }
+.sites-power-screen .site-auto-check input[type="checkbox"] { width: 16px; height: 16px; min-height: 0; margin: 0; accent-color: var(--fl-accent); }
+.site-auto-form { display: grid; gap: 6px; margin-top: 8px; }
+.site-auto-form .industry-form-row { grid-template-columns: repeat(auto-fit,minmax(min(100%,145px),1fr)); align-items: end; max-width: 680px; }
+.site-auto .site-reserve input { width: 100%; min-width: 0; }
+.site-auto-progress { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; justify-content: space-between; }
+.sites-power-screen .site-auto p { margin: 2px 0; }
+.sites-power-screen .site-auto-progress .action-control { max-width: 310px; margin: 0; }
+.sites-power-screen .site-auto-progress .action-control > button {
+  background: transparent;
+  border: 1px solid var(--fl-line);
+  color: var(--fl-text);
+}
+.sites-power-screen .site-auto-progress .action-control > button:hover { border-color: var(--fl-accent); }

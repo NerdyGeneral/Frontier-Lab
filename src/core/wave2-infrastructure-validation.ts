@@ -1,3 +1,4 @@
+import {validSitePlan} from '../contracts/wave2-infrastructure';
 import { RESOURCE_SCALE } from '../contracts/types';
 import { standardHardware } from '../content/retired-ids';
 import type { GameContent, GameState } from '../contracts/types';
@@ -52,6 +53,19 @@ export function assertWave2InfrastructureState(state: GameState, content: GameCo
     checkedInteger(site.slotsCU, 'Facility rack space');
     check(site.slotsCU > 0 && site.slotsCU <= 256 * RESOURCE_SCALE, 'Facility rack space is invalid.');
     check(Array.isArray(site.stages) && site.stages.length > 0 && site.stages.length <= MAX_CONSTRUCTION_STAGES && site.stageIndex <= site.stages.length, 'Facility stage sequence is invalid.');
+    if(site.autoBuild!==undefined){
+      const p=site.autoBuild;
+      check(site.companyId===state.playerCompanyId&&validSitePlan(p)&&content.hardware.some(h=>h.id===p.hardwareId)
+       &&Number.isSafeInteger(p.ordersLeft)&&p.ordersLeft>=0&&p.ordersLeft<=p.target
+       &&Number.isSafeInteger(p.unitPriceCents)&&p.unitPriceCents>=0
+       &&(p.blocked===undefined||typeof p.blocked==='string'&&p.blocked.length<=300)
+       &&(p.pending===undefined||typeof p.pending==='string'&&/^site-auto-[0-9]+$/.test(p.pending)&&state.queuedCommands.some(q=>{
+         if(q.id!==p.pending||q.companyId!==site.companyId)return false;
+         const a=q.payload;
+         return a.kind==='fund_facility_stage'?a.facilityId===id:a.kind==='order_rack'?a.location===id&&a.hardwareId===p.hardwareId&&p.ordersLeft>0
+           :a.kind==='install_rack'&&compute.racks[a.rackId]?.location===id;
+       })), 'Invalid site automation.');
+    }
     const claim = site.materials;
     check(claim === undefined || supplyActiveSinceWeek(state, site.companyId, site.startedWeek) !== null, 'Facility claimed kits before supply markets.');
     if (claim !== undefined) {

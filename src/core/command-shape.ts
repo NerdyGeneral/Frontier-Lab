@@ -3,6 +3,7 @@ import { REGIONS } from '../content/global-markets';
 import { POSITIONS, GOALS } from '../contracts/strategy';
 import { validTierPolicy } from '../modules/tier-rules';
 import { productPortfolioShapeRejection, isProductWorkloadId, validProductName } from '../modules/product-workloads';
+import {validSitePlan} from '../contracts/wave2-infrastructure';
 import { validRuleCommand } from '../contracts/operations';
 import { AUTO_EVALUATION_RULES } from '../content/model-housekeeping';
 import { assertCompanyProgressionCommand } from './company-progression-validation';
@@ -55,7 +56,7 @@ const COMMAND_KIND_TABLE: Readonly<Record<CommandPayload['kind'], true>> = {
   rename_model: true, set_model_archived: true, set_models_archived: true, set_model_offline: true, queue_model_evaluations: true, set_model_pinned: true, set_model_housekeeping: true,
   cancel_lab_job: true, cancel_research_job: true, deploy_product: true,
   expand_lab:true, schedule_transition: true, set_market_strategy: true, fund_distribution: true, win_back: true, set_operating_rules: true, set_offer_access: true, accept_pilot_follow_on: true, set_product_terms: true, set_product_paused: true, buy_data: true, curate_data: true, deduplicate_data: true, start_research: true,
-  set_research_paused: true, order_rack: true, install_rack: true, set_rack_parked: true, start_facility: true, fund_facility_stage: true,
+  set_research_paused: true, order_rack: true, install_rack: true, set_rack_parked: true, start_facility: true, set_site_automation:true, fund_facility_stage: true,
   set_facility_paused: true, set_product_features: true, upgrade_product: true, start_agent_job: true, set_agent_job_paused: true,
   review_agent_job: true, recover_agent_job: true, cancel_agent_job: true, install_retrieval: true, sign_business_contract: true,
   propose_renewal: true, set_business_renewal: true, create_model_variant: true, install_product_efficiency: true, set_product_efficiency_enabled: true,
@@ -398,7 +399,12 @@ export function assertCommandShape(payload: CommandPayload, saved = false): void
     case 'order_rack': id(payload.hardwareId); id(payload.location); break;
     case 'install_rack': id(payload.rackId); break;
     case 'set_rack_parked': id(payload.rackId); if (typeof payload.parked !== 'boolean') throw new Error('Parking flag is invalid.'); break;
+    case 'set_site_automation':
+      id(payload.facilityId);
+      if(payload.plan!==null&&!validSitePlan(payload.plan))throw new Error('Choose a rack target and a valid cash reserve.');
+      break;
     case 'start_facility':
+      if(payload.autoBuild!==undefined&&!validSitePlan(payload.autoBuild))throw new Error('Choose a rack target and a valid cash reserve.');
       if (payload.region !== undefined && !isFacilityRegion(payload.region)) throw new Error('Unknown facility region.');
       if (payload.siteClass !== undefined && payload.siteClass !== 'campus') throw new Error('Choose a standard site or campus.');
       if (payload.includeMaterials !== undefined && typeof payload.includeMaterials !== 'boolean') throw new Error('Choose whether to include materials.');

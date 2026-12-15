@@ -29,7 +29,10 @@ export function getStudioCommandReviewReason(payload: CommandPayload): string | 
       return 'This uses the selected trial method’s one attempt on this exact version.';
     case 'start_chip_design':
       return payload.spec.precision || payload.spec.experts ? 'Funding fixes the chip’s native precision, routing and compatible workloads for this design.' : undefined;
+    case 'set_site_automation':
+      return payload.plan ? 'Auto-build can spend cash on this site each week until the target is reached.' : undefined;
     case 'start_facility':
+      if (payload.autoBuild) return 'The reservation is paid first. Auto-build can then spend cash each week until the target is reached.';
       return payload.siteClass === 'campus' ? 'This reserves a campus and fixes the region and its construction stages.' : undefined;
     case 'sign_energy_contract':
       return 'This commits your company to the reviewed electricity rate for the full term.';

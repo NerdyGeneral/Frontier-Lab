@@ -1,3 +1,4 @@
+import { newSiteBuild, sitePlanSummary, siteRackProgress } from './site-build';
 import { formatWorkPoints } from './workforce-points';
 import { CONTENT } from '../content/catalog';
 import { FACILITY_REGIONS, getRegionalConstructionStages, getRegionalSiteTerms, isFacilityRegion, regionalEnergyTerms, siteClassDefinition } from '../content/facility-regions';
@@ -16,7 +17,7 @@ import {
   getComputePools, getInfrastructureBaseCost, getInfrastructureOperatingStaff, getInstalledOwnedCU,
   getRackCapacity, getRackHardware, getResourceCoverage, getSiteEnvelope, getSiteOperatingStaff, hasFastFabric, infrastructureOperationsId, synchronizeFleetCapacity,
 } from './compute-pools';
-import { getWorkforce } from './workforce';
+import { getAvailableRoleCapacity, getWorkforce } from './workforce';
 import { activeRackRelocation, committedRackSlotsCU } from './rack-relocation';
 import { committedCompanyRackCount } from './industry-fab-capacity';
 import { getActiveFacilityRetrofitEffects } from './facility-retrofits';
@@ -25,7 +26,7 @@ import { constructionKitCount, constructionMaterialLabel, materialDiscountCents 
 import { companyMaterialStock, orderMaterialsSummary, planOrderMaterials, supplyActiveSinceWeek } from './industry-supply';
 
 export { getComputePools, getInfrastructureBaseCost } from './compute-pools';
-export const INFRASTRUCTURE_COMMANDS = ['order_rack', 'install_rack', 'set_rack_parked', 'start_facility', 'fund_facility_stage', 'set_facility_paused'] as const;
+export const INFRASTRUCTURE_COMMANDS = ['order_rack', 'install_rack', 'set_rack_parked', 'start_facility', 'set_site_automation', 'fund_facility_stage', 'set_facility_paused'] as const;
 export function canBuildRegionalFacility(state: Readonly<GameState>, companyId = state.playerCompanyId): boolean {
   return Object.values(state.slices.compute.facilities).some(site => site.companyId === companyId && site.status === 'active');
 }
@@ -39,7 +40,7 @@ export function getRegionalFacilityForecast(state: Readonly<GameState>, region: 
   const utilityDemand = mulDiv(nominalCU, toUnits(hardware.powerPerCU), RESOURCE_SCALE);
   const requiredStaff = getSiteOperatingStaff(nominalCU, content, siteClass);
   const totalStaff = checkedAdd(getInfrastructureOperatingStaff(state, state.playerCompanyId, content), requiredStaff);
-  const availableStaff = getWorkforce(state, state.playerCompanyId).capacity.infrastructure;
+  const availableStaff = getAvailableRoleCapacity(state, state.playerCompanyId, 'infrastructure', state.week + 1);
   const utilityCoverage = Math.min(getResourceCoverage(terms.powerUnits, utilityDemand), getResourceCoverage(terms.coolingUnits, utilityDemand));
   const staffCoverage = getResourceCoverage(availableStaff, totalStaff);
   const usableCU = mulDiv(nominalCU, mulDiv(utilityCoverage, staffCoverage, RESOURCE_SCALE), RESOURCE_SCALE);
@@ -157,7 +158,27 @@ export function validateInfrastructureCommand(state: Readonly<GameState>, comman
     if ((rack.status === 'parked') === p.parked) return reject('ALREADY_ACTIVE', p.parked ? 'This rack is already parked.' : 'This rack is already active.');
     return;
   }
+  if (p.kind === 'set_site_automation') {
+    const site = own(state.slices.compute.facilities, p.facilityId);
+    if (!site || command.companyId !== state.playerCompanyId || site.companyId !== command.companyId)
+      return reject('NOT_READY', 'Choose one of your owned sites.');
+    if (matchingQueued(state, command, other => other.payload.kind === 'set_site_automation' && other.payload.facilityId === site.id).length)
+      return reject('ALREADY_ACTIVE', 'A change to this site plan is already queued.');
+    if (!p.plan) return site.autoBuild ? undefined : reject('NOT_READY', 'Auto-build is already off.');
+    const progress = siteRackProgress(state, site, content);
+    if (!content.hardware.some(h => h.id === p.plan?.hardwareId)) return reject('INVALID_COMMAND', 'Choose a standard rack.');
+    if (p.plan.target > progress.maximum) return reject('CAPACITY_EXCEEDED', 'The target exceeds available rack space.');
+    if (site.status === 'active' && progress.installed >= p.plan.target)
+      return reject('NO_IMPROVEMENT', 'This site already meets the target.');
+    return;
+  }
   if (p.kind === 'start_facility') {
+    if (p.autoBuild) {
+      if (command.companyId !== state.playerCompanyId || !content.hardware.some(h => h.id === p.autoBuild?.hardwareId))
+        return reject('INVALID_COMMAND', 'Choose a standard rack for your site.');
+      if (p.autoBuild.target * c.rackCU > c.siteSlotsCU * siteClassDefinition(p.siteClass).slotsMultiplier)
+        return reject('CAPACITY_EXCEEDED', 'The target exceeds available rack space.');
+    }
     if (p.region !== undefined && !isFacilityRegion(p.region)) return reject('INVALID_COMMAND', 'Choose a candidate region from the map.');
     if ((p.region || p.siteClass === 'campus') && !canBuildRegionalFacility(state, command.companyId)) return reject('NOT_READY', 'Commission your first owned data center before expanding.');
     if (p.siteClass === 'campus' && !hasResearch(state, command.companyId, 'IND9')) return reject('NOT_READY', 'Complete Campus engineering before building a campus.');
@@ -208,6 +229,12 @@ export function quoteInfrastructureCommand(state: Readonly<GameState>, command: 
   }
   if (p.kind === 'set_rack_parked') return { upfrontCostCents: 0, weeklyCostDeltaCents: 0,
     summary: p.parked ? 'Park this rack next week. It stops supplying compute and releases power/cooling demand; installed upkeep continues.' : 'Reactivate this rack next week, subject to site power, cooling, and operating staff.' };
+  if (p.kind === 'set_site_automation') {
+    const site = state.slices.compute.facilities[p.facilityId];
+    return { upfrontCostCents: 0, weeklyCostDeltaCents: 0, summary: p.plan
+      ? sitePlanSummary(p.plan, content, siteRackProgress(state, site, content).committed, site.status === 'building')
+      : 'Cancel the next automatic step at ' + site.name + '. Paid work and deliveries continue.' };
+  }
   if (p.kind === 'start_facility') {
     const stages = getRegionalConstructionStages(c, p.region, p.siteClass), terms = getRegionalSiteTerms(c, p.region, p.siteClass);
     const total = stages.reduce((sum, stage) => sum + stage.costCents, 0);
@@ -219,7 +246,7 @@ export function quoteInfrastructureCommand(state: Readonly<GameState>, command: 
     const materials = facilityMaterialsPlan(state, command.companyId, p.region, stages, p.includeMaterials === true, command.issuedForWeek);
     const kits = materials?.bought ? ` The kits are bought this week and take ${formatMoney(materials.discountCents)} off the final stage.` : materials?.used ? ` The kits take ${formatMoney(materials.discountCents)} off the final stage.` : '';
     return { upfrontCostCents: stages[0].costCents, weeklyCostDeltaCents: 0,
-      summary: `Reserve ${name} for ${formatMoney(stages[0].costCents)} now. Six separately funded stages total ${formatMoney(total)}, ${weeks} elapsed weeks and ${formatWorkPoints(staff)} Operations points. Commissioned site overhead is ${formatMoney(terms.fixedCentsPerWeek)}/week; hardware is separate.${orderMaterialsSummary(materials)}${kits}` };
+      summary: `Reserve ${name} for ${formatMoney(stages[0].costCents)} now. Six separately funded stages total ${formatMoney(total)}, ${weeks} elapsed weeks and ${formatWorkPoints(staff)} Operations points. Commissioned site overhead is ${formatMoney(terms.fixedCentsPerWeek)}/week.${p.autoBuild ? ' ' + sitePlanSummary(p.autoBuild, content) : ' Hardware is separate.'}${orderMaterialsSummary(materials)}${kits}` };
   }
   if (p.kind === 'fund_facility_stage') {
     const site = state.slices.compute.facilities[p.facilityId], stage = site.stages[site.stageIndex];
@@ -255,7 +282,9 @@ export function applyInfrastructureCommand(state: Readonly<GameState>, command: 
     schedule.push({ id: `delivery:${command.id}`, companyId: command.companyId, dueWeek: state.week + c.deliveryWeeks, kind: 'equipment_delivery',
       targetId: id, quantityCU: c.rackCU, memoryMU });
     facts.push(capitalFact(command, state, id, purchaseCents, `${hardware.name}: eight-CU rack purchase`));
-    message = `${hardware.name} rack ordered. Arrival is week ${state.week + c.deliveryWeeks}; installation is a separate project.`;
+    const build = next.facilities[p.location]?.autoBuild;
+    if (build?.pending === command.id) build.ordersLeft--;
+    message = `${hardware.name} rack ordered. Arrival is week ${state.week + c.deliveryWeeks}.${build?.pending === command.id ? ' Auto-build will schedule installation.' : ''}`;
   } else if (p.kind === 'install_rack') {
     const rack = next.racks[p.rackId]; rack.status = 'installing'; rack.installationStartedWeek = state.week; rack.lastBottleneck = 'Waiting for infrastructure staff to install this rack.';
     delete next.fleets[command.companyId].inventory[rack.id];
@@ -264,6 +293,11 @@ export function applyInfrastructureCommand(state: Readonly<GameState>, command: 
     const rack = next.racks[p.rackId]; rack.status = p.parked ? 'parked' : 'installed';
     rack.lastBottleneck = p.parked ? 'Parked; installed upkeep continues.' : '';
     message = p.parked ? 'Rack parked. Power and cooling demand were released; installed upkeep continues.' : 'Rack reactivated, subject to site and operating-staff limits.';
+  } else if (p.kind === 'set_site_automation') {
+    const site = next.facilities[p.facilityId];
+    if (p.plan) site.autoBuild = newSiteBuild(p.plan, content, siteRackProgress(state, site, content).committed);
+    else delete site.autoBuild;
+    message = site.name + (p.plan ? ' · Auto-build enabled.' : ' · Auto-build stopped.');
   } else if (p.kind === 'start_facility') {
     const id = `facility-${command.id}`;
     const count = Object.values(next.facilities).filter(site => site.companyId === command.companyId).length;
@@ -278,7 +312,8 @@ export function applyInfrastructureCommand(state: Readonly<GameState>, command: 
         paidCents: i === 0 ? stage.costCents : 0, paymentId: i === 0 ? `capital:${command.id}` : null, startedWeek: i === 0 ? state.week : null, elapsedWeeks: 0, completedStaff: 0, completedWeek: null })),
       slotsCU: c.siteSlotsCU * siteClassDefinition(p.siteClass).slotsMultiplier, startedWeek: state.week, readyWeek: null, lastBottleneck: 'Site reservation is funded; elapsed time and infrastructure work are required.' };
     facts.push(capitalFact(command, state, id, stages[0].costCents, `${name}: ${stages[0].name}`));
-    message = `${next.facilities[id].name} reserved. Later stages each require a separate payment after their predecessor completes.`;
+    if (p.autoBuild) next.facilities[id].autoBuild = newSiteBuild(p.autoBuild, content);
+    message = p.autoBuild ? name + ' reserved with auto-build.' : `${next.facilities[id].name} reserved. Later stages each require a separate payment after their predecessor completes.`;
   } else if (p.kind === 'fund_facility_stage') {
     const site = next.facilities[p.facilityId], stage = site.stages[site.stageIndex], name = stageName(site, site.stageIndex, c);
     stage.paidCents = stage.costCents; stage.paymentId = `capital:${command.id}`; stage.startedWeek = state.week;
@@ -363,7 +398,7 @@ export function advanceInfrastructure(state: Readonly<GameState>, context: Modul
   for (const site of Object.values(next.facilities)) {
     if (site.status !== 'building' || site.paused) continue;
     const stage = site.stages[site.stageIndex];
-    if (!stage.paidCents) { site.lastBottleneck = `Fund ${stageName(site, site.stageIndex, c)} to continue construction.`; continue; }
+    if (!stage.paidCents) { site.lastBottleneck = site.autoBuild ? 'Awaiting auto-build payment.' : `Fund ${stageName(site, site.stageIndex, c)} to continue construction.`; continue; }
     if (site.materials?.grantedWeek === null) {
       // Kits are optional: delivered kits discount the unfunded final stage; otherwise the claim lapses and work goes on.
       const last = site.stages[site.stages.length - 1];
@@ -397,7 +432,7 @@ export function resolveInfrastructure(state: Readonly<GameState>, context: Modul
     stage.completedWeek = context.week; site.stageIndex++;
     if (site.stageIndex === site.stages.length) {
       site.status = 'commissioning'; site.readyWeek = context.week + 1; site.lastBottleneck = 'Acceptance complete; commissioning occurs at the next weekly boundary.';
-    } else site.lastBottleneck = `Fund ${stageName(site, site.stageIndex, c)} to begin the next stage.`;
+    } else site.lastBottleneck = site.autoBuild ? 'Awaiting auto-build payment.' : `Fund ${stageName(site, site.stageIndex, c)} to begin the next stage.`;
     messages.push({ category: 'project', companyId: site.companyId, message: `${site.name}: ${name} complete. ${site.lastBottleneck}` });
   }
   return { updates: { compute: next }, messages };
