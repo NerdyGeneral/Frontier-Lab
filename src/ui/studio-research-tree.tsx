@@ -475,7 +475,11 @@ export function StudioResearchTree({ game, canAct, onQueue, onOpenPanel, catalog
     return ids;
   }, [developmentGoal, byId]);
   const groups = getDiscoveryGroups(game, nodes, { era, query, status: statusFilter, goalIds });
-  const counts = getDiscoveryStatusCounts(game, nodes, query.trim() ? 'all' : era);
+  // Use the same query and repeatable architecture rows as the page.
+  const counts = useMemo(() => Object.fromEntries(FILTERS.map(({ id }) => {
+    const matches = getDiscoveryGroups(game, nodes, { era, query, status: id });
+    return [id, matches.reduce((sum, group) => sum + group.rows.length, 0)];
+  })) as Record<DiscoveryStatusFilter, number>, [game, nodes, era, query]);
   const rowCount = groups.reduce((total, group) => total + group.rows.length, 0);
   // A desktop window shows the part of the list that fits beside the detail, with a pager; elsewhere the whole list.
   const [listRef, listPx] = useFitRows<HTMLDivElement>({ rowPx: 1, reservePx: 46, fallback: 1_000_000, min: 3 * DISCOVERY_ROW_PX + GROUP_HEAD_PX, max: 1_000_000 });
@@ -698,7 +702,13 @@ function ResearchPayback({game,node}:{game:GameState;node:TreeNode}){
   // Standard 500 input / 100 output requests spend half their work on input.
   const share=cache?.5*PREFIX_CACHE.reusedInputShareBps/10000*(1-PREFIX_CACHE.hitWorkBps/10000):.1;
   const saving=Math.round(value*share);
+  const relevant=Object.values(game.slices.products.offers).filter(o=>o.companyId===id&&o.status==='active'&&o.kind!=='business-docs')
+    .map(o=>({o,work:game.slices.products.lastUsage[o.id]?.paidExecutedWork??0})).sort((a,b)=>b.work-a.work)[0];
+  const target=relevant?.o;
+  const position=target?.position??game.slices.products.strategy?.position;
+  const improvement=node.id==='R7'||node.id==='R8'||cache;
   return <p className="small-note">Entry and research compute at cloud rates · {formatMoney(cost)}.
+    {target&&improvement&&relevant.work>0&&<> Largest paid workload · {target.name} ({formatMoney(Math.round(relevant.work*rate/1e9))}/week at cloud rates). {position==='efficiency'&&'Retest against the efficiency promise of 0.0004 CU-weeks per request.'} {node.id==='R7'&&'Compare compressed model quality and capacity in Offers before switching.'}</>}
     {saving>0&&(cache||node.id==='R8')&&<> {cache?'A warm prefix cache on standard requests could save about':'If routing saves 10% of paid work, that releases'} {formatMoney(saving)}/week at current traffic.
     Estimated payback · {Math.ceil(cost/saving)} weeks before installation and extra memory. Cash savings require returning rentals.</>}</p>;
 }

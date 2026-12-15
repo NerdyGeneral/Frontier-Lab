@@ -18,7 +18,10 @@ export interface Deployment {
   api: (typeof MODES)[number];
   support: boolean;
 }
+export const PROMISES = ['Standard', 'Continuity', 'Residency', 'Throughput'] as const;
+export type PromiseKind = (typeof PROMISES)[number];
 export interface Customer {
+  promise?: PromiseKind;
   level: number;
   through: number;
   loyalty: number;
@@ -46,6 +49,7 @@ export interface Desk {
   net: number;
   customerRevenue: number;
   servedBy: string;
+  suspended?: boolean;
   switched: number;
   reason: string;
   quote: number;
@@ -144,6 +148,7 @@ export interface Asset {
   sold: boolean;
 }
 export interface Expansion {
+  history?: RegionalWeek[];
   opened: number;
   trust: number;
   markets: Partial<Record<Region, Market>>;
@@ -157,10 +162,23 @@ export interface Expansion {
   ending: (typeof ENDINGS)[number] | null;
   won: number;
 }
+export interface RegionalWeek {
+  week: number;
+  accounts: number;
+  affordable: number;
+  regions: number;
+  buyers: number;
+  revenue: number;
+  costs: number;
+  served: number;
+  requested: number;
+  trust: number;
+}
 export type ExpansionAction =
+  | { op: 'suspend'; region: Region; paused: boolean }
   | { op: 'deploy'; region: Region; config: Deployment }
   | { op: 'withdraw'; region: Region }
-  | { op: 'bid'; region: Region; discount: number; exclusive: boolean }
+  | { op: 'bid'; region: Region; discount: number; exclusive: boolean; promise?: PromiseKind; quotedRate?: number }
   | { op: 'build' | 'spin'; region: Region; project: Project }
   | { op: 'equity' | 'licence'; region: Region; rival: string; premium: boolean }
   | { op: 'supply' | 'lease'; region: Region; units: number }
@@ -193,10 +211,17 @@ export function validExpansionAction(a: ExpansionAction, regions: readonly Regio
   switch (a.op) {
     case 'deploy':
       return validDeployment(a.config);
+    case 'suspend':
+      return typeof a.paused === 'boolean';
     case 'withdraw':
       return true;
     case 'bid':
-      return [0, 10, 20].includes(a.discount) && typeof a.exclusive === 'boolean';
+      return (
+        (a.quotedRate === undefined || int(a.quotedRate, 600000, 1)) &&
+        (a.promise === undefined || PROMISES.includes(a.promise)) &&
+        [0, 10, 20].includes(a.discount) &&
+        typeof a.exclusive === 'boolean'
+      );
     case 'build':
     case 'spin':
       return typeof a.project === 'string' && Object.hasOwn(PROJECTS, a.project);

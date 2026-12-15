@@ -1,3 +1,6 @@
+import {WORLD_REGIONS} from '../content/industry/world-regions';
+import { REGIONS,TERRITORIES } from '../content/global-markets';
+import { victories } from './expansion-projects';
 import type { GameState, ProductOffer } from '../contracts/types';
 import type { StudioPanelId } from '../core/studio-tasks';
 import { formatMoney } from '../core/math';
@@ -8,7 +11,7 @@ import { serviceFit } from './service-fit';
 import { weakestServiceBps } from './tier-rules';
 import { rememberFor } from '../core/canonical';
 
-export interface Attention { priority:number; title:string; detail:string; panel:StudioPanelId; job?:string; offer?:string; region?:import('../contracts/expansion').Region }
+export interface Attention { priority:number; title:string; detail:string; panel:StudioPanelId; job?:string; incident?:string; due?:number; marketView?:'Customers'|'Deployment'|'World & space'; offer?:string; region?:import('../contracts/expansion').Region }
 export function needsAttention(s:GameState):Attention[]{
   return rememberFor(s,'attention',()=>{
     const rows:Attention[]=[], id=s.playerCompanyId, {products,company,models}=s.slices;
@@ -38,7 +41,7 @@ export function needsAttention(s:GameState):Attention[]{
       if (p.transition?.hold) add(2,p.name+' migration waiting',p.transition.hold,panel);
       if (u?.paidAccounts && weakestServiceBps(u)<9800) add(1,p.name+' is short on service',(weakestServiceBps(u)/100).toFixed(1)+'% on the weakest paid plan. Check compute and memory.',panel);
       else if(u?.trialRequestedWork && u.trialExecutedWork<u.trialRequestedWork) add(3,p.name+' has a trial backlog','Some trial requests could not be served this week.',panel);
-      if (net && net.contribution<0) add(2,p.name+' is losing money',formatMoney(net.contribution)+' estimated contribution this week.',panel);
+      if (u?.paidAccounts && net && net.contribution<0) add(2,p.name+' is losing money',formatMoney(net.contribution)+' estimated contribution this week.',panel);
       const key=p.kind==='basic-chat'?'conversation':p.kind==='developer-api'?'coding':'documents';
       const current=models.versions[p.publicModelId??''];
       const threat=all.find(o=>{
@@ -53,21 +56,45 @@ export function needsAttention(s:GameState):Attention[]{
     }
     offer=undefined;
     const x=products.expansion;
-    if(x) for(const region of Object.keys(x.markets) as import('../contracts/expansion').Region[]){
-      const m=x.markets[region]!,d=m.desks[id];
-      if(!d?.active)continue;
-      const push=(title:string,detail:string)=>rows.push({priority:2,title,detail,region,panel:'customer-briefs'});
-      if(m.buyer.owner===id&&m.buyer.through<=s.week+2)push('Regional renewal · '+region,'Service through Week '+m.buyer.through+'. Review the next bid.');
-      if(d.requested>d.served||d.lossWeeks>=3)push('Review '+region,d.reason+' · '+formatMoney(d.sales-d.costs)+' before shared compute.');
+    if(x){
+      const paused=new Set<string>();
+      for(const region of REGIONS){
+        const m=x.markets[region],d=m?.desks[id];
+        if(!m||!d?.active)continue;
+        const b=m.buyer, buyer=TERRITORIES[region].buyer;
+        if(b.owner===id&&b.through>=s.week&&b.through<=s.week+2)rows.push({priority:b.through===s.week?1:2,title:buyer+' renewal',
+          detail:'Service through Week '+b.through+'. Review the next bid.',region,due:b.through,marketView:'Customers',panel:'customer-briefs'});
+        if(products.offers[d.config.offer]?.status==='paused'){
+          if(!paused.has(d.config.offer))rows.push({priority:1,title:products.offers[d.config.offer].name+' is paused',detail:'Linked regional services stopped. Resume the offer to restore service. Fixed bills continue.',region,panel:'customer-briefs',marketView:'Deployment'});
+          paused.add(d.config.offer);continue;
+        }
+        if(d.suspended)continue;
+        if(d.requested>d.served||d.lossWeeks>=3)rows.push({priority:d.requested>d.served?1:2,title:WORLD_REGIONS.find(t=>t.id===region)!.name+' · '+(d.requested>d.served?(d.requested-d.served).toLocaleString('en-US')+' requests missed':'operating loss'),
+          detail:d.reason+' · '+formatMoney(d.sales-d.costs)+' before shared compute.',region,panel:'customer-briefs',marketView:'Deployment'});
+      }
+      if(!x.ending&&victories(s).some(v=>v.ready))rows.push({priority:2,title:'Company ending available',detail:'Choose your legacy or keep growing.',panel:'customer-briefs',region:'north-america',marketView:'World & space'});
     }
     for(const a of Object.values(products.commercialContracts)){
       if(a.companyId===id && a.status==='active' && a.termEndsWeek && a.termEndsWeek<=s.week+4 && !a.proposal)
         add(a.autoRenew?3:1,BUSINESS_BY_ID[a.customerId].name+' renewal','Week '+a.termEndsWeek+' · '+(a.autoRenew?'Auto-renew enabled. Review pricing.':'The agreement will end unless renewed.'),'business-commitments');
     }
     for(const r of Object.values(models.trainingRuns)){
-      if(r.companyId===id && r.status!=='complete' && r.status!=='paused' && !r.lastProgress && r.lastBottleneck)
+      if(r.companyId===id && r.status==='running' && !r.lastProgress && r.lastBottleneck)
         rows.push({priority:2,title:'Training stalled',detail:r.lastBottleneck,panel:'lab-projects',job:r.id});
     }
-    return rows.sort((a,b)=>a.priority-b.priority);
+    for (const incident of Object.values(s.slices.fleet.incidents)){
+      if(incident.companyId===id&&incident.status==='open')rows.push({priority:1,title:'Incident · '+incident.type.replaceAll('-',' '),
+        incident:incident.id,panel:'public-trust',due:incident.respondByWeek,
+        detail:'Respond by Week '+incident.respondByWeek+'. Review investigation and compensation options.'});
+    }
+    const groups=new Map<string,number[]>();
+    for(const e of Object.values(models.evaluationRuns)){
+      if(e.companyId!==id||e.status!=='running'||e.lastProgress||!e.lastBottleneck)continue;
+      const dates=groups.get(e.lastBottleneck)??[];
+      dates.push(e.startedWeek);groups.set(e.lastBottleneck,dates);
+    }
+    for(const [reason,dates] of groups)add(2,dates.length+' evaluation'+(dates.length===1?'':'s')+' stalled',
+      'Waiting up to '+(s.week-Math.min(...dates)+1)+' weeks. '+reason,/staff|people|work points/i.test(reason)?'people':'capacity');
+    return rows.sort((a,b)=>a.priority-b.priority||(a.due??Infinity)-(b.due??Infinity));
   });
 }

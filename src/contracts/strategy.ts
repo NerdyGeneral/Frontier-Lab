@@ -25,6 +25,6 @@ export interface CompanyStrategy {
   history: Report[];
 }
 export type StrategyCommand =
-  | {kind:'set_market_strategy'; position: Position; goal: Goal}
+  | {kind:'set_market_strategy'; productId?:string; inherit?:boolean; position: Position; goal: Goal}
   | {kind:'fund_distribution'}
   | {kind:'schedule_transition'; productId:string; to:string|null; weeks:0|4|8|13};

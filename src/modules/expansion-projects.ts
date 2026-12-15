@@ -106,19 +106,61 @@ export function assetGate(s: Readonly<GameState>, p: Project, r: Region) {
   if (p === 'exchange' && live.length < 2) return 'Operate in two regions.';
   if (p === 'mission' && !has(x, 'exchange', w)) return 'Complete the research exchange.';
   if (p === 'moon' && x.lunarOre < 100) return 'Collect 100 off-world ore.';
-  if (p === 'discovery' && x.trust < 70) return 'Earn 70 public trust.';
+  if (p === 'discovery' && x.trust < 70) return 'Earn 70 regional service trust.';
   return '';
 }
 export const regional = (p: Project) => PROJECTS[p][3] === 'Industry' && p !== 'cluster' && p !== 'startup';
 export const projectCost = (x: Expansion | undefined, p: Project) =>
   PROJECTS[p][1] * 100 * (x?.hardware && ['campus', 'cluster', 'orbital'].includes(p) ? 0.8 : 1);
+export function recordRegionalWeek(x: Expansion, id: string, week: number) {
+  const desks = footprint(x, id).map((r) => x.markets[r]!.desks[id]);
+  const sum = (f: (d: import('../contracts/expansion').Desk) => number) => desks.reduce((a, d) => a + f(d), 0);
+  const row = {
+    week,
+    regions: desks.length,
+    accounts: sum((d) => d.accounts),
+    revenue: sum((d) => d.sales),
+    costs: sum((d) => d.costs),
+    requested: sum((d) => d.requested),
+    served: sum((d) => d.served),
+    trust: x.trust,
+    buyers: footprint(x, id).filter((r) => {
+      const b = x.markets[r]!.buyer;
+      return b.owner === id && b.through >= week;
+    }).length,
+    affordable: sum((d) =>
+      d.config.price <= 1000 && d.served > 0 && d.served * 100 >= d.requested * 98 && d.config.plan !== 'API'
+        ? d.accounts
+        : 0
+    ),
+  };
+  x.history = [...(x.history ?? []), row].slice(-52);
+  if (row.affordable >= 2000 && row.regions >= 4 && accessWeeks(x) === 4) {
+    const prev = x.history.at(-5);
+    if (!prev || prev.affordable < 2000 || prev.regions < 4)
+      record(x, week, 'Access for all is ready. Review company endings.');
+  }
+}
+export function accessWeeks(x: Expansion) {
+  let good = 0;
+  for (const h of (x.history ?? []).slice(-4).reverse()) {
+    if (h.regions < 4 || h.affordable < 2000) break;
+    good++;
+  }
+  return good;
+}
 export function victories(s: Readonly<GameState>) {
   const x = s.slices.products.expansion ?? openWorld(s.week),
     id = s.playerCompanyId;
   const active = footprint(x, id);
   const affordable = active.reduce((n, r) => {
     const d = x.markets[r]!.desks[id];
-    return n + (d.config.price <= 1000 && d.served >= d.requested * 0.98 ? d.accounts : 0);
+    return (
+      n +
+      (d.config.plan !== 'API' && d.config.price <= 1000 && d.served > 0 && d.served * 100 >= d.requested * 98
+        ? d.accounts
+        : 0)
+    );
   }, 0);
   const deals = active.filter((r) => {
     const c = x.markets[r]!.buyer;
@@ -128,8 +170,14 @@ export function victories(s: Readonly<GameState>) {
   return [
     {
       name: ENDINGS[0],
-      progress: affordable + ' / 2,000 subscribers at $10 or less with ≥98% service · ' + active.length + ' / 4 regions',
-      ready: affordable >= 2000 && active.length >= 4,
+      progress:
+        affordable +
+        ' / 2,000 subscribers at $10 or less with ≥98% service · ' +
+        active.length +
+        ' / 4 regions · ' +
+        accessWeeks(x) +
+        ' / 4 consecutive weeks',
+      ready: affordable >= 2000 && active.length >= 4 && accessWeeks(x) >= 4,
     },
     {
       name: ENDINGS[1],

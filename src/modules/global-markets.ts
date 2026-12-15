@@ -18,6 +18,7 @@ import { nativeStoreMemory } from './studio-native-serving';
 import { servingModelBinding } from './serving-model-binding';
 import {
   regionalTerms,
+  recordRegionalWeek,
   fixedCosts,
   advanceProjects,
   cycle,
@@ -62,7 +63,7 @@ export function routePlan(s: Readonly<GameState>, r: Region, d: Desk, w = s.week
   const units = c.route === 'Remote' ? 0 : Math.max(0, c.units + (own ? localUnits(x, r, w) - m.lease : 0));
   const h = regionalTerms(s, r, id, w);
   const sale = s.slices.products.offers[c.offer];
-  const online = sale?.status === 'active' && sale.retiredWeek === undefined && !operationsSuspended(s, id);
+  const online = !d.suspended && sale?.status === 'active' && sale.retiredWeek === undefined && !operationsSuspended(s, id);
   const saving = own
     ? (has(x, 'startup', w) ? 0.86 : 1) *
       (has(x, 'exchange', w) ? 0.9 : 1) *
@@ -198,7 +199,9 @@ function acquire(s: Readonly<GameState>, x: Expansion, r: Region, rows: Desk[], 
     const model = s.slices.models.versions[d.servedBy];
     if (!d.active || !model) return 0;
     const skill = model.capabilityBps[c.plan === 'API' ? 'coding' : c.plan === 'Business' ? 'documents' : 'conversation'];
-    const quality = (skill + model.reliabilityBps) / 15500,
+    // Capability matters most for complex work. A compact model can still compete on price.
+    const threshold = t.focus === 'Starter' ? 3800 : t.focus === 'Business' ? 4900 : t.focus === 'Pro' ? 5800 : 5200;
+    const quality = ((skill + model.reliabilityBps) / 15500) * Math.min(1.22, Math.max(0.42, skill / threshold)),
       latency = regionalTerms(s, r, d.company, w).latency;
     const value = Math.min(1.65, t.price / c.price);
     const volume =
@@ -212,7 +215,11 @@ function acquire(s: Readonly<GameState>, x: Expansion, r: Region, rows: Desk[], 
         : r === 'europe'
           ? 0.46
           : Math.max(0.62, 1 - latency / 600);
-    const position = (c.plan === t.focus ? 1.7 : 1) * (own ? 0.6 + x.trust / 125 : 1);
+    const ramp = Math.min(1, 0.55 + (w - d.joined) * 0.045);
+    const specialist = skill;
+    const fit =
+      c.plan === 'Pro' || c.plan === 'Business' || c.plan === 'API' ? Math.max(0.58, Math.min(1.18, specialist / 5500)) : 1;
+    const position = ramp * fit * (c.plan === t.focus ? 1.7 : 1) * (own ? 0.6 + x.trust / 125 : 1);
     const capacity = d.requested ? d.served / d.requested : 1;
     const compact = t.focus === 'Starter' && model.family === 'compact' ? 1.22 : 1;
     return compact * quality * value * value * access * volume * position * (0.45 + d.brand / 100) * capacity;
@@ -240,15 +247,19 @@ function acquire(s: Readonly<GameState>, x: Expansion, r: Region, rows: Desk[], 
       ' joined · ' +
       lost +
       ' left · ' +
-      (!d.servedBy
-        ? 'model unavailable'
-        : d.requested > d.served
-          ? 'capacity shortfall'
-          : c.price > t.price * 1.1
-            ? 'price above market'
-            : c.plan !== t.focus
-              ? 'local buyers prefer ' + t.focus
-              : 'strong market fit');
+      (d.suspended
+        ? 'local service paused'
+        : s.slices.products.offers[c.offer]?.status === 'paused'
+          ? 'parent offer paused'
+          : !d.servedBy
+            ? 'model unavailable'
+            : d.requested > d.served
+              ? 'capacity shortfall'
+              : c.price > t.price * 1.1
+                ? 'price above market'
+                : c.plan !== t.focus
+                  ? 'local buyers prefer ' + t.focus
+                  : 'strong market fit');
   });
 }
 
@@ -355,7 +366,12 @@ export function settleExpansion(s: Readonly<GameState>, products: ProductsSlice,
       d.brand = clamp(d.brand + (service >= 0.98 ? 2 : -8));
       d.customerRevenue = 0;
       if (enterprise) {
-        const ok = served >= enterprise * 0.98 && !!best && (!b.exclusive || best.model.id === b.model);
+        const ok =
+          served * 100 >= enterprise * (b.promise === 'Throughput' ? 100 : 98) &&
+          !!best &&
+          (!(b.exclusive || b.promise === 'Continuity') || best.model.id === b.model) &&
+          (b.promise !== 'Residency' || c.resident) &&
+          (b.promise !== 'Throughput' || c.reserve >= 2);
         b.breaches = ok ? 0 : b.breaches + 1;
         b.loyalty = clamp(b.loyalty + (ok ? 3 : -20));
         d.customerRevenue = ok ? b.rate : 0;
@@ -403,8 +419,26 @@ export function settleExpansion(s: Readonly<GameState>, products: ProductsSlice,
                 sellable(s, id, q.id)
             )
             .sort((a, b) => a.residentMU - b.residentMU)[0];
-          if (cheaper && service < 0.98) c.fallback = cheaper.id;
+          if (cheaper && cheaper.id !== c.model && service < 0.98) c.fallback = cheaper.id;
           if (service < 0.98 && co.cashCents > 13 * d.costs && c.units < 64) c.units++;
+          // Meet profitable demand with existing research before commissioning larger models.
+          const skill = c.plan === 'API' ? 'coding' : c.plan === 'Business' ? 'documents' : 'conversation';
+          const leader = Object.values(s.slices.models.versions)
+            .filter(
+              (q) =>
+                q.companyId === id &&
+                q.id !== c.model &&
+                q.capabilityBps[skill] > best.model.capabilityBps[skill] + 300 &&
+                sellable(s, id, q.id) &&
+                q.residentMU + nativeStoreMemory(q) + requestMeter(q, DEFAULT_FEATURES).sessionMemory <= c.units * 4 * U &&
+                requestMeter(q, DEFAULT_FEATURES).work * requested <= c.units * U * 0.9
+            )
+            .sort((a, b) => b.capabilityBps[skill] - a.capabilityBps[skill] || a.id.localeCompare(b.id))[0];
+          if (leader && d.sales > d.costs && (!b.owner || b.owner !== id || b.through < w)) {
+            c.fallback = c.model;
+            c.model = leader.id;
+            record(x, w, names(s, id) + ' upgraded its ' + r.replaceAll('-', ' ') + ' service to ' + leader.name + '.');
+          }
         }
       }
     }
@@ -425,6 +459,7 @@ export function settleExpansion(s: Readonly<GameState>, products: ProductsSlice,
     }
   }
   x.trust = clamp(x.trust + Math.min(2, trust) + (has(x, 'standard', w) && trust > 0 ? 1 : 0));
+  recordRegionalWeek(x, player, w);
   if ((w - x.opened) % 13 === 2) expandRivals(s, x, w, post);
   return facts;
 }

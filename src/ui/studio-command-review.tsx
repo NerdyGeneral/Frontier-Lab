@@ -1,5 +1,6 @@
 'use client';
 
+import { ServiceExposure } from './service-exposure';
 import { CONTENT } from '../content/catalog';
 import { WORLD_REGIONS } from '../content/industry/world-regions';
 import { SUPPLY_TYPES } from '../content/supply/commodities';
@@ -288,7 +289,7 @@ export function StudioCommandReview({ game, payload, label, stale, onRefresh, ca
 
   if (concise) return <section className={'studio-task-review studio-task-review-concise' + charterReview + experimentReview + modelLibraryReview} aria-label="Review your choice" aria-busy={busy}>
     {showTitle && <h3>{label.trim() || commandLabel(payload)}</h3>}
-    {staleNotice}
+    {staleNotice}{payload.kind==='set_product_paused'&&payload.paused&&<ServiceExposure game={game} offer={payload.productId} />}
     <p className="studio-command-consequence">{getStudioCommandReviewReason(payload)}</p>
     <dl className="metrics studio-task-summary">{summary.map((item, index) => <Metric key={`${item.label}:${index}`} label={item.label}>{item.value}</Metric>)}</dl>
     {payload.kind === 'set_model_offline' && visibleNotes.map(note => <p className="small-note" key={note}>{note}</p>)}
@@ -298,7 +299,7 @@ export function StudioCommandReview({ game, payload, label, stale, onRefresh, ca
 
   return <section className={'studio-task-review' + charterReview + experimentReview + modelLibraryReview} aria-label="Review your choice" aria-busy={busy}>
     {showTitle && <h3>{label.trim() || commandLabel(payload)}</h3>}
-    {staleNotice}
+    {staleNotice}{payload.kind==='set_product_paused'&&payload.paused&&<ServiceExposure game={game} offer={payload.productId} />}
     <StudioDecisionLayout focused className="studio-review-layout" summary={<>
     <section className="studio-review-costs" aria-label="Cost and requirements">
       <p className="small-heading">Cost and requirements</p>

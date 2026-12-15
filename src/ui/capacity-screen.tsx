@@ -24,6 +24,7 @@ import { parseFixed, parseWhole } from './components';
 import { getGameSectionVisibility } from './guide-links';
 import { NextWeekReports, nextWeekWarnings } from './next-week-forecast';
 import type { NextWeekReportTab } from './next-week-forecast';
+import {EvaluationRecovery} from './decision-forecast';
 import { AutomationPart } from './offer-operations';
 import { ScreenTabs, screenPanel, useScreenTab } from './screen-tabs';
 import { useTabForHashLinks } from './screen-tab-links';
@@ -381,7 +382,7 @@ export function CapacityScreen({ game, automation, view, canAct, onQueue, paused
     <header className="capacity-screen-heading"><h2>Capacity</h2><p>How much compute you have, where it goes, and what changes next week. Rent and allocate here; everything else that uses compute links back to this page.</p></header>
     <ScreenTabs label="Capacity" className="capacity-tabs" tabs={tabs} value={tab} onChange={setTab} panelId={id => CAPACITY_PART_IDS[id]} />
     {part_('now', <><CapacityNow status={status} week={game.week} onHireOperations={hireOperations} onOpenPanel={onOpenPanel} /><HardwareDetails game={game} /></>)}
-    {part_('change', <>{launch?.offerDraft && <div className="studio-journey-actions"><button type="button" className="studio-surface-button" onClick={() => onOpenPanel('product')}>Back to Basic Chat draft</button></div>}
+    {part_('change', <><EvaluationRecovery game={game} canAct={canAct} onQueue={onQueue}/>{launch?.offerDraft && <div className="studio-journey-actions"><button type="button" className="studio-surface-button" onClick={() => onOpenPanel('product')}>Back to Basic Chat draft</button></div>}
       <CapacityChange game={game} canAct={canAct} paused={paused} onApplyPlan={onApplyPlan} onWithdraw={onWithdraw} /></>)}
     {part_('automation', tab==='automation' && <AutomationPart key={JSON.stringify(game.slices.products.operatingRules??null)} game={game} canAct={canAct} onQueue={onQueue} plans={()=>onOpenPanel('product')} />)}
     {part_('forecast', reportsLock ? <p className="planned-note">{reportsLock}</p> : <CapacityForecastSection game={game} canAct={canAct} onQueue={onQueue} />)}

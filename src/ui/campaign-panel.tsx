@@ -1,5 +1,6 @@
 'use client';
 
+import {LegacyGoals} from './studio-direction';
 import { useRef, useState, type ReactNode } from 'react';
 import { getFounderStanding } from '../modules/founder-standing';
 import { ActionControl, Section } from './components';
@@ -81,7 +82,7 @@ export function CampaignPanel({ game, canAct, onQueue }: PanelProps) {
   const [tab, setTab] = useScreenTab<GoalsTab>(goalsTabFor(next), null);
   useTabForHashLinks(rootRef, id => GOALS_TABS.find(item => goalsPartId(item.id) === id)?.id ?? null, setTab);
   return <Section title="Goals" id="campaign" className="company-goals-page">
-    <div className="company-goals" ref={rootRef}>
+    <div className="company-goals" ref={rootRef}><LegacyGoals game={game}/>
       {next ? <section className="goals-next-step" aria-labelledby="goals-next-title">
         <span className="studio-eyebrow">YOUR NEXT STEP</span>
         <h3 id="goals-next-title">{next.goal.name}</h3>

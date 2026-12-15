@@ -49,7 +49,11 @@ test('feature links and contextual shortcuts preserve their exact owners without
         assert.equal(Object.keys(target).length, 1, 'The catalog action only navigates');
         continue;
       }
-      assert.equal(Object.keys(target).length, 2, 'Directory targets contain navigation only');
+      if(target.kind==='panel'&&target.market){
+        assert.equal(target.panel,'customer-briefs');
+        assert.deepEqual(Object.keys(target).sort(),['kind','market','marketView','panel']);
+        assert.equal(resolveStudioHash('#global-markets/'+target.market)?.marketRegion,target.market);
+      }else assert.equal(Object.keys(target).length, 2, 'Directory targets contain navigation only');
     }
   }
   assert.equal(serializeState(game), before);
@@ -167,4 +171,11 @@ test('current path keeps exact supported capacity rows and separates queued chan
   assert.equal(isRetainableStudioMenuResult(getStudioMenuResult('utility:results')!, 'recents'), true);
   assert.equal(isRetainableStudioMenuResult(getStudioMenuResult('task:evaluate-model')!, 'recents'), false);
   assert.equal(isRetainableStudioMenuResult(getStudioMenuResult('panel:save')!, 'recents'), false);
+});
+
+test('region and buyer searches open precise views in customer briefs',()=>{
+  for(const [query,marketView] of [['Aster Services','Customers'],['Regional deployments','Deployment'],['Regional industry','Industry'],['World & space','World & space']]){
+    const first=rankStudioMenuResults({query})[0];
+    assert.deepEqual(first.target,{kind:'panel',panel:'customer-briefs',market:'north-america',marketView});
+  }
 });

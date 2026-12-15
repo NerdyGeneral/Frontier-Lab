@@ -5,12 +5,16 @@ and evaluate models, ship them as products, and run the company (staff, compute,
 customers and cash) week by week against rival labs that play by the same rules. The game is a
 deterministic weekly simulation written in TypeScript with a React interface.
 
-## Desktop alpha.20
+## Desktop alpha.20.6
 
-[Download the standalone ZIP](https://github.com/NerdyGeneral/Frontier-Lab/archive/refs/heads/downloads/alpha.20.zip)
-and open the extracted `frontier-lab.html` in a desktop browser. See the
-[expansion guide and test results](docs/ALPHA20.md) for the new regional business, industry,
-world projects and four endings. Alpha.16 saves load here. Keep the old export to return to alpha.16.
+[Download the standalone ZIP](https://github.com/NerdyGeneral/Frontier-Lab/archive/refs/heads/downloads/alpha.20.6.zip)
+and open the extracted `frontier-lab.html` in a desktop browser. Export an existing
+lab first, then load the export in the new file. Keep the original export for older builds.
+
+Start with [what changed in alpha.20.6](docs/ALPHA20-6.md) for service protection,
+regional comparisons, automation, commercial strategy and company endings.
+The [alpha.20 expansion guide](docs/ALPHA20.md) covers the underlying markets,
+industry, world projects and space program.
 
 The [desktop strategy guide and campaign results](docs/CONSOLIDATION_AUDIT.md) cover
 the five offer views, company objectives, product migrations, competitor behavior and

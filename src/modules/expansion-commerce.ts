@@ -5,6 +5,7 @@ import {
   type Desk,
   type ExpansionAction,
   type Market,
+  type PromiseKind,
   type Region,
 } from '../contracts/expansion';
 import type { CommandQuote, DomainResult, GameCommand, GameState, LedgerFact, Rejection } from '../contracts/types';
@@ -58,13 +59,21 @@ export function newDesk(company: string, config: Deployment, week: number): Desk
     quote: 0,
   };
 }
+export const buyerPriority = (r: Region): PromiseKind =>
+  r === 'europe' || r === 'middle-east'
+    ? 'Residency'
+    : r === 'east-asia' || r === 'south-asia' || r === 'africa'
+      ? 'Throughput'
+      : 'Continuity';
 export function buyerTerms(
   s: Readonly<GameState>,
   m: Market,
   r: Region,
   company: string,
   discount: number,
-  exclusive: boolean
+  exclusive: boolean,
+  promise: PromiseKind = 'Standard',
+  effective = s.week
 ) {
   const b = m.buyer,
     d = m.desks[company],
@@ -72,7 +81,7 @@ export function buyerTerms(
   const stage = b.owner === company && b.loyalty >= 50 ? Math.min(4, b.level + 1) : 0;
   const volume = [500, 2000, 4000, 7000, 10000][stage];
   const weeks = [4, 13, 26, 39, 52][stage];
-  const phase = cycle(s);
+  const phase = cycle(s, effective);
   const rate = Math.round(
     (55000 + volume * 32) *
       (1 - discount / 100) *
@@ -86,39 +95,52 @@ export function buyerTerms(
       loyalty / 2 +
       discount +
       (exclusive ? 6 : 0) +
+      (promise === buyerPriority(r) ? 12 : promise !== 'Standard' ? 3 : 0) +
       (d?.config.resident ? 7 : 0) -
       (d?.requested && d.served < d.requested * 0.95 ? 20 : 0)
   );
   const x = s.slices.products.expansion;
   const reason =
-    !d?.active || !model
+    !d?.active || d.suspended || !model
       ? 'Launch here first.'
       : !sellable(s, company, model.id) || s.slices.products.offers[d.config.offer]?.status !== 'active'
         ? 'Restore active service before bidding.'
-        : b.through > s.week
+        : b.through >= effective
           ? 'Bidding opens in the final service week.'
-          : exclusive && stage < 4
-            ? 'Exclusivity is available at the strategic stage.'
-            : stage >= 3 && (!x || footprint(x, company).length < 2)
-              ? 'Regional agreements require a second territory.'
-              : (r === 'europe' || (phase.type === 2 && !has(x, 'standard', s.week))) && !d.config.resident
-                ? 'The buyer requires local residency.'
-                : model.capabilityBps.documents < 1200 + stage * 500
-                  ? 'Choose a model with documents ≥ ' +
-                    (12 + stage * 5) +
-                    ' before bidding. Current score ' +
-                    (model.capabilityBps.documents / 100).toFixed(1) +
-                    '.'
-                  : d.config.plan === 'API' && d.config.api !== 'Enterprise'
-                    ? 'Select the Enterprise API agreement.'
-                    : '';
-  return { stage, volume, weeks, rate, score, reason, exclusive, company };
+          : promise === 'Throughput' && d.config.reserve < 2
+            ? 'Reserve at least 2 local CU for guaranteed throughput.'
+            : promise === 'Residency' && !d.config.resident
+              ? 'Enable local residency first.'
+              : exclusive && stage < 4
+                ? 'Exclusivity is available at the strategic stage.'
+                : stage >= 3 && (!x || footprint(x, company).length < 2)
+                  ? 'Regional agreements require a second territory.'
+                  : (r === 'europe' || (phase.type === 2 && !has(x, 'standard', effective))) && !d.config.resident
+                    ? 'The buyer requires local residency.'
+                    : model.capabilityBps.documents < 1200 + stage * 500
+                      ? 'Choose a model with documents ≥ ' +
+                        (12 + stage * 5) +
+                        ' before bidding. Current score ' +
+                        (model.capabilityBps.documents / 100).toFixed(1) +
+                        '.'
+                      : d.config.plan === 'API' && d.config.api !== 'Enterprise'
+                        ? 'Select the Enterprise API agreement.'
+                        : '';
+  return { stage, volume, weeks, rate, score, reason, exclusive, company, promise };
 }
-export function auction(s: Readonly<GameState>, m: Market, r: Region, discount: number, exclusive: boolean) {
-  const offer = buyerTerms(s, m, r, s.playerCompanyId, discount, exclusive);
+export function auction(
+  s: Readonly<GameState>,
+  m: Market,
+  r: Region,
+  discount: number,
+  exclusive: boolean,
+  promise: PromiseKind = 'Standard',
+  effective = s.week + 1
+) {
+  const offer = buyerTerms(s, m, r, s.playerCompanyId, discount, exclusive, promise, effective);
   const rival = Object.keys(m.desks)
     .filter((id) => id !== s.playerCompanyId && !operationsSuspended(s, id))
-    .map((id) => buyerTerms(s, m, r, id, id.includes('harbor') ? 20 : 10, false))
+    .map((id) => buyerTerms(s, m, r, id, id.includes('harbor') ? 20 : 10, false, 'Standard', effective))
     .filter((row) => !row.reason)
     .sort((a, b) => b.score - a.score || a.company.localeCompare(b.company))[0];
   return { offer, rival, winner: rival && rival.score > offer.score ? rival : offer };
@@ -137,6 +159,7 @@ export function award(s: Readonly<GameState>, m: Market, r: Region, bid: ReturnT
     level: bid.stage,
     model: d.config.model,
     exclusive: bid.exclusive,
+    promise: bid.promise,
     renewals: renew ? b.renewals + 1 : 0,
     outcome:
       TERRITORIES[r].buyer +
@@ -147,7 +170,7 @@ export function award(s: Readonly<GameState>, m: Market, r: Region, bid: ReturnT
       '.',
   });
 }
-export function expansionBlock(s: Readonly<GameState>, a: ExpansionAction) {
+export function expansionBlock(s: Readonly<GameState>, a: ExpansionAction, effective = s.week + 1) {
   const x = s.slices.products.expansion,
     r = a.region,
     m = x?.markets[r],
@@ -163,25 +186,42 @@ export function expansionBlock(s: Readonly<GameState>, a: ExpansionAction) {
       if ((c.plan === 'API') !== (p.kind === 'developer-api')) return 'API plans need a live Developer API product.';
       if (!sellable(s, id, c.model) || (c.fallback && !sellable(s, id, c.fallback)))
         return 'Choose evaluated, commercially available models.';
-      const units = c.units + (x ? localUnits(x, r, s.week) : 0) - (m?.lease ?? 0);
+      const units = c.units + (x ? localUnits(x, r, effective) : 0) - (m?.lease ?? 0);
       if ((c.route === 'Local' || c.resident) && units <= 0) return 'Rent at least one local CU or commission a campus.';
       if (c.reserve > units || (c.plan === 'API' && c.api === 'Reserved' && !c.reserve))
         return 'Reserved throughput needs dedicated local CU.';
       if (c.plan === 'API' && c.api === 'Batch' && c.reserve) return 'Batch runs on spare capacity only.';
-      if (b?.owner === id && b.through >= s.week && b.exclusive && (!c.reserve || c.model !== b.model))
+      if (b?.owner === id && b.through >= effective) {
+        if (b.promise === 'Residency' && !c.resident) return 'Keep residency for the signed term.';
+        if (b.promise === 'Throughput' && c.reserve < 2) return 'Keep 2 reserved CU for the signed term.';
+        if (b.promise === 'Continuity' && c.model !== b.model) return 'Keep the signed model until renewal.';
+      }
+      if (b?.owner === id && b.through >= effective && b.exclusive && (!c.reserve || c.model !== b.model))
         return 'The exclusive term requires reserved capacity and its signed model.';
       return '';
     }
+    case 'suspend':
+      return !d?.active
+        ? 'Open this market first.'
+        : a.paused === !!d.suspended
+          ? 'Service is already in that state.'
+          : a.paused && b?.owner === id && b.through >= effective
+            ? 'Finish the signed agreement before suspending this market.'
+            : '';
     case 'withdraw':
       return !d?.active
         ? 'No active deployment.'
-        : b?.owner === id && b.through >= s.week
+        : b?.owner === id && b.through >= effective
           ? 'Finish the customer agreement first.'
           : '';
     case 'bid':
       return !m
         ? 'Open a market.'
-        : buyerTerms(s, m, r, id, a.discount, a.exclusive).reason ||
+        : buyerTerms(s, m, r, id, a.discount, a.exclusive, a.promise, effective).reason ||
+            (a.quotedRate !== undefined &&
+            buyerTerms(s, m, r, id, a.discount, a.exclusive, a.promise, effective).rate !== a.quotedRate
+              ? 'Terms have changed. Review the new bid.'
+              : '') ||
             (a.exclusive && !d?.config.reserve ? 'Reserve local capacity before promising exclusive service.' : '');
     case 'build':
       return assetGate(s, a.project, r);
@@ -230,10 +270,10 @@ export function validateExpansion(s: Readonly<GameState>, cmd: GameCommand): Rej
     s.queuedCommands.some((q) => q.id !== cmd.id && q.payload.kind === 'expand_lab' && q.payload.action.region === a.region)
   )
     return { code: 'NOT_READY', message: 'Finish or withdraw the pending decision for this region.' };
-  const message = expansionBlock(s, a);
+  const message = expansionBlock(s, a, cmd.issuedForWeek);
   if (message) return { code: 'NOT_READY', message };
 }
-export function expansionQuote(s: Readonly<GameState>, a: ExpansionAction): CommandQuote {
+export function expansionQuote(s: Readonly<GameState>, a: ExpansionAction, w = s.week + 1): CommandQuote {
   const x = s.slices.products.expansion,
     r = a.region,
     m = x?.markets[r],
@@ -251,8 +291,8 @@ export function expansionQuote(s: Readonly<GameState>, a: ExpansionAction): Comm
     upfrontCostCents: cost,
     weeklyCostDeltaCents:
       a.op === 'deploy'
-        ? fixedCosts(s, r, s.playerCompanyId, a.config) -
-          fixedCosts(s, r, s.playerCompanyId, d?.active ? d.config : undefined)
+        ? fixedCosts(s, r, s.playerCompanyId, a.config, w) -
+          fixedCosts(s, r, s.playerCompanyId, d?.active ? d.config : undefined, w)
         : 0,
     summary:
       a.op === 'build'
@@ -272,7 +312,7 @@ export function applyExpansion(s: Readonly<GameState>, cmd: GameCommand, a: Expa
     d = m.desks[id],
     w = s.week;
   const facts: LedgerFact[] = [],
-    cost = expansionQuote(s, a).upfrontCostCents;
+    cost = expansionQuote(s, a, w).upfrontCostCents;
   const charge = (companyId: string, kind: LedgerFact['kind'], amountCents: number, label: string) => {
     if (amountCents)
       facts.push({
@@ -308,12 +348,16 @@ export function applyExpansion(s: Readonly<GameState>, cmd: GameCommand, a: Expa
       m.desks[id] = row;
       break;
     }
+    case 'suspend':
+      d.suspended = a.paused;
+      note = a.paused ? 'Local service suspended. Fixed bills continue.' : 'Local service restored.';
+      break;
     case 'withdraw':
       d.active = false;
       d.accounts = 0;
       break;
     case 'bid':
-      award(s, m, r, auction(s, m, r, a.discount, a.exclusive).winner);
+      award(s, m, r, auction(s, m, r, a.discount, a.exclusive, a.promise, w).winner);
       note = m.buyer.outcome;
       break;
     case 'build': {

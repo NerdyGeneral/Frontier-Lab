@@ -29,7 +29,7 @@ import { checkedAdd, mulDiv } from '../core/math';
 import { modelExecutionHints, modelWorkBps, inheritedModelRights, pairedModelExecutionHints } from './model-runtime';
 import { PREFIX_CACHE, ROUTING } from '../content/wave4-research';
 import { PRODUCT_EFFICIENCY_COMMANDS, activeEfficiency, advanceProductEfficiency, applyProductEfficiency, cacheWarm, commitProductEfficiency, productEfficiencyMemory, productEfficiencyRequests, productRoutingStateMemory, quoteProductEfficiency, resolveProductEfficiency, routedModel, validateProductEfficiency, warmProductCache } from './product-efficiency';
-import { validRules } from '../contracts/operations';
+import { validRuleCommand } from '../contracts/operations';
 import { OUTREACH_COST, outreachBlock } from './customer-retention';
 import { COMMERCE_COMMANDS, applyBusinessCommand, businessCommit, businessExecute, businessRequests, businessResolve, businessSettle, businessTermBoundary, commercialCapacityRequests, queuedBusinessCapacityRequests, getProductRetrieval, isCommerceCommand, quoteBusinessCommand, retrievalDocumentBonus, validateBusinessCommand } from './business';
 import type { EvidenceCheckUsage } from '../contracts/wave6-evidence';
@@ -273,7 +273,7 @@ export function createProductsModule(content: GameContent): DomainModule {
           (p.kind !== 'win_back' || q.payload.kind === 'win_back' && q.payload.productId === p.productId)))
           return { code: 'ALREADY_ACTIVE', message: 'A change is already queued.' };
         if (p.kind === 'set_operating_rules') {
-          if (p.rules !== null && (!validRules(p.rules) || Object.keys(p.rules).length !== (p.rules.preset ? 6 : 5)))
+          if (p.rules !== null && !validRuleCommand(p.rules))
             return { code: 'INVALID_COMMAND', message: 'Choose a rent ceiling from 1 to 128 CU and a valid cash reserve.' };
           return;
         }
@@ -341,7 +341,7 @@ export function createProductsModule(content: GameContent): DomainModule {
     quoteCommand(_state, command) {
       const choice=command.payload;
       if(choice.kind==='expand_lab')return expansionQuote(_state,choice.action);
-      if (choice.kind==='set_market_strategy') return {upfrontCostCents:0,weeklyCostDeltaCents:0,summary:'Change public positioning next week. The chosen objective takes effect at the next full quarter.'};
+      if (choice.kind==='set_market_strategy') return {upfrontCostCents:0,weeklyCostDeltaCents:0,summary:choice.productId?'Change positioning for this offer next week. The company objective stays in place.':'Change public positioning next week. The chosen objective takes effect at the next full quarter.'};
       if (choice.kind==='fund_distribution') return {upfrontCostCents:FUND,weeklyCostDeltaCents:0,summary:'Spend $25,000 for 25% additional trial reach for 26 weeks. Demand and serving limits still apply.'};
       if (choice.kind==='schedule_transition') return {upfrontCostCents:0,weeklyCostDeltaCents:0,summary:!choice.weeks?'Cancel retirement and restore the previous signup policy.':
         'Close signups and keep existing terms for '+choice.weeks+' weeks. '+(choice.to?'Move customers to '+(_state.slices.products.offers[choice.to]?.name??'the replacement')+' after service checks. Session history resets.':'End remaining subscriptions after notice. This permanently retires the offer.')};
@@ -398,7 +398,11 @@ export function createProductsModule(content: GameContent): DomainModule {
             policy.outreachUntil=state.week+25;
             return {updates:{products}, facts:[{kind:'expense',category:'operating',week:state.week,amountCents:FUND,companyId:command.companyId,sourceId:command.id,id:'distribution:'+command.id,label:'Distribution program'}]};
           }
-          policy.enrolled=true; policy.goal=choice.goal; policy.position=choice.position;
+          if(choice.productId){
+            const offer=products.offers[choice.productId];
+            if(choice.inherit)delete offer.position;
+            else offer.position=choice.position;
+          } else {policy.enrolled=true; policy.goal=choice.goal; policy.position=choice.position;}
         }
         return {updates:{products}};
       }

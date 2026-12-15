@@ -232,6 +232,11 @@ export const MIGRATIONS: readonly StateMigration[] = [
     summary: 'Enable regional markets and long-term projects. Existing labs start without overseas commitments.',
     migrate: state => structuredClone(state),
   },
+  {
+    from: '1.0.0-alpha.20', to: '1.0.0-alpha.20.6',
+    summary: 'Keep existing campaigns, bids and earned endings. Start recording the regional service history.',
+    migrate: state => structuredClone(state),
+  },
 ];
 
 /** The steps that take a save from `from` to `to`, in order, or null when the table has

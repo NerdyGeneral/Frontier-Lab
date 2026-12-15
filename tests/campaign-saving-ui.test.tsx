@@ -102,7 +102,7 @@ test('Next decision adopts guarded stop rules during continuous play and its sto
   let stop: DecisionStop | null = null;
   const closure = {
     ...s.closure, CONTENT, decisionPolicy: { ...DEFAULT_DECISION_CLOCK_POLICY }, decisionStartGuard,
-    decisionRunRef, setDecisionRunActive: (value: boolean) => { active = value; },
+    regionalAccounts: bindCallback('regionalAccounts', {}), decisionRunRef, setDecisionRunActive: (value: boolean) => { active = value; },
     setDecisionStop: (value: DecisionStop | null) => { stop = value; },
     toggleRunning: s.toggle, instantDecision: false, instantTimer: { current: undefined }, setDecisionSummary: () => {},
   };
@@ -115,7 +115,7 @@ test('Next decision adopts guarded stop rules during continuous play and its sto
   assert.equal(s.closure.runningRef.current, true, 'Continuous play must stay running when adopting stop rules.');
   assert.equal(s.paused(), false);
   assert.equal(active, true);
-  assert.deepEqual(decisionRunRef.current, { policy: closure.decisionPolicy, startedWeek: s.closure.gameRef.current.week, instant: false,
+  assert.deepEqual(decisionRunRef.current, { regional: 0, policy: closure.decisionPolicy, startedWeek: s.closure.gameRef.current.week, instant: false,
     cash: s.closure.gameRef.current.slices.company.companies[s.closure.gameRef.current.playerCompanyId].cashCents, accounts: 0, revenue: 0 });
   assert.equal(stop, null);
   assert.equal(s.closure.gameRef.current.week, 0, 'Changing clock mode does not itself advance the simulation.');

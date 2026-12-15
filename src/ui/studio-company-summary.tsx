@@ -7,12 +7,13 @@ import type { StudioPanelId } from '../core/studio-tasks';
 
 export interface StudioCompanySummaryProps {
   summary: StudioView['summary'];
+  regional?:boolean;
   disabled?: boolean;
   onOpenPanel: (panel: StudioPanelId) => void;
 }
 
 /** Company shortcuts use the existing summary, without projecting new income or capacity. */
-export function StudioCompanySummary({ summary, disabled = false, onOpenPanel }: StudioCompanySummaryProps) {
+export function StudioCompanySummary({ summary, regional, disabled = false, onOpenPanel }: StudioCompanySummaryProps) {
   const metrics = [
     {
       id: 'cash', label: 'Company cash', Icon: Wallet, panel: 'business',
@@ -40,11 +41,11 @@ export function StudioCompanySummary({ summary, disabled = false, onOpenPanel }:
       help: 'The team count includes the founder. New hires cannot work until onboarding ends.',
     },
     {
-      id: 'compute', label: 'Compute', Icon: Server, panel: 'compute',
+      id: 'compute', label: regional?'Shared compute':'Compute', Icon: Server, panel: 'compute',
       value: formatUnits(summary.totalCU), unit: 'CU total',
-      compactLabel: 'Compute', compactValue: formatUnits(summary.totalCU), compactUnit: 'CU total',
+      compactLabel: regional?'Shared compute':'Compute', compactValue: formatUnits(summary.totalCU), compactUnit: 'CU total',
       detail: `${formatUnits(summary.executedCUw)} CUw used last week`, action: 'Manage allocation',
-      help: 'Total usable compute across cloud and owned machines. CU measures capacity; CUw measures work. Open Compute to see how capacity is allocated.',
+      help: 'Shared capacity includes cloud and owned machines. Dedicated local capacity is listed in Regions. CU measures capacity and CUw measures work. Open Compute to see how capacity is allocated.',
     },
   ] satisfies {
     id: string; label: string; Icon: typeof Wallet; panel: StudioPanelId;

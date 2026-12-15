@@ -12,8 +12,11 @@ import { deserializePortableSave } from '../src/persistence/portable-save';
 import { DEFAULT_DECISION_CLOCK_POLICY, nextDecisionStop } from '../src/core/decision-clock';
 import { companyMaterialStock } from '../src/modules/industry-supply-stock';
 import { NaturalBusinessCampaign } from './fixtures/wave5-business';
-import { cycle, localUnits, victories } from '../src/modules/expansion-projects';
+import { cycle, localUnits, victories, recordRegionalWeek } from '../src/modules/expansion-projects';
 import { expansionRequests, usageTerms } from '../src/modules/global-markets';
+import { auction, expansionBlock } from '../src/modules/expansion-commerce';
+import { needsAttention } from '../src/modules/attention';
+import { getOfferDemandBreakdown } from '../src/modules/offer-insights';
 import { forecastPaths } from '../src/modules/offer-comparison';
 
 const dir = typeof __dirname === 'string' ? join(__dirname, 'fixtures') : join(process.cwd(), 'tests', 'fixtures');
@@ -234,6 +237,10 @@ test('the four ending thresholds are independent and one choice persists through
   x.trust++;
   asset('campus', regions[3]);
   x.discoveries++;
+  x.history = [];
+  for (let i = 3; i >= 1; i--) recordRegionalWeek(x, s.playerCompanyId, s.week - i);
+  assert.equal(victories(s)[0].ready, false);
+  recordRegionalWeek(x, s.playerCompanyId, s.week);
   const goals = victories(s);
   assert.ok(goals.every((v) => v.ready));
   for (const goal of goals) {
@@ -243,4 +250,92 @@ test('the four ending thresholds are independent and one choice persists through
     assert.equal(later.slices.products.expansion!.won, s.week + 1);
     assert.equal(previewCommand(later, payload({ op: 'finish', region: r, ending: goals[0].name })).accepted, false);
   }
+});
+
+test('signed bids bind the displayed fee and promise, including at an economy boundary', () => {
+  const initial = read(),
+    region = 'oceania',
+    c = config(initial);
+  const s = step(queue(initial, { op: 'deploy', region, config: c })),
+    m = s.slices.products.expansion!.markets[region]!;
+  const bid = { op: 'bid', region, discount: 20, exclusive: false, promise: 'Residency' } as const;
+  const quoted = auction(s, m, region, 20, false, 'Residency');
+  assert.equal(quoted.winner, quoted.offer);
+  assert.equal(previewCommand(s, payload({ ...bid, quotedRate: 1 })).accepted, false);
+  assert.match(expansionBlock(s, { ...bid, promise: 'Throughput' }), /Reserve/);
+  const final = step(queue(s, { ...bid, quotedRate: quoted.offer.rate }));
+  const signed = final.slices.products.expansion!.markets[region]!.buyer;
+  assert.equal(signed.rate, quoted.offer.rate);
+  assert.equal(signed.promise, 'Residency');
+  assert.equal(previewCommand(final, payload({ op: 'suspend', region, paused: true })).accepted, false);
+  assert.equal(previewCommand(final, payload({ op: 'deploy', region, config: { ...c, resident: false } })).accepted, false);
+  const boundary = structuredClone(s);
+  while (cycle(boundary, boundary.week + 1).type !== 3) boundary.week++;
+  const fee = auction(boundary, m, region, 20, false, 'Residency').offer.rate;
+  assert.equal(fee, Math.round(71000 * 0.8 * 0.82));
+  assert.equal(expansionBlock(boundary, { ...bid, quotedRate: fee }), '');
+  assert.match(expansionBlock(boundary, { ...bid, quotedRate: 71000 * 0.8 }), /changed/);
+});
+test('local suspension is isolated and a parent pause produces a single recovery alert', () => {
+  let s = read();
+  const c = config(s),
+    id = s.playerCompanyId;
+  for (const region of ['north-america', 'oceania'] as const) s = queue(s, { op: 'deploy', region, config: c });
+  s = step(s, 3);
+  s = step(queue(s, { op: 'suspend', region: r, paused: true }));
+  const x = s.slices.products.expansion!;
+  assert.equal(x.markets[r]!.desks[id].served, 0);
+  assert.ok(x.markets[r]!.desks[id].costs > 0);
+  assert.ok(x.markets.oceania!.desks[id].served > 0);
+  assert.equal(x.history!.at(-1)!.week, s.week);
+  s = step(queue(s, { op: 'suspend', region: r, paused: false }));
+  assert.ok(s.slices.products.expansion!.markets[r]!.desks[id].served > 0);
+  const paused = submitCommand(s, { kind: 'set_product_paused', productId: c.offer, paused: true });
+  assert.ok(paused.accepted, paused.reason?.message);
+  s = step(paused.state);
+  assert.equal(needsAttention(s).filter((v) => v.title.includes('is paused')).length, 1);
+  assert.equal(s.slices.products.expansion!.history!.at(-1)!.served, 0);
+  assert.deepEqual(read(serializeState(s)), s);
+});
+test('a product promise affects conversion independently of the company strategy', () => {
+  const initial = read(),
+    productId = config(initial).offer;
+  const cmd = { kind: 'set_market_strategy', position: 'privacy', goal: 'profit', productId } as const;
+  const choice = submitCommand(initial, cmd);
+  assert.ok(choice.accepted, choice.reason?.message);
+  const s = step(choice.state);
+  assert.equal(s.slices.products.offers[productId].position, 'privacy');
+  assert.notEqual(s.slices.products.strategy?.position, 'privacy');
+  assert.ok(
+    getOfferDemandBreakdown(s, productId)?.segments.some((v) =>
+      v.factors.some((f) => f.id === 'position' && f.bps !== 10000)
+    )
+  );
+  const inherit = submitCommand(s, { ...cmd, inherit: true });
+  assert.ok(inherit.accepted, inherit.reason?.message);
+  assert.equal(step(inherit.state).slices.products.offers[productId].position, undefined);
+});
+
+test('grouped regional forecasts settle all selected capacity changes without touching the save', async () => {
+  let s = read();
+  const c = config(s);
+  for (const region of REGIONS.slice(0, 2)) s = queue(s, { op: 'deploy', config: c, region });
+  s = step(s, 2);
+  const original = serializeState(s);
+  const [change, second] = REGIONS.slice(0, 2).map((region) =>
+    payload({ op: 'deploy', region, config: { ...c, units: c.units + 1 } })
+  );
+  const forecast = await forecastPaths(s, { offerId: c.offer, change, additional: [second], weeks: 2 });
+  assert.equal(serializeState(s), original);
+  const replay = step(queue(queue(s, change.action), second.action), 2);
+  const id = s.playerCompanyId;
+  assert.equal(
+    forecast.alternative.cash,
+    replay.slices.company.companies[id].cashCents - s.slices.company.companies[id].cashCents
+  );
+  const history = replay.slices.products.expansion!.history!.slice(-2);
+  assert.equal(
+    forecast.alternative.regionalMisses,
+    history.reduce((n, h) => n + h.requested - h.served, 0)
+  );
 });

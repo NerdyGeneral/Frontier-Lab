@@ -181,7 +181,7 @@ export const CORE_DECISION_STOP_RULES: readonly DecisionStopRule[] = [
       ? { reason: 'Research is ready to use. Review the new design options before continuing.', target: '#research' } : null },
   projectStage('data-preparation', 1000, 'Data preparation finished.', '#data', state => state.slices.data.preparationJobs),
   projectStage('training-run', 1100, 'A model training run finished.', '#models', state => state.slices.models.trainingRuns),
-  projectStage('evaluation-run', 1200, 'A paid evaluation finished.', '#models', state => state.slices.models.evaluationRuns),
+  projectStage('evaluation-run', 1200, 'A model evaluation finished.', '#models', state => state.slices.models.evaluationRuns),
   { id: 'deadline', order: 1300, policy: 'deadlines', check: (state, _content, _policy, { before }) => {
     const deadline = deadlineEntries(state).find(p => !p.incident && p.week > before.week && p.week <= state.week + 1);
     for(const r of REGIONS){

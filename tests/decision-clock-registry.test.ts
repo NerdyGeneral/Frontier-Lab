@@ -202,7 +202,7 @@ test('finished research and project work stop once, when it becomes available', 
   assertStop('discovery', before, next(state => { state.slices.research.projects.fresh = loose(done); }), { target: '#research', reason: 'Research is ready to use. Review the new design options before continuing.' });
   assertStop('data-preparation', before, next(state => { state.slices.data.preparationJobs.fresh = loose(done); }), { target: '#data', reason: 'Data preparation finished. Review the result and choose the next step.' });
   assertStop('training-run', before, next(state => { state.slices.models.trainingRuns.fresh = loose(done); }), { target: '#models', reason: 'A model training run finished. Review the result and choose the next step.' });
-  assertStop('evaluation-run', before, next(state => { state.slices.models.evaluationRuns.fresh = loose(done); }), { target: '#models', reason: 'A paid evaluation finished. Review the result and choose the next step.' });
+  assertStop('evaluation-run', before, next(state => { state.slices.models.evaluationRuns.fresh = loose(done); }), { target: '#models', reason: 'A model evaluation finished. Review the result and choose the next step.' });
   const later = next(state => { state.slices.research.projects.fresh = loose({ ...done, availableWeek: week + 1 }); });
   assert.equal(ruleById('discovery').check(later, CONTENT, only(ruleById('discovery')), { before, startedWeek: before.week }), null, 'Work that unlocks next week waits');
   const delegated = next(state => {

@@ -220,3 +220,22 @@ test('player discounts enter the quarter report and profitable rivals can counte
   assert.ok(response.priceCents<s.slices.products.contracts[offer.contractId].weeklyPriceCents);
   assert.equal(next.updates?.markets?.rivals[id].lastPriceWeek,s.week);
 });
+
+test('temporary evaluation capacity uses the normal queue and is returned on completion',()=>{
+ const lab=start(),modelId=lab.state.slices.products.deployments[lab.offers()[0].deploymentId].modelId;
+ lab.queue({kind:'allocate_compute',serving:2*U,development:0,research:2*U});
+ lab.discover('R1');
+ lab.queue({kind:'allocate_compute',serving:4*U,development:0,research:0});
+ lab.queue({kind:'evaluate_model',modelId,suiteId:'expanded-capabilities-1'});
+ lab.queue({kind:'set_operating_rules',rules:{...rules,evaluations:true}});
+ lab.until(()=>!!lab.state.slices.products.operatingRules?.evaluationLoan,6);
+ assert.equal(lab.fleet.allocation.development,0);
+ const saved=deserializeState(serializeState(lab.state));assert.ok(saved.ok,saved.ok?'':saved.error);
+ const continued=new NaturalBusinessCampaign(saved.state,'assisted');
+ continued.step();
+ assert.equal(continued.fleet.allocation.development,U);
+ continued.until(s=>Object.values(s.slices.models.reports).some(r=>r.modelId===modelId&&r.suiteId==='expanded-capabilities-1'),25);
+ continued.step();
+ assert.equal(continued.fleet.allocation.development,0);
+ assert.equal(continued.state.slices.products.operatingRules?.evaluationLoan,undefined);
+});

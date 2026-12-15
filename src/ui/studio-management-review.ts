@@ -102,7 +102,7 @@ export function getStudioManagementReview(game: GameState, payload: CommandPaylo
   };
 
   // Every ID is resolved independently, including when a later command is blocked.
-  if ('productId' in payload) { handled.add('productId'); product(payload.productId); }
+  if ('productId' in payload && payload.productId) { handled.add('productId'); product(payload.productId); }
   for (const key of ['modelId', 'candidateModelId', 'teacherModelId', 'secondaryModelId'] as const) {
     const id = captured[key];
     if (typeof id === 'string') {
@@ -343,6 +343,11 @@ export function getStudioManagementReview(game: GameState, payload: CommandPaylo
   }
 
   switch (payload.kind) {
+    case 'set_product_paused': {
+       const p=game.slices.products.offers[payload.productId];
+       if(p){add('Offer',p.name);add('Service',payload.paused?'Pause every linked market':'Resume service');}
+       break;
+    }
     case 'expand_lab': {
       const a=payload.action;
       field('action','Regional decision',a.op+' · '+a.region.replaceAll('-',' '));
@@ -357,7 +362,15 @@ export function getStudioManagementReview(game: GameState, payload: CommandPaylo
       if('project' in a)add('Project',a.project);
       if('rival' in a)add('Counterparty',game.slices.company.companies[a.rival]?.name??a.rival);
       if('units' in a)add('Units',String(a.units));
-      if(a.op==='bid')add('Customer terms',a.discount+'% discount'+(a.exclusive?' · exclusive':''));
+      if(a.op==='bid')add('Customer terms',a.discount+'% discount · '+(a.promise??'Standard')+(a.exclusive?' · exclusive':'')+(a.quotedRate?' · '+formatMoney(a.quotedRate)+'/week':''));
+      if(a.op==='suspend'||a.op==='withdraw'){
+        const d=game.slices.products.expansion?.markets[a.region]?.desks[game.playerCompanyId];
+        if(d){
+          add('Affected accounts',d.accounts.toLocaleString('en-US'));
+          if(a.op==='suspend'&&a.paused)notes.push('Local bills continue. Unserved customers may leave.');
+          if(a.op==='withdraw')notes.push('These accounts leave permanently. Local facilities still cost power.');
+        }
+      }
       if(a.op==='finish')add('Ending',a.ending);
       break;
     }

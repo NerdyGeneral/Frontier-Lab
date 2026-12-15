@@ -133,7 +133,32 @@ export function planCapacity(
     ' weeks per intake vs ' +
     formatMoney(rentalCost) +
     ' rent.';
-  if (rules.rent && busy) {
+  // A loan is opt-in and starts only with zero development allocation.
+  // A withdrawn command or a manual allocation must never create a return obligation.
+  const loan = rules.evaluationLoan;
+  if (loan && (development !== U || state.commandReceipts[loan.command]?.status !== 'accepted')) delete rules.evaluationLoan;
+  const jobs = Object.values(state.slices.models.evaluationRuns).filter((e) => e.companyId === id && e.status === 'running');
+  const stalled = jobs.some((e) => !e.lastProgress && /development capacity/i.test(e.lastBottleneck));
+  const needsService = short || committed > free || memoryFloor > cloud;
+  const cannotRent =
+    cloud + U > rules.ceilingCU * U ||
+    company.cashCents - reservedCash(state) - getKnownWeeklyBaseCost(state, content) - rules.reserveCents < rate;
+  const recover = !!rules.evaluationLoan && (!jobs.length || short || (needsService && cannotRent));
+  const assist = rules.evaluations && rules.rent && rules.release && !development && stalled && !short && !busy;
+  let nextDevelopment = development;
+  if (recover) {
+    nextDevelopment = 0;
+    if (rules.evaluationLoan?.rented && cloud >= memoryFloor + U && free >= serving && !busy && !short) cloud -= U;
+    if (short || busy) target = Math.max(serving, Math.min(free + U, desired));
+  } else if (assist) {
+    if (free - serving < U) {
+      if (cloud + U > rules.ceilingCU * U) return waiting('Stalled evaluations need one spare CU. Rental ceiling reached.');
+      if (company.cashCents - reservedCash(state) - getKnownWeeklyBaseCost(state, content) - rules.reserveCents < rate)
+        return waiting('Stalled evaluations need one spare CU. Cash reserve protected.');
+      cloud += U;
+    }
+    nextDevelopment = U;
+  } else if (rules.rent && busy) {
     const headroom = company.cashCents - reservedCash(state) - getKnownWeeklyBaseCost(state, content) - rules.reserveCents;
     const affordable = Math.max(0, Math.floor(headroom / content.opening.rentCentsPerCUWeek)) * U;
     const extra = Math.max(0, desired - free, memoryFloor - cloud);
@@ -158,10 +183,10 @@ export function planCapacity(
       rules.quiet && rules.release ? 'Low serving demand for ' + rules.quiet + ' of ' + preset.wait + ' weeks.' : outlook
     );
   const rent = { kind: 'set_cloud_capacity' as const, cu: cloud };
-  const allocation = { kind: 'allocate_compute' as const, serving: target, development, research };
+  const allocation = { kind: 'allocate_compute' as const, serving: target, development: nextDevelopment, research };
   const commands = [
     ...(cloud > fleet.cloudCU ? [rent] : []),
-    ...(target !== serving ? [allocation] : []),
+    ...(target !== serving || nextDevelopment !== development ? [allocation] : []),
     ...(cloud < fleet.cloudCU ? [rent] : []),
   ];
   const command: GameCommand = {
@@ -176,7 +201,10 @@ export function planCapacity(
   state.nextId++;
   state.queuedCommands.push(command);
   rules.quiet = 0;
+  if (assist) rules.evaluationLoan = { command: command.id, rented: cloud > fleet.cloudCU };
+  if (recover) delete rules.evaluationLoan;
   rules.note =
+    (assist ? 'Temporary evaluation CU. ' : recover ? 'Returning evaluation CU. ' : '') +
     'Queued for Week ' +
     command.issuedForWeek +
     ' · ' +

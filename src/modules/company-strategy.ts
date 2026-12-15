@@ -47,8 +47,12 @@ export function validateStrategyCommand(state:Readonly<GameState>, command:GameC
   const {companyId, payload:p}=command, products=state.slices.products;
   const block=(message:string):Rejection=>({code:'NOT_READY',message});
   if (companyId!==state.playerCompanyId) return block('Choose your own lab.');
-  if (state.queuedCommands.some(c=>c.id!==command.id && c.payload.kind===p.kind)) return block('A change is already scheduled.');
+  if (state.queuedCommands.some(c=>c.id!==command.id && c.payload.kind===p.kind && (p.kind!=='set_market_strategy'||c.payload.kind!=='set_market_strategy'||c.payload.productId===p.productId))) return block('A change is already scheduled.');
   if (p.kind==='set_market_strategy') {
+    if(p.productId!==undefined){
+      const offer=products.offers[p.productId];
+      if(!offer||offer.companyId!==companyId||offer.status!=='active'||offer.kind==='business-docs'||offer.retiredWeek)return block('Choose a live subscription or API.');
+    }
     if (!GOALS.includes(p.goal) || !POSITIONS.includes(p.position)) return block('Select a market and objective.');
   } else if (p.kind==='fund_distribution') {
     if ((products.strategy?.outreachUntil??0)>=command.issuedForWeek) return block('A distribution campaign is running.');

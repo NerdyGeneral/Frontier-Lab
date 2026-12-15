@@ -1,5 +1,7 @@
 # Frontier Lab desktop alpha.20
 
+For the current release, see [desktop alpha.20.6](ALPHA20-6.md). The guide and campaign results below describe the original alpha.20 release.
+
 This build combines the five stages of the roadmap in one release. Download the
 [standalone archive](https://github.com/NerdyGeneral/Frontier-Lab/archive/refs/heads/downloads/alpha.20.zip),
 extract it, and open `frontier-lab.html` locally. The game works offline.

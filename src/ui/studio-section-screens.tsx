@@ -38,6 +38,7 @@ export interface StudioSectionScreenProps extends PanelProps {
   intent: StudioIntent | null;
   requestId: number;
   automation?: boolean;
+  marketView?:import('./global-markets').MarketView;
   region?: import('../contracts/expansion').Region;
   focusOffer?:string;
   accreditationSelection?:{intentId:number;experimentId:string};

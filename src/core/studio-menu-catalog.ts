@@ -1,3 +1,4 @@
+import {REGIONS,TERRITORIES} from '../content/global-markets';
 import { STUDIO_DESTINATIONS, STUDIO_SECTIONS, getStudioDestinationForPanel, getStudioScreenTarget, getStudioSection } from './studio-navigation';
 import type { StudioCanonicalScreen, StudioDestination, StudioScreen, StudioSection, StudioSectionId, StudioSectionMember } from './studio-navigation';
 import { STUDIO_PANEL_TITLES, STUDIO_TASKS } from './studio-tasks';
@@ -7,7 +8,7 @@ import type { StudioPanelId, StudioTaskId } from './studio-tasks';
  * creates a command, chooses an entity, or changes an unlock. */
 export type StudioMenuTarget =
   | { kind: 'screen'; screen: StudioDestination }
-  | { kind: 'panel'; panel: StudioPanelId }
+  | { kind: 'panel'; panel: StudioPanelId; market?:import('../contracts/expansion').Region; marketView?: 'Customers'|'Map'|'Industry'|'World & space'|'Deployment'|'Results' }
   | { kind: 'task'; task: StudioTaskId }
   | { kind: 'data-catalog' }
   | { kind: 'operational-logs' }
@@ -198,6 +199,16 @@ const ACTION_ALIASES: Readonly<Record<string, readonly string[]>> = {
 /** Shortcuts are the distinct decisions within a feature. Generic "manage"
  * task names remain search aliases without becoming another visible row. */
 const FEATURE_ACTIONS: Readonly<Record<string, readonly StudioMenuAction[]>> = {
+  'panel:customer-briefs': [
+    ...(['Map','Deployment','Results','Industry','World & space'] as const).map((marketView,i)=>({
+      id:'regional-'+i,label:['Global markets','Regional deployments','Regional results','Regional industry','World & space'][i],
+      description:['Browse the eight regional markets, buyers and competitors.','Configure routing, fallback and local pricing.','Compare profit, renewals and missed service.','Manage suppliers, inference campuses, leases and hardware.','Build the orbital network, explore beyond Earth and choose a company ending.'][i],
+      target:{kind:'panel' as const,panel:'customer-briefs' as const,market:'north-america' as const,marketView}
+    })),
+    ...REGIONS.map(market=>({id:'buyer-'+market,label:TERRITORIES[market].buyer+' · '+market.split('-').map(w=>w[0].toUpperCase()+w.slice(1)).join(' '),
+      description:'Review regional buyer promises, rival bids and renewals.',
+      target:{kind:'panel' as const,panel:'customer-briefs' as const,market,marketView:'Customers' as const}}))
+  ],
   'panel:market': [panelAction('rival-intelligence', 'Rival intelligence')],
   'panel:energy': [taskAction('energy-decision')],
   'panel:sites': [taskAction('site-decision')],

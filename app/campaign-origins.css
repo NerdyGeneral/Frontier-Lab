@@ -85,3 +85,13 @@
   .campaign-opening > .migration-note { flex-wrap: wrap; }
   .campaign-opening > .migration-note p { flex-basis: 100%; }
 }
+@media (min-width: 980px) and (max-height: 880px) {
+  .campaign-opening {padding-block:18px}
+  .campaign-opening .origin-hero {min-height:140px}
+  .campaign-opening .origin-intro {padding:19px 30px}
+  .campaign-opening .origin-brand {margin-bottom:9px}
+  .campaign-opening .origin-intro h1 {font-size:36px}
+  .campaign-opening .origin-card {padding:16px}
+  .campaign-opening .origin-grid {margin:12px 0}
+  .campaign-opening .origin-actions {position:sticky;bottom:0;padding-block:8px;background:var(--fl-canvas);z-index:1}
+}

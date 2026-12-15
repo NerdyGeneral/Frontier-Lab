@@ -1,9 +1,13 @@
 'use client';
+import { DecisionForecast } from './decision-forecast';
+import { Legacy, RegionalProgress } from './studio-direction';
 import { useState } from 'react';
-import { ArrowUpRight, CheckCircle2, Globe2, MapPin } from 'lucide-react';
+import { ArrowUpRight, Globe2, MapPin } from 'lucide-react';
 import { WORLD_REGIONS } from '../content/industry/world-regions';
 import { REGIONS, STAGES, TERRITORIES } from '../content/global-markets';
 import {
+  PROMISES,
+  type PromiseKind,
   MODES,
   PROJECTS,
   ROUTES,
@@ -31,7 +35,7 @@ import {
   regional,
   victories,
 } from '../modules/expansion-projects';
-import { auction, expansionBlock, expansionQuote, sellable } from '../modules/expansion-commerce';
+import { auction, buyerPriority, expansionBlock, expansionQuote, sellable } from '../modules/expansion-commerce';
 import { rivalProfile, usageTerms } from '../modules/global-markets';
 import { companyMaterialStock } from '../modules/industry-supply-stock';
 import { requestMeter } from '../modules/product-models';
@@ -43,6 +47,7 @@ import { WorldRegionMap } from './world-map';
 import { useScreenTab } from './screen-tabs';
 
 type Props = StudioSectionScreenProps & { r: Region };
+export type MarketView = (typeof views)[number];
 const views = ['Map', 'Deployment', 'Customers', 'Industry', 'World & space', 'Results'] as const;
 const layers = ['Demand', 'Share', 'Profit', 'Compute', 'Power', 'Rules', 'Rivals', 'Latency'] as const;
 const name = (r: Region) => WORLD_REGIONS.find((a) => a.id === r)!.name;
@@ -143,6 +148,32 @@ function Projects({ p, phase }: { p: Props; phase: Phase }) {
     </>
   );
 }
+function CampusReturn({ p }: { p: Props }) {
+  const { game: s, r } = p,
+    { d, terms, x, active } = marketView(s, r);
+  const units = active ? Math.min(16, d.config.units) : 0,
+    saving = units * terms.rent - 16 * terms.power;
+  const campus = x.assets.find((a) => a.project === 'campus' && a.region === r);
+  if (campus?.sold) return null;
+  return (
+    <div className="global-notice">
+      <strong>Campus economics · 16 CU</strong>
+      <p>
+        Replacing {units} rented CU saves {money(units * terms.rent)} a week. Campus power costs {money(16 * terms.power)} at
+        current rates.
+      </p>
+      {saving > 0 ? (
+        <b>
+          {money(saving)} net per week · {Math.ceil((campus?.paid ?? projectCost(x, 'campus')) / saving)} operating weeks to
+          recover construction
+        </b>
+      ) : (
+        <b>Current rental savings alone would not cover power.</b>
+      )}
+      <p>Reduce rentals in Deployment once the campus opens. Check service before committing.</p>
+    </div>
+  );
+}
 function LocalIndustry(p: Props) {
   const { game: s, r } = p,
     { x, m, assets, id, terms } = marketView(s, r);
@@ -207,6 +238,7 @@ function LocalIndustry(p: Props) {
         </section>
         <section>
           <h3>Industrial investments</h3>
+          <CampusReturn p={p} />
           <Projects p={p} phase="Industry" />
         </section>
       </div>
@@ -218,9 +250,10 @@ function RegionalCustomers(p: Props) {
     { x, m, t, d, id, others } = marketView(s, r),
     b = m.buyer;
   const [discount, change] = useState(10),
+    [promise, commit] = useState<PromiseKind>('Standard'),
     [exclusive, toggle] = useState(false),
     [premium, bump] = useState(false);
-  const { offer, rival, winner } = auction(s, m, r, discount, exclusive);
+  const { offer, rival, winner } = auction(s, m, r, discount, exclusive, promise);
   return (
     <div className="op-columns">
       <section>
@@ -229,19 +262,23 @@ function RegionalCustomers(p: Props) {
           <span>Trust {b.loyalty}/100</span>
         </div>
         <p>{b.outcome}</p>
+        {b.owner === id && b.promise === 'Continuity' && d?.config.fallback && (
+          <p className="bottleneck">Fallback would breach model continuity. Check capacity before switching.</p>
+        )}
         {b.owner && (
           <>
             <h4>
               {STAGES[b.level]} · through Week {b.through}
             </h4>
             <p>
-              {count(b.volume)} requests · {money(b.rate)} weekly · {b.breaches} missed guarantees
+              {count(b.volume)} requests · {money(b.rate)} weekly · {b.breaches} missed guarantees ·{' '}
+              {b.promise ?? 'Standard'}
             </p>
           </>
         )}
         <p className="small-note">
-          Deliver 98% of the workload to earn the fee. Two consecutive misses end the term. Successful renewals open larger
-          agreements. Bid in the last service week to retain the account.
+          Deliver {b.promise === 'Throughput' ? 100 : 98}% of the workload to earn the fee. Two consecutive misses end the
+          term. Successful renewals open larger agreements. Bid in the last service week to retain the account.
         </p>
         <ol className="global-stages">
           {STAGES.map((stage, i) => (
@@ -250,7 +287,41 @@ function RegionalCustomers(p: Props) {
             </li>
           ))}
         </ol>
-        <h4>Next bid · {STAGES[offer.stage]}</h4>
+        <h4>
+          Week {s.week + 1} bid · {STAGES[offer.stage]}
+        </h4>
+        {cycle(s, s.week + 1).type === 3 && (
+          <p className="bottleneck">Recession pricing applies to this bid. The fee below includes an 18% reduction.</p>
+        )}
+        <label className="line-control">
+          Service promise
+          <select value={promise} onChange={(e) => commit(e.target.value as PromiseKind)}>
+            {PROMISES.map((q) => (
+              <option value={q} key={q}>
+                {q}
+                {q === buyerPriority(r) ? ' · preferred' : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p className="small-note">
+          {t.buyer} values {buyerPriority(r).toLowerCase()}.{' '}
+          {
+            {
+              Standard: 'Deliver 98% each week.',
+              Continuity: 'Keep the contracted model for the whole term.',
+              Throughput: 'Keep two CU reserved and deliver 100% to earn payment.',
+              Residency: 'Keep all requests in this region throughout the term.',
+            }[promise]
+          }{' '}
+          {promise !== 'Standard' ? (promise === buyerPriority(r) ? '+12 bid points.' : '+3 bid points.') : ''}
+        </p>
+        {d?.active && (
+          <p className="small-note">
+            Buyer requests take priority. In Week {s.week} you served {count(d.served)} of {count(d.requested)} requests. This bid
+            adds {count(Math.max(0, offer.volume - (b.owner === id ? b.volume : 0)))} to the weekly workload.
+          </p>
+        )}
         <p>
           {money(offer.rate)}/week for {offer.weeks} weeks · {count(offer.volume)} requests
         </p>
@@ -277,7 +348,11 @@ function RegionalCustomers(p: Props) {
             : ' · no eligible counterbid'}.{' '}
           {winner !== offer ? 'Submitting now awards the contract to the rival.' : 'Ties favor your bid.'}
         </p>
-        <Do p={p} a={{ op: 'bid', region: r, discount, exclusive }} label={'Bid for ' + t.buyer} />
+        <Do
+          p={p}
+          a={{ op: 'bid', region: r, discount, exclusive, promise, quotedRate: offer.rate }}
+          label={'Bid for ' + t.buyer}
+        />
       </section>
       <section>
         <h3>Developer platform</h3>
@@ -336,7 +411,9 @@ function RegionalCustomers(p: Props) {
 }
 function Launch({ p, draft, store }: { p: Props; draft?: Deployment; store: (d: Deployment) => void }) {
   const { game: s, r } = p,
-    { t, id, d, assets, terms, m, active } = marketView(s, r);
+    { t, id, d, x, m, active } = marketView(s, r),
+    terms = regionalTerms(s, r, id, s.week + 1),
+    assets = localUnits(x, r, s.week + 1);
   const offers = Object.values(s.slices.products.offers).filter(
     (o) => o.companyId === id && o.status === 'active' && !o.retiredWeek && !o.transition
   );
@@ -369,14 +446,15 @@ function Launch({ p, draft, store }: { p: Props; draft?: Deployment; store: (d: 
   const model = models.find((q) => q.id === c.model),
     api = c.plan === 'API',
     bill = usageTerms(c),
-    local = c.units + assets - m.lease;
+    local = c.route === 'Remote' ? 0 : c.units + assets - m.lease;
+  const guaranteed = m.buyer.owner === id && m.buyer.through >= s.week + 1 ? m.buyer.volume : 0;
   const meter = model && requestMeter(model, DEFAULT_FEATURES),
     memory = model && meter ? model.residentMU + nativeStoreMemory(model) + meter.sessionMemory : 0;
-  const cost = fixedCosts(s, r, id, c),
+  const cost = fixedCosts(s, r, id, c, s.week + 1),
     cmd = { op: 'deploy' as const, region: r, config: c },
     fee = expansionQuote(s, cmd).upfrontCostCents;
   const fits = memory <= local * 4 * U,
-    capacity = meter && fits ? Math.floor((local * U) / meter.work / bill.requests) : 0;
+    capacity = meter && fits ? Math.max(0, Math.floor(((local * U) / meter.work - guaranteed) / bill.requests)) : 0;
   const reason = !validDeployment(c)
     ? 'Enter a price between $1 and $200 and whole capacity amounts up to 128 CU.'
     : undefined;
@@ -388,6 +466,11 @@ function Launch({ p, draft, store }: { p: Props; draft?: Deployment; store: (d: 
           <label>
             Product
             <select value={c.offer} onChange={(e) => store(defaults(offers.find((o) => o.id === e.target.value)!))}>
+              {!offers.some((o) => o.id === c.offer) && (
+                <option value={c.offer} disabled>
+                  Unavailable · select another offer
+                </option>
+              )}
               {offers.map((o) => (
                 <option key={o.id} value={o.id}>
                   {o.name}
@@ -511,17 +594,46 @@ function Launch({ p, draft, store }: { p: Props; draft?: Deployment; store: (d: 
           Local uses dedicated capacity. Overflow sends excess to the shared fleet. Lowest cost favors the cheaper model.
           Remote uses shared compute only. Reservations protect capacity from leasing and network sharing.
         </p>
+        {assets > m.lease && c.units > 0 && (
+          <button
+            type="button"
+            className="offer-link-button"
+            onClick={() => edit({ units: Math.max(0, c.units - assets + m.lease, c.reserve - assets + m.lease) })}
+          >
+            Replace up to {Math.min(c.units, assets - m.lease)} rented CU with owned capacity · review service first
+          </button>
+        )}
+        {!reason && (
+          <DecisionForecast
+            game={s}
+            offerId={c.offer}
+            change={{ kind: 'expand_lab', action: cmd }}
+            label="Forecast 13 weeks"
+          />
+        )}
         <Do p={p} a={cmd} disabled={reason} label={active ? 'Update deployment' : 'Open ' + name(r)} />
         {active && (
           <details>
-            <summary>Close this region</summary>
+            <summary>Interrupt local service</summary>
+            <p>Pausing this region interrupts its customers and leaves fixed bills in place. Other regions keep serving.</p>
+            <Do
+              p={p}
+              a={{ op: 'suspend', region: r, paused: !d.suspended }}
+              label={d.suspended ? 'Restore local service' : 'Pause this region'}
+            />
             <p>All regional subscribers will leave. Facilities still incur upkeep.</p>
             <Do p={p} a={{ op: 'withdraw', region: r }} label="Withdraw from market" />
           </details>
         )}
       </section>
       <section>
-        <h3>Weekly economics</h3>
+        <h3>Week {s.week + 1} economics</h3>
+        {active && d.config.model !== c.model && (
+          <p className="bottleneck">
+            Changing models will cost {count(Math.ceil(d.accounts * (d.config.plan === 'API' && !c.support ? 0.18 : 0.03)))}{' '}
+            existing accounts before normal departures. Check the 13-week forecast.
+          </p>
+        )}
         <p>{t.note}</p>
         <dl className="global-costs">
           {Object.entries({
@@ -534,7 +646,7 @@ function Launch({ p, draft, store }: { p: Props; draft?: Deployment; store: (d: 
             'Full bill / account': money(bill.price),
             'Break-even accounts': bill.price ? count(Math.ceil(cost / bill.price)) : '—',
             'Primary model memory': formatUnits(memory) + ' / ' + local * 4 + ' MU',
-            'Local capacity estimate': count(capacity) + ' accounts',
+            'Primary capacity at base cost': count(capacity) + ' accounts',
           }).map(([k, v]) => (
             <div key={k}>
               <dt>{k}</dt>
@@ -548,8 +660,8 @@ function Launch({ p, draft, store }: { p: Props; draft?: Deployment; store: (d: 
           </p>
         )}
         <p className="small-note">
-          Estimate before enterprise work, shared compute, project savings and joint revenue splits.{' '}
-          {terms.site ? 'Local facility discount active.' : 'Opening a local site cuts local rentals by 15%.'}
+          Includes {count(guaranteed)} priority requests. Estimate excludes shared compute, project savings and joint revenue
+          splits. {terms.site ? 'Local facility discount active.' : 'Opening a local site cuts local rentals by 15%.'}
         </p>
         {api && (
           <p>
@@ -563,10 +675,53 @@ function Launch({ p, draft, store }: { p: Props; draft?: Deployment; store: (d: 
   );
 }
 
+function PortfolioForecast({ p }: { p: Props }) {
+  const { game: s } = p;
+  const changes = REGIONS.flatMap((r) => {
+    const { d, active } = marketView(s, r);
+    if (
+      !active ||
+      d.suspended ||
+      d.served >= d.requested ||
+      d.config.route === 'Remote' ||
+      d.config.units >= 128 ||
+      s.slices.products.offers[d.config.offer]?.status !== 'active'
+    )
+      return [];
+    const action = { op: 'deploy' as const, region: r, config: { ...d.config, units: d.config.units + 1 } };
+    if (
+      expansionBlock(s, action) ||
+      s.queuedCommands.some((q) => q.payload.kind === 'expand_lab' && q.payload.action.region === r)
+    )
+      return [];
+    return [
+      { rent: regionalTerms(s, r, s.playerCompanyId, s.week + 1).rent, change: { kind: 'expand_lab' as const, action } },
+    ];
+  });
+  if (!changes.length) return null;
+  return (
+    <details className="legacy-goals">
+      <summary>
+        Test +1 local CU in {changes.length} short {changes.length === 1 ? 'market' : 'markets'} ·{' '}
+        {money(changes.reduce((v, t) => v + t.rent, 0))} extra next week
+      </summary>
+      <p>Compare the whole group with today’s plan. Open each deployment to review or queue an individual change.</p>
+      <p>{changes.map((v) => name(v.change.action.region)).join(' · ')}</p>
+      <DecisionForecast
+        game={s}
+        change={changes[0].change}
+        additional={changes.slice(1).map((v) => v.change)}
+        offerId={changes[0].change.action.config.offer}
+        label="Compare regional capacity"
+      />
+    </details>
+  );
+}
 export function GlobalMarkets(props: StudioSectionScreenProps) {
   const { game: s, requestId } = props;
   const [r, pick] = useScreenTab<Region>(props.region ?? 'north-america', requestId);
-  const [view, show] = useScreenTab<(typeof views)[number]>('Map', requestId);
+  const [view, show] = useScreenTab<(typeof views)[number]>(props.marketView ?? 'Map', requestId);
+  const [order, sort] = useState('Service gap');
   const [layer, setLayer] = useState<(typeof layers)[number]>('Demand');
   const [drafts, set] = useState<Partial<Record<Region, Deployment>>>({});
   const p = { ...props, r },
@@ -587,10 +742,10 @@ export function GlobalMarkets(props: StudioSectionScreenProps) {
         </div>
         <div>
           <span>
-            Public trust <b>{x.trust}</b>
+            Regional service trust <b>{x.trust}</b>
           </span>
           <span>
-            Weekly cash <b data-loss={contribution < 0}>{money(contribution)}</b>
+            Regional cash flow <b data-loss={contribution < 0}>{money(contribution)}</b>
           </span>
         </div>
       </header>
@@ -637,6 +792,29 @@ export function GlobalMarkets(props: StudioSectionScreenProps) {
           {event.event[1]}
         </p>
       )}
+      {active && (view === 'Map' || view === 'Deployment') && (
+        <div className="global-inline">
+          {d.suspended && (
+            <>
+              <strong>Local service suspended</strong>
+              <Do p={p} a={{ op: 'suspend', region: r, paused: false }} label="Restore local service" />
+            </>
+          )}
+          {s.slices.products.offers[d.config.offer]?.status === 'paused' && (
+            <>
+              <strong>Parent offer paused · {s.slices.products.offers[d.config.offer].name}</strong>
+              <ActionControl
+                game={s}
+                canAct={props.canAct}
+                onQueue={props.onQueue}
+                compact
+                payload={{ kind: 'set_product_paused', productId: d.config.offer, paused: false }}
+                label="Resume parent offer"
+              />
+            </>
+          )}
+        </div>
+      )}
       {view === 'Map' && (
         <>
           <div className="global-map-row">
@@ -670,7 +848,15 @@ export function GlobalMarkets(props: StudioSectionScreenProps) {
             <section>
               <div className="op-heading">
                 <h3>{name(r)}</h3>
-                <span>{active ? 'Live' : 'Available'}</span>
+                <span>
+                  {active
+                    ? d.suspended
+                      ? 'Suspended'
+                      : s.slices.products.offers[d.config.offer]?.status === 'paused'
+                        ? 'Offer paused'
+                        : 'Live'
+                    : 'Available'}
+                </span>
               </div>
               <p>{t.note}</p>
               <dl className="global-costs">
@@ -694,7 +880,14 @@ export function GlobalMarkets(props: StudioSectionScreenProps) {
                   {d.reason} · {d.quote}% served · brand {d.brand}/100
                 </p>
               )}
-              {active && d.quote < 95 && <p className="bottleneck">Try a smaller fallback model or add local CU.</p>}
+              {active &&
+                !d.suspended &&
+                s.slices.products.offers[d.config.offer]?.status !== 'paused' &&
+                d.requested > d.served && (
+                  <p className="bottleneck">
+                    {count(d.requested - d.served)} unserved requests. Check local CU, memory and fallback.
+                  </p>
+                )}
               <button className="studio-primary" type="button" onClick={() => show('Deployment')}>
                 {active ? 'Manage deployment' : 'Plan expansion'} <ArrowUpRight size={14} />
               </button>
@@ -718,7 +911,7 @@ export function GlobalMarkets(props: StudioSectionScreenProps) {
         <>
           <Figures
             rows={[
-              ['Public trust', x.trust + '/100'],
+              ['Regional service trust', x.trust + '/100'],
               ['Hardware sets', x.hardware],
               ['Off-world ore', x.lunarOre],
               ['Discoveries', x.discoveries],
@@ -736,9 +929,7 @@ export function GlobalMarkets(props: StudioSectionScreenProps) {
           </div>
           <h3>Company endings</h3>
           {x.ending ? (
-            <p className="global-notice">
-              <CheckCircle2 size={16} /> {x.ending} achieved in Week {x.won}. You can continue running the company.
-            </p>
+            <Legacy game={s} />
           ) : (
             <div className="op-columns">
               {victories(s).map((row) => (
@@ -754,12 +945,24 @@ export function GlobalMarkets(props: StudioSectionScreenProps) {
       )}
       {view === 'Results' && (
         <>
-          <h3>Regional operating results · Week {s.week}</h3>
+          <div className="global-inline">
+            <h3>Regional operating results · Week {s.week}</h3>
+            <label>
+              Sort by{' '}
+              <select value={order} onChange={(e) => sort(e.target.value)}>
+                {['Service gap', 'Renewal', 'Contribution', 'Accounts'].map((k) => (
+                  <option key={k}>{k}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <PortfolioForecast p={p} />
+          <RegionalProgress game={s} from={s.week - 12} to={s.week} />
           <div className="table-scroll">
             <table className="compact-table">
               <thead>
                 <tr>
-                  {['Market', 'Accounts', 'Model used', 'Service', 'Sales', 'Costs', 'Contribution', 'All weeks'].map(
+                  {['Market', 'Accounts', 'Renewal', 'Service gap', 'Sales', 'Costs', 'Contribution', 'All weeks'].map(
                     (k) => (
                       <th key={k}>{k}</th>
                     )
@@ -767,32 +970,67 @@ export function GlobalMarkets(props: StudioSectionScreenProps) {
                 </tr>
               </thead>
               <tbody>
-                {REGIONS.map((key) => {
-                  const { d, active, accounts, stats } = marketView(s, key);
-                  return (
-                    <tr key={key}>
-                      <td>
-                        <button
-                          type="button"
-                          className="offer-link-button"
-                          onClick={() => {
-                            pick(key);
-                            show('Deployment');
-                          }}
-                        >
-                          {name(key)}
-                        </button>
-                      </td>
-                      <td>{accounts}</td>
-                      <td>{active ? (s.slices.models.versions[d.servedBy]?.name ?? 'Offline') : '—'}</td>
-                      <td>{active ? d.quote + '%' : '—'}</td>
-                      <td>{money(active ? d.sales : 0)}</td>
-                      <td>{money(active ? d.costs : fixedCosts(s, key, id))}</td>
-                      <td>{stats.Profit}</td>
-                      <td>{money(d?.net ?? 0)}</td>
-                    </tr>
-                  );
-                })}
+                {[...REGIONS]
+                  .sort((a, b) => {
+                    const rank = (region: Region) => {
+                      const { m, d, active, accounts } = marketView(s, region);
+                      return !active
+                        ? Infinity
+                        : order === 'Service gap'
+                          ? d.served - d.requested
+                          : order === 'Renewal'
+                            ? m.buyer.owner === id
+                              ? m.buyer.through
+                              : 1e9
+                            : order === 'Accounts'
+                              ? -accounts
+                              : d.costs - d.sales - m.lease * 12500;
+                    };
+                    return rank(a) - rank(b);
+                  })
+                  .map((key) => {
+                    const { d, active, accounts, stats, m: market } = marketView(s, key);
+                    return (
+                      <tr key={key}>
+                        <td>
+                          <button
+                            type="button"
+                            className="offer-link-button"
+                            onClick={() => {
+                              pick(key);
+                              show('Deployment');
+                            }}
+                          >
+                            {name(key)}
+                          </button>
+                        </td>
+                        <td>{accounts}</td>
+                        <td>
+                          {market.buyer.owner === id ? (
+                            <button
+                              type="button"
+                              className="offer-link-button"
+                              onClick={() => {
+                                pick(key);
+                                show('Customers');
+                              }}
+                            >
+                              W{market.buyer.through}
+                            </button>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                        <td title={active ? (s.slices.models.versions[d.servedBy]?.name ?? 'Offline') : ''}>
+                          {active ? count(d.requested - d.served) + ' · ' + d.quote + '% served' : '—'}
+                        </td>
+                        <td>{money(active ? d.sales : 0)}</td>
+                        <td>{money(active ? d.costs : fixedCosts(s, key, id))}</td>
+                        <td>{stats.Profit}</td>
+                        <td>{money(d?.net ?? 0)}</td>
+                      </tr>
+                    );
+                  })}
               </tbody>
             </table>
           </div>

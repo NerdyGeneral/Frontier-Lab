@@ -124,7 +124,7 @@ export function conversionFactors(state: Readonly<GameState>, market: MarketsSli
     push('government', 'Government access', governmentProductAccessBps(state, p));
     push('pressure', 'World pressure', 10_000 - Math.floor(state.slices.world.pressureBps / 5));
   }
-  const position = p.companyId===state.playerCompanyId && p.kind!=='business-docs' ? state.slices.products.strategy?.position : undefined;
+  const position = p.companyId===state.playerCompanyId && p.kind!=='business-docs' ? p.position??state.slices.products.strategy?.position : undefined;
   if(position && position!=='general'){
     const match = position==='privacy' ? !p.sessionProfile && !d.features.memory
       : position==='efficiency' ? d.meter.work<=400000 : position==='reliability' ? service>=9900 && d.model.reliabilityBps>=9500

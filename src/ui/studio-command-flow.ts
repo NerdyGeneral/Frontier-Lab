@@ -10,6 +10,12 @@ export function hasExperimentalTrainingChoice(design: ModelDesignSpec | undefine
  * committed choices and grouped work that benefits from reviewing its members. */
 export function getStudioCommandReviewReason(payload: CommandPayload): string | undefined {
   switch (payload.kind) {
+    case 'set_product_paused':return payload.paused?'Pause all service for this offer, including its regional deployments. Fixed bills continue. Close signups to protect current accounts.':undefined;
+    case 'expand_lab':
+      if(payload.action.op==='bid')return 'Confirm the fee and service promise for the next term.';
+      if(payload.action.op==='finish')return 'This records one ending permanently. You can keep playing.';
+      if(payload.action.op==='withdraw'||payload.action.op==='spin'||(payload.action.op==='suspend'&&payload.action.paused))return 'Review the service interruption and any continuing costs.';
+      return undefined;
     case 'start_training': {
       const curriculum = payload.modelDesign?.curriculum;
       if (hasExperimentalTrainingChoice(payload.modelDesign))

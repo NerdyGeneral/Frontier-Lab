@@ -1,3 +1,4 @@
+import { regionalBills } from '../modules/expansion-projects';
 import { CONTENT } from '../content/catalog';
 import { EQUITY_ROUNDS, INVESTOR_CONFIDENCE_RULES, INVESTOR_PRESSURE_RULES, TERM_LOAN_OPTIONS, TERM_LOAN_RULES } from '../content/finance';
 import { ENERGY_RULES } from '../content/industry/energy-market';
@@ -41,6 +42,7 @@ export function selectWeeklyCostLines(game: Readonly<GameState>, content: GameCo
   const fabFixed = Math.min(commitments.fabUpkeepCents, fabFixedUpkeepCents(game, owner, week));
   const all: (FinanceCostLine & { always?: boolean })[] = [
     { id: 'cloud', label: 'Reserved cloud (includes its power)', cents: mulDiv(game.slices.compute.fleets[owner].cloudCU, content.opening.rentCentsPerCUWeek, RESOURCE_SCALE), always: true },
+    { id: 'regions', label: 'Regional leases, compliance and campus power', cents: regionalBills(game, owner, week) },
     { id: 'payroll', label: 'Employee payroll', cents: getPayrollCents(game, owner, content), always: true },
     { id: 'overhead', label: 'Founder and overhead', cents: content.opening.overheadCentsPerWeek, always: true },
     { id: 'hardware', label: 'Owned hardware and sites', cents: getInfrastructureBaseCost(game, owner, content) },

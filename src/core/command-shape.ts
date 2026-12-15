@@ -3,7 +3,7 @@ import { REGIONS } from '../content/global-markets';
 import { POSITIONS, GOALS } from '../contracts/strategy';
 import { validTierPolicy } from '../modules/tier-rules';
 import { productPortfolioShapeRejection, isProductWorkloadId, validProductName } from '../modules/product-workloads';
-import { validRules } from '../contracts/operations';
+import { validRuleCommand } from '../contracts/operations';
 import { AUTO_EVALUATION_RULES } from '../content/model-housekeeping';
 import { assertCompanyProgressionCommand } from './company-progression-validation';
 import { assertStrategicVarietyCommand } from './strategic-variety-validation';
@@ -356,6 +356,8 @@ export function assertCommandShape(payload: CommandPayload, saved = false): void
       if(!validExpansionAction(payload.action,REGIONS)) throw new Error('Invalid regional decision.');
       break;
     case 'set_market_strategy':
+      if(payload.productId!==undefined)id(payload.productId);
+      if(payload.inherit!==undefined&&(!payload.productId||typeof payload.inherit!=='boolean'))throw new Error('Invalid positioning.');
       if (!POSITIONS.includes(payload.position) || !GOALS.includes(payload.goal)) throw new Error('Invalid strategy.');
       break;
     case 'fund_distribution': break;
@@ -365,7 +367,7 @@ export function assertCommandShape(payload: CommandPayload, saved = false): void
       if (![0,4,8,13].includes(payload.weeks) || (!payload.weeks && payload.to!==null)) throw new Error('Invalid notice period.');
       break;
     case 'set_operating_rules':
-      if (payload.rules !== null && (!validRules(payload.rules) || Object.keys(payload.rules).length !== (payload.rules.preset ? 6 : 5))) throw new Error('Invalid operating rules.');
+      if (payload.rules !== null && !validRuleCommand(payload.rules)) throw new Error('Invalid operating rules.');
       break;
     case 'win_back': id(payload.productId); break;
     case 'set_offer_access':

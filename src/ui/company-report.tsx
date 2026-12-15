@@ -1,5 +1,6 @@
 'use client';
 
+import {RegionalProgress} from './studio-direction';
 import { useState } from 'react';
 import { GOALS, POSITIONS, type Goal, type Position, type Report } from '../contracts/strategy';
 import { defaults, goals, positionLabels, promises, FUND } from '../modules/company-strategy';
@@ -33,8 +34,9 @@ export function CompanyReport({game,canAct,onQueue}:Props){
     </div>
     {!q ? <p>{game.slices.markets.opportunityCalendar?"Reporting begins next week.":"Set a strategy to start reporting on this legacy save."} Each quarter closes every 13 weeks.</p>:<>
       <div className="op-figures">{[
-        ['Revenue',money(q.revenue)],['Operating profit',money(q.operating)],['Cash change',money(q.closingCash-q.openingCash)],['Paying subscribers',q.paid.toLocaleString('en-US')]
+        ['Revenue',money(q.revenue)],['Operating profit',money(q.operating)],['Cash change',money(q.closingCash-q.openingCash)],['Public subscribers',q.paid.toLocaleString('en-US')]
       ].map(([title,value])=><div className="op-figure" key={title}><span>{title}</span><strong>{value}</strong></div>)}</div>
+      <RegionalProgress game={game} from={q.from} to={q.to}/>
       <div className="op-columns"><section>
         <h4>Public subscriptions</h4>
         <p>{q.newPaid} joined · {q.exits} left · {q.paid-q.openingPaid} net change</p>
@@ -49,7 +51,10 @@ export function CompanyReport({game,canAct,onQueue}:Props){
         <h4>{q.earned?'Objective achieved · +10% reach':q.eligible?'Quarter objective':'Progress only · no reward this period'}</h4>
         <p>{goals[q.goal]} · {progress(q)}</p>
         <h4>Competitive activity</h4>
-        {!q.events.length?<p>No price cuts, major releases or switches recorded.</p>:<ul>{q.events.slice().reverse().map((event,i)=><li key={i}>{event}</li>)}</ul>}
+        {!q.events.length?<p>No price cuts, major releases or switches recorded.</p>:<ul>{Object.entries(q.events.slice().reverse().reduce<Record<string,number>>((counts,event)=>{
+          const text=event.replace(/^W(?:eek )?\d+\s*[·:–-]?\s*/,'');
+          counts[text]=(counts[text]??0)+1;return counts;
+        },{})).map(([event,n])=><li key={event}>{event}{n>1?' ×'+n:''}</li>)}</ul>}
       </section></div>
     </>}
     <div className="op-columns"><section>

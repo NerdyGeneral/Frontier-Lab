@@ -86,7 +86,8 @@ export default function FrontierLab() {
   const [decisionStop, setDecisionStop] = useState<DecisionStop | null>(null);
   const [instantDecision, setInstantDecision] = useState(false);
   const [decisionSummary, setDecisionSummary] = useState('');
-  const decisionRunRef = useRef<{ policy: DecisionClockPolicy; startedWeek: number; instant: boolean; cash: number; revenue: number; accounts: number } | null>(null);
+  const regionalAccounts=(s:GameState)=>Object.values(s.slices.products.expansion?.markets??{}).reduce((n,m)=>n+(m?.desks[s.playerCompanyId]?.active?m.desks[s.playerCompanyId].accounts:0),0);
+  const decisionRunRef = useRef<{ regional:number; policy: DecisionClockPolicy; startedWeek: number; instant: boolean; cash: number; revenue: number; accounts: number } | null>(null);
   const instantTimer = useRef<number | undefined>(undefined);
   const simulation = useRef(new SimulationClient());
   const [speed, setSpeed] = useState<1 | 2 | 5>(1);
@@ -126,6 +127,7 @@ export default function FrontierLab() {
 
   const commit = useCallback((next: GameState) => {
     const sameWeek = next.week === gameRef.current.week;
+    if (!sameWeek && !decisionRunRef.current) setDecisionSummary('');
     // The worker boundary returns a mutable graph. Publish one immutable revision
     // so product, market and capacity selectors can share results across views.
     freezeDeep(next);
@@ -147,7 +149,7 @@ export default function FrontierLab() {
       const accounts = current.slices.markets.cohorts.filter(cohort => cohort.companyId === current.playerCompanyId).reduce((sum, cohort) => sum + cohort.count, 0);
       const delta = (amount: number) => (amount > 0 ? '+' : '') + amount.toLocaleString('en-US');
       const cash = settled.cashCents - run.cash;
-      setDecisionSummary(`Weeks ${run.startedWeek + 1}–${current.week} · ${formatMoney(settled.earnedRevenueCents - run.revenue)} received · cash ${cash >= 0 ? '+' : '−'}${formatMoney(Math.abs(cash))} · ${delta(accounts - run.accounts)} paid accounts`);
+      setDecisionSummary(`Weeks ${run.startedWeek + 1}–${current.week} · ${formatMoney(settled.earnedRevenueCents - run.revenue)} received · cash ${cash >= 0 ? '+' : '−'}${formatMoney(Math.abs(cash))} · ${delta(accounts - run.accounts)} public subscribers`+(current.slices.products.expansion?' · '+delta(regionalAccounts(current)-run.regional)+' regional accounts':''));
     }
     setDecisionRunActive(false);
     if (operationKindRef.current === 'week' && taskGateRef.current.cancel()) {
@@ -412,7 +414,7 @@ export default function FrontierLab() {
     if (!runningRef.current) toggleRunning();
     if (runningRef.current) {
       const state = gameRef.current, owner = state.playerCompanyId, finance = state.slices.company.companies[owner];
-      decisionRunRef.current = { policy: { ...decisionPolicy }, startedWeek: state.week, instant: instantDecision, cash: finance.cashCents,
+      decisionRunRef.current = { regional:regionalAccounts(state),policy: { ...decisionPolicy }, startedWeek: state.week, instant: instantDecision, cash: finance.cashCents,
         revenue: finance.earnedRevenueCents, accounts: state.slices.markets.cohorts.filter(cohort => cohort.companyId === owner).reduce((sum, cohort) => sum + cohort.count, 0) };
       if (instantDecision) {
         clockRef.current?.setPaused(true);

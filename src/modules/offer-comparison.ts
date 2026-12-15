@@ -27,14 +27,21 @@ export function servingComparisonChange(game: GameState, rent: boolean): Command
 }
 
 export type Horizon = 2 | 4 | 8 | 13;
-export interface ForecastInput { offerId: string; change: CommandPayload; weeks: Horizon }
+export interface ForecastInput { offerId: string; change: CommandPayload; weeks: Horizon; additional?: CommandPayload[] }
 
 /** Compare the two paths from exactly the same boundary. Keep simulated states local. */
-export async function forecastPaths(game: GameState, { offerId, change, weeks }: ForecastInput, signal?: AbortSignal) {
+export async function forecastPaths(game: GameState, { offerId, change, weeks,additional=[] }: ForecastInput, signal?: AbortSignal) {
   if (![2, 4, 8, 13].includes(weeks)) throw new Error('Choose a 2, 4, 8 or 13 week comparison.');
   const queued = submitCommand(game, change, CONTENT);
   if (!queued.accepted) throw new Error(queued.reason?.message ?? 'This change could not be scheduled.');
-  const commandId = queued.commandId;
+  const commands=[queued.commandId];
+  let proposedState=queued.state;
+  for(const command of additional){
+    const result=submitCommand(proposedState,command,CONTENT);
+    if(!result.accepted)throw new Error(result.reason?.message??'One of these changes is unavailable.');
+    commands.push(result.commandId);
+    proposedState=result.state;
+  }
   const before = game.slices.company.companies[game.playerCompanyId];
   function researchSummary(state: GameState) {
     return Object.values(state.slices.research.projects).flatMap(project => {
@@ -52,6 +59,7 @@ export async function forecastPaths(game: GameState, { offerId, change, weeks }:
     let state = start, minPaidService = 10000, totalTrials = 0, trainingWork = 0, bills = 0, sawPaid = false, profit = 0;
     let researchWork = 0, workSaved = 0, accounts = 0, fallbackWeeks = 0, exitCount = 0, downgrades = 0;
     let starter: number | null = null, pro: number | null = null, quality: number | null = null;
+    let regionalMisses=0,regionalAccounts=0,regionalNet=0;
     const cumulative: number[] = [];
     for (let index = 0; index < weeks; index++) {
       if (signal) await new Promise<void>(resolve => setTimeout(resolve, 0));
@@ -59,8 +67,14 @@ export async function forecastPaths(game: GameState, { offerId, change, weeks }:
       const tick = advanceWeek(state, CONTENT, undefined, { recover: false });
       if (!tick.accepted) throw new Error(tick.reason?.message ?? 'The forecast could not settle this week.');
       state = tick.state;
-      if (alternative && index === 0 && commandId && state.commandReceipts[commandId]?.status !== 'accepted')
+      if (alternative && index === 0)for(const commandId of commands)if(commandId && state.commandReceipts[commandId]?.status !== 'accepted')
         throw new Error(state.commandReceipts[commandId]?.reason?.message ?? 'The change did not apply in the forecast.');
+      const regional=state.slices.products.expansion?.history?.at(-1);
+      if(regional&&regional.week===state.week){
+        regionalMisses+=regional.requested-regional.served;
+        regionalAccounts=regional.accounts;
+        regionalNet+=regional.revenue-regional.costs;
+      }
       const usage = state.slices.products.lastUsage[offerId];
       if (usage?.week === state.week && usage.paidAccounts) {
         sawPaid = true;
@@ -85,7 +99,8 @@ export async function forecastPaths(game: GameState, { offerId, change, weeks }:
     }
     const company = state.slices.company.companies[game.playerCompanyId];
     const fleet = state.slices.compute.fleets[game.playerCompanyId];
-    return { minPaidService: sawPaid ? minPaidService : null, totalTrials, trainingWork, bills, trainingWeeks: getGameView(state, CONTENT).trainingForecastWeeks,
+    const evaluations=Object.values(state.slices.models.evaluationRuns).filter(e=>e.companyId===game.playerCompanyId&&e.status==='complete'&&(e.completedWeek??0)>game.week).length;
+    return { evaluations,regionalAccounts,regionalNet,regionalMisses,minPaidService: sawPaid ? minPaidService : null, totalTrials, trainingWork, bills, trainingWeeks: getGameView(state, CONTENT).trainingForecastWeeks,
       cash: company.cashCents - before.cashCents, arrears: company.arrearsCents ?? 0, serving: fleet.allocation.serving, training: fleet.allocation.development,
       research: fleet.allocation.research, researchWork, projects: researchSummary(state), starter, pro, quality, exitCount, downgrades,
       workSaved, fallbackWeeks, profit, accounts, cumulative,
@@ -96,7 +111,7 @@ export async function forecastPaths(game: GameState, { offerId, change, weeks }:
   // comparisons must never reuse an aborted or mutable path.
   const baseline = () => measure(game, false);
   const { cumulative, ...current } = await (signal ? baseline() : rememberFor(game, 'forecast:' + weeks + ':' + offerId, baseline));
-  const { cumulative: proposed, ...alternative } = await measure(queued.state, true);
+  const { cumulative: proposed, ...alternative } = await measure(proposedState, true);
   // Equal profits before first conversion don't constitute payback.
   const differences = proposed.map((value, i) => value - cumulative[i]);
   const payback = differences.findIndex((delta, i) => (delta > 0 || (delta === 0 && differences.slice(0, i).some(v => v < 0))) && differences.slice(i).every(v => v >= 0));
@@ -107,8 +122,8 @@ export async function forecastPaths(game: GameState, { offerId, change, weeks }:
     unchangedProfit: differences.every(d => d === 0), weeks };
 }
 export type Forecast = Awaited<ReturnType<typeof forecastPaths>>;
-export async function compareOfferChange(game: GameState, offerId: string, change: CommandPayload, signal: AbortSignal, simulation?: SimulationClient, weeks: Horizon = 2): Promise<Forecast> {
-  const input = { offerId, change, weeks };
+export async function compareOfferChange(game: GameState, offerId: string, change: CommandPayload, signal: AbortSignal, simulation?: SimulationClient, weeks: Horizon = 2,additional?:CommandPayload[]): Promise<Forecast> {
+  const input = { offerId, change, weeks,...(additional?.length?{additional}:{}) };
   signal.throwIfAborted();
   const reply = await simulation?.request(game, 'forecast', input);
   signal.throwIfAborted();

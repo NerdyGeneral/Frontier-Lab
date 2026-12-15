@@ -1,5 +1,5 @@
 import { REGIONS, TERRITORIES } from '../content/global-markets';
-import { validDeployment, PROJECTS, ENDINGS, type Expansion } from '../contracts/expansion';
+import { validDeployment, PROMISES, PROJECTS, ENDINGS, type Expansion } from '../contracts/expansion';
 import type { GameState } from '../contracts/types';
 import { regional } from '../modules/expansion-projects';
 
@@ -27,6 +27,24 @@ export function assertExpansion(s: GameState, x: Expansion) {
       Array.isArray(x.log) &&
       x.log.length <= 48
   );
+  if (x.history !== undefined) {
+    check(Array.isArray(x.history) && x.history.length <= 52);
+    x.history.forEach((h, i) =>
+      check(
+        int(h.week, s.week) &&
+          (!i || h.week === x.history![i - 1].week + 1) &&
+          int(h.accounts) &&
+          int(h.affordable, h.accounts) &&
+          int(h.regions, 8) &&
+          int(h.buyers, 8) &&
+          int(h.revenue) &&
+          int(h.costs) &&
+          int(h.requested) &&
+          int(h.served, h.requested) &&
+          int(h.trust, 100)
+      )
+    );
+  }
   const keys = new Set<string>();
   for (const a of x.assets) {
     check(
@@ -69,6 +87,7 @@ export function assertExpansion(s: GameState, x: Expansion) {
     const b = m.buyer;
     check(
       b &&
+        (b.promise === undefined || PROMISES.includes(b.promise)) &&
         int(b.level, 4) &&
         int(b.through, s.week + 52) &&
         int(b.loyalty, 100) &&
@@ -99,6 +118,7 @@ export function assertExpansion(s: GameState, x: Expansion) {
           int(d.customerRevenue) &&
           int(d.switched) &&
           int(d.quote, 100) &&
+          (d.suspended === undefined || typeof d.suspended === 'boolean') &&
           typeof d.active === 'boolean' &&
           typeof d.reason === 'string' &&
           typeof d.servedBy === 'string'

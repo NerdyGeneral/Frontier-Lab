@@ -1,5 +1,8 @@
 'use client';
 
+import { POSITIONS, type Position } from '../contracts/strategy';
+import { promises,positionLabels } from '../modules/company-strategy';
+import { ServiceExposure } from './service-exposure';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight, ArrowUpRight } from 'lucide-react';
 import type { GameState, ProductOffer } from '../contracts/types';
@@ -251,6 +254,22 @@ function OfferActivity({ game, offer }: { game: GameState; offer: ProductOffer }
   </>;
 }
 
+function ProductPromise({game,offer,canAct,onQueue}:{offer:ProductOffer}&Pick<OfferPartProps,'game'|'canAct'|'onQueue'>){
+ const policy=game.slices.products.strategy,base=policy?.position??'general';
+ const [value,change]=useState<Position|'inherit'>(offer.position??'inherit');
+ const choice=value==='inherit'?base:value;
+ const factors=getOfferDemandBreakdown(game,offer.id)?.segments.filter(q=>q.eligible).map(q=>q.factors.find(f=>f.id==='position'))??[];
+ const met=factors.filter(f=>f&&f.bps>10000).length;
+ return <details className="offer-more"><summary>Product identity · {positionLabels[offer.position??base]}{!offer.position?' · company default':''}
+ {factors.some(Boolean)&&' · '+met+'/'+factors.length+' eligible segments match'}</summary>
+ <div className="global-inline"><label>Promise <select value={value} onChange={e=>change(e.target.value as typeof value)}>
+ <option value="inherit">Follow company · {positionLabels[base]}</option>
+ {POSITIONS.map(k=><option value={k} key={k}>{positionLabels[k]}</option>)}</select></label>
+ <ActionControl compact game={game} canAct={canAct} onQueue={onQueue} label="Set product identity" extraDisabled={value===(offer.position??'inherit')}
+ payload={{kind:'set_market_strategy',productId:offer.id,inherit:value==='inherit',goal:policy?.goal??'growth',position:choice}}/></div>
+ <p>{promises[choice]} {choice!=='general'&&'Conversion rises 8% for segments where you deliver the promise and falls 12% where you miss it.'}</p>
+ </details>
+}
 function OverviewPart({ game, row, onTab, onOpenPanel, canAct, onQueue }: OfferPartProps) {
   const { offer, details, growth } = row;
   const insights = getProductGrowthInsights(game, details);
@@ -262,6 +281,7 @@ function OverviewPart({ game, row, onTab, onOpenPanel, canAct, onQueue }: OfferP
   const wanted = demand?.segments.reduce((sum, segment) => sum + (segment.eligible ? segment.shoppers : 0), 0);
   const isApi = offer.kind === 'developer-api';
   return <div className="offer-part" data-offer-part="overview">
+    {offer.status==='active'&&offer.kind!=='business-docs'&&<ProductPromise key={offer.id+offer.position} {...{game,offer,canAct,onQueue}}/>}
     <Metrics>
       <Metric label={isApi ? 'Developer accounts next week' : 'Subscribed accounts next week'}>{count(details.accounts)}</Metric>
       <Metric label="Trials already queued">{count(details.trialAccounts)}</Metric>
@@ -357,7 +377,7 @@ function SettingsPart(props: OfferPartProps) {
   return <div className="offer-part offer-settings" data-offer-part="settings">
     <div className="offer-settings-column">
       <button type="button" className="offer-link-button" onClick={() => onTab('plans')}>Manage prices and signups in Plans</button>
-      <section aria-labelledby={offer.id + '-status'} className="offer-status-actions" data-interrupt={offer.status === 'active' || undefined}><h4 id={offer.id + '-status'}>Pause or retire</h4>
+      <section aria-labelledby={offer.id + '-status'} className="offer-status-actions" data-interrupt={offer.status === 'active' || undefined}><h4 id={offer.id + '-status'}>Pause or retire</h4><ServiceExposure game={game} offer={offer.id} links />
         {deploying ? <p className="small-note">Pausing opens when deployment finishes.</p>
           : <ActionControl game={game} payload={{ kind: 'set_product_paused', productId: offer.id, paused: offer.status !== 'paused' }} label={offer.status === 'paused' ? 'Resume ' + offer.name : 'Pause ' + offer.name} canAct={canAct} onQueue={onQueue} compact />}
         {offer.status === 'paused' ? <><p className="small-note">Service and new trials are paused. Cloud, payroll and installed hardware bills continue.</p><RetireProductControl {...props} product={offer} /></>

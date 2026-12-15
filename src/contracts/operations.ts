@@ -7,6 +7,7 @@ export const PRESETS = {
 } as const;
 export interface OperatingRules {
   preset?: keyof typeof PRESETS;
+  evaluations?:boolean;
   rent: boolean;
   release: boolean;
   protect: boolean;
@@ -14,6 +15,7 @@ export interface OperatingRules {
   reserveCents: number;
 }
 export interface CapacityPolicy extends OperatingRules {
+  evaluationLoan?:{command:string;rented:boolean};
   baselineCU?: number;
   rentSavedCents?: number;
   quiet: number;
@@ -30,8 +32,12 @@ export type OperationsCommand =
   | { kind: 'set_operating_rules'; rules: OperatingRules | null }
   | { kind: 'win_back'; productId: string };
 
+export function validRuleCommand(rules: OperatingRules){
+ return validRules(rules)&&Object.keys(rules).every(k=>['preset','rent','release','protect','ceilingCU','reserveCents','evaluations'].includes(k))
+   &&(!rules.evaluations||rules.rent&&rules.release);
+}
 export function validRules(rules: OperatingRules) {
-  return !!rules && (!Object.hasOwn(rules,'preset') || typeof rules.preset==='string' && Object.hasOwn(PRESETS,rules.preset)) && ['rent','release','protect'].every(key => typeof rules[key as keyof OperatingRules] === 'boolean')
+  return !!rules && (!Object.hasOwn(rules,'evaluations')||typeof rules.evaluations==='boolean') && (!Object.hasOwn(rules,'preset') || typeof rules.preset==='string' && Object.hasOwn(PRESETS,rules.preset)) && ['rent','release','protect'].every(key => typeof rules[key as keyof OperatingRules] === 'boolean')
     && (rules.rent || rules.release || rules.protect)
     && Number.isSafeInteger(rules.ceilingCU) && rules.ceilingCU >= 1 && rules.ceilingCU <= 128
     && Number.isSafeInteger(rules.reserveCents) && rules.reserveCents >= 0 && rules.reserveCents <= 1_000_000_000;

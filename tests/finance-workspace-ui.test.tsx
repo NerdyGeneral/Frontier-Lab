@@ -153,3 +153,18 @@ test('old finance links land on the page: #business/loans opens Loans, the crisi
   const source = readFileSync(new URL('../src/ui/cash-crisis.tsx', import.meta.url), 'utf8');
   assert.match(source, new RegExp('aria-controls="' + financePartId('loans') + '"'));
 });
+
+test('regional rent, compliance and local power reconcile to weekly costs',()=>{
+  const s=load('systems-036-active-published.json');
+  const offer=Object.values(s.slices.products.offers).find(p=>p.companyId===s.playerCompanyId&&p.kind==='basic-chat'&&p.status==='active')!;
+  const scheduled=submitCommand(s,{kind:'expand_lab',action:{op:'deploy',region:'north-america',config:{
+    offer:offer.id,model:s.slices.products.deployments[offer.deploymentId].modelId,plan:'Pro',price:2400,units:10,
+    reserve:1,resident:true,route:'Local',api:'Metered',support:false,fallback:null
+  }}});
+  assert.ok(scheduled.accepted,scheduled.reason?.message);
+  const settled=advanceWeek(scheduled.state);
+  assert.ok(settled.accepted,settled.reason?.message);
+  const bills=selectWeeklyCostLines(settled.state);
+  assert.equal(bills.lines.reduce((n,v)=>n+v.cents,0),bills.totalCents);
+  assert.ok(bills.lines.find(v=>v.id==='regions')!.cents>0);
+});

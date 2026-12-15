@@ -83,6 +83,7 @@ export function assertWave2MarketState(state: GameState, content: GameContent): 
     }
   }
   for(const source of Object.values(products.offers)) {
+    if(source.position!==undefined)check(POSITIONS.includes(source.position),'Invalid product positioning.');
     if(source.lastPriceCutWeek!==undefined) check(checkedInteger(source.lastPriceCutWeek)<=state.week,'Invalid price cut week.');
     const t=source.transition;
     if (t===undefined) continue;
@@ -97,6 +98,7 @@ export function assertWave2MarketState(state: GameState, content: GameContent): 
   }
   const policy = products.operatingRules;
   if (policy !== undefined) check(validRules(policy)
+    && (policy.evaluationLoan===undefined||!!policy.evaluationLoan&&typeof policy.evaluationLoan.rented==='boolean'&&typeof policy.evaluationLoan.command==='string'&&/^capacity-rule-[0-9]+$/.test(policy.evaluationLoan.command))
     && (policy.baselineCU===undefined || Number.isSafeInteger(policy.baselineCU) && policy.baselineCU>=0)
     && (policy.rentSavedCents===undefined || Number.isSafeInteger(policy.rentSavedCents)) && Number.isSafeInteger(policy.quiet) && policy.quiet >= 0 && policy.quiet <= 3
     && typeof policy.note === 'string' && policy.note.length < 400, 'Invalid capacity policy.');
