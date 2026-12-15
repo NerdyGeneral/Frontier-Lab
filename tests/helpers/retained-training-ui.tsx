@@ -38,7 +38,7 @@ export function retainedTrainingUi(game: GameState) {
     return [owner.slots[index], (update: unknown) => { const next = typeof update === 'function' ? update(owner.slots[index]) : update;
       if (!Object.is(next, owner.slots[index])) { owner.slots[index] = next; owner.changed = true; } }];
   }
-  const hooks = { ...React, useState, useId: () => useState(() => 'training-test-' + frames.size + '-' + active!.index)[0],
+  const hooks = { ...React, useState, useContext: () => null, useId: () => useState(() => 'training-test-' + frames.size + '-' + active!.index)[0],
     useMemo: (create: () => unknown) => create(), useDeferredValue: (value: unknown) => value, useCallback: (callback: unknown) => callback,
     useEffect: () => undefined, useLayoutEffect: () => undefined, useRef: (value: unknown) => useState(() => ({ current: value }))[0] };
   const context = {

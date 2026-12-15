@@ -1,5 +1,5 @@
 import { assertExpansion } from './expansion-validation';
-import { GOALS, POSITIONS } from '../contracts/strategy';
+import { DIRECTIVES, GOALS, POSITIONS } from '../contracts/strategy';
 import { validRules } from '../contracts/operations';
 import { REVIEW_LIMIT } from '../modules/offer-results';
 import { validTierPolicy, planKey } from '../modules/tier-rules';
@@ -69,9 +69,15 @@ export function assertWave2MarketState(state: GameState, content: GameContent): 
       && Array.isArray(strategy.history) && strategy.history.length<=8,'Invalid strategy or report history.');
     check(checkedInteger(strategy.outreachUntil??0)<=state.week+25 && checkedInteger(strategy.rewardUntil??0)<=state.week+13,'Invalid reach bonus.');
     let next=state.week+1;
+    if(strategy.milestones!==undefined) {
+      check(Array.isArray(strategy.milestones)&&strategy.milestones.length<=16,'Invalid milestone history.');
+      for(const entry of strategy.milestones)check((entry.imported===undefined||typeof entry.imported==='boolean')&&checkedInteger(entry.week)<=state.week&&typeof entry.id==='string'&&entry.id.length<=30&&typeof entry.title==='string'&&entry.title.length<=120&&typeof entry.detail==='string'&&entry.detail.length<=500,'Invalid milestone.');
+    }
     for (const q of strategy.current?[strategy.current,...strategy.history]:strategy.history) {
       for(const n of [q.from,q.to,q.openingPaid,q.paid,q.newPaid,q.exits,q.revenue,q.serviceWeeks,q.businessWeeks,q.research,q.discoveries]) checkedInteger(n);
       for(const n of [q.operating,q.openingCash,q.closingCash]) checkedInteger(n,'Company balance',false);
+      for(const n of [q.launches,q.regions,q.deals,q.openingRent,q.closingRent]) if(n!==undefined)checkedInteger(n);
+      if(q.runRate!==undefined)checkedInteger(q.runRate,'Run rate',false);
       const length=q.to-q.from+1;
       check(q.from>0 && q.to<next && length>=1 && length<=13 && q.serviceWeeks<=length && q.businessWeeks<=length
         && GOALS.includes(q.goal) && typeof q.eligible==='boolean' && typeof q.earned==='boolean' && (!q.earned || (q.eligible && length===13))
@@ -83,6 +89,8 @@ export function assertWave2MarketState(state: GameState, content: GameContent): 
     }
   }
   for(const source of Object.values(products.offers)) {
+    if(source.directive!==undefined)check(DIRECTIVES.includes(source.directive),'Unknown objective.');
+    if(source.cutPercent!==undefined)check(checkedInteger(source.cutPercent)<=100,'Invalid discount.');
     if(source.position!==undefined)check(POSITIONS.includes(source.position),'Invalid product positioning.');
     if(source.lastPriceCutWeek!==undefined) check(checkedInteger(source.lastPriceCutWeek)<=state.week,'Invalid price cut week.');
     const t=source.transition;

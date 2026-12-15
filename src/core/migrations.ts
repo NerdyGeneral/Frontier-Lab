@@ -242,6 +242,11 @@ export const MIGRATIONS: readonly StateMigration[] = [
     summary: 'Preserve existing sites, committed orders and construction. Automatic builds are opt-in.',
     migrate: state => structuredClone(state),
   },
+  {
+    from: '1.0.0-alpha.20.7', to: '1.0.0-alpha.21',
+    summary: 'Keep projects, customers and sites. Check pending rental returns against current workloads.',
+    migrate: state => structuredClone(state),
+  },
 ];
 
 /** The steps that take a save from `from` to `to`, in order, or null when the table has

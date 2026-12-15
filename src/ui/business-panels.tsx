@@ -14,7 +14,7 @@ import { BUSINESS_BY_ID, COMMERCE_RULES } from '../content/wave3-commerce';
 import { formatMoney, formatUnits } from '../core/index';
 import { enterpriseTerms } from '../modules/enterprise-terms';
 import { getAvailableRoleCapacity } from '../modules/workforce';
-import { getBusinessView, quoteEnterpriseDeal, renewalQuote } from '../modules/business';
+import { newContract, getBusinessView, quoteEnterpriseDeal, renewalQuote } from '../modules/business';
 import { getProductView } from '../modules/products';
 import { ActionControl, Metric, Metrics, parseFixed, parseWhole, Section } from './components';
 import type { PanelProps } from './panels';
@@ -246,8 +246,17 @@ function BusinessContractForm(props: PanelProps & { business: BusinessView }) {
   const payload: CommandPayload | null = customer && model && (!hosted || packet)
     ? { kind: 'sign_business_contract', customerId: customer.id, modelId: model.id, contractKind, ...(expanded ? { expanded: true } : {}), ...(hosted && packet ? { packetId: packet.id } : {}),
       ...({ workload }) } : null;
+  let contribution=null;
+  if(payload&&terms){
+    try {
+      const deal=newContract(game,{id:'contract-preview',companyId:game.playerCompanyId,issuedForWeek:game.week+1,payload},CONTENT);
+      const delivery=Math.round(deal.reservedWorkCUw*CONTENT.opening.rentCentsPerCUWeek/1e9)
+        +staffCost(game,'commercial',deal.supportStaffPerWeek)+staffCost(game,'data',deal.dataStaffPerWeek);
+      contribution=(weeklyCents-delivery)*customer.termWeeks-terms.setupFeeCents;
+    } catch { /* Missing retrieval evidence is explained in the signing control. */ }
+  }
   return <div className="business-contract-form">
-    <div className="business-workspace-grid"><section className="business-card"><h4>Customer and delivery</h4>
+    <div className="business-workspace-grid"><section className="business-card"><h4>Customer and delivery</h4><a href="#opportunity/contract">Develop a document model ↗</a>
     <label className="line-control wide-select" htmlFor="business-customer">Customer<select id="business-customer" value={customer?.id ?? ''} onChange={event => setCustomerId(event.target.value)} disabled={!canAct || !business.board.length}>{business.board.map(item => <option key={item.id} value={item.id}>{item.name}{!item.available ? ' · unavailable' : ''}</option>)}</select></label>
     {customer && <><p className="small-note">{customer.description}</p>{!customer.available && <p className="bottleneck">{customer.unavailableReason}</p>}
       <div className="line-control business-contract-kind" role="group" aria-label="Delivery" id="business-contract-kind"><span>Delivery</span><div className="business-view-choices">{customer.kinds.map(kind => <button type="button" key={kind} data-contract-kind={kind} aria-pressed={contractKind === kind} disabled={!canAct} onClick={() => setChosenKind(kind)}>{KIND_NAME[kind]}</button>)}</div></div>
@@ -277,6 +286,7 @@ function BusinessContractForm(props: PanelProps & { business: BusinessView }) {
         <Metric label="Delivery">{formatWorkPoints(terms.requiredDeliveryStaff)} Design points</Metric>
         <Metric label="Weekly support">{formatWorkPoints(terms.supportStaffPerWeek)} Business points</Metric>
       </Metrics>
+      {contribution!==null&&<p className="ceo-option"><strong>Estimated term contribution · {formatMoney(contribution)}</strong><br/>After setup, reserved work at cloud rates and allocated support and data payroll. Assumes full delivery. New hires, integration time and service credits may lower this.</p>}
       <p className="small-note">First term assumes full service and excludes payroll and compute. {hosted
         ? 'Your GPUs serve the queries. Index upkeep needs ' + formatWorkPoints(terms.dataStaffPerWeek) + ' Data points a week.'
         : 'The customer supplies the GPUs.'}</p>

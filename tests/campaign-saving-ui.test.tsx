@@ -10,7 +10,7 @@ import { canonicalStateHash } from '../src/core/canonical';
 import type { GameState } from '../src/contracts/types';
 import { CONTENT } from '../src/content/catalog';
 import { CAMPAIGN_ORIGINS } from '../src/content/campaign-origins';
-import { DEFAULT_DECISION_CLOCK_POLICY, decisionStartGuard } from '../src/core/decision-clock';
+import { DEFAULT_DECISION_CLOCK_POLICY, decisionStartGuard, runPolicy } from '../src/core/decision-clock';
 import type { DecisionClockPolicy, DecisionStop } from '../src/core/decision-clock';
 import { readBrowserSnapshotWithBytes, writeBrowserSnapshotWithBytes, browserRecoveryOptions, browserSnapshotMatches, readBrowserRecovery, RecoveryArchiveError } from '../src/persistence/wave0-browser';
 import { deserializePortableSave } from '../src/persistence/portable-save';
@@ -101,7 +101,7 @@ test('Next decision adopts guarded stop rules during continuous play and its sto
   let active = false;
   let stop: DecisionStop | null = null;
   const closure = {
-    ...s.closure, CONTENT, decisionPolicy: { ...DEFAULT_DECISION_CLOCK_POLICY }, decisionStartGuard,
+    ...s.closure, CONTENT, decisionPolicy: { ...DEFAULT_DECISION_CLOCK_POLICY }, decisionStartGuard, runPolicy,
     regionalAccounts: bindCallback('regionalAccounts', {}), decisionRunRef, setDecisionRunActive: (value: boolean) => { active = value; },
     setDecisionStop: (value: DecisionStop | null) => { stop = value; },
     toggleRunning: s.toggle, instantDecision: false, instantTimer: { current: undefined }, setDecisionSummary: () => {},

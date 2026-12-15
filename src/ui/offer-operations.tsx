@@ -89,14 +89,15 @@ export function RetentionPart({ game, offer, canAct, onQueue }: Props) {
 export function AutomationPart({ game, canAct, onQueue, plans }: Omit<Props,'offer'> & { plans: () => void }) {
   const saved = game.slices.products.operatingRules, fleet = game.slices.compute.fleets[game.playerCompanyId];
   const [rent,setRent] = useState(saved?.rent ?? false), [release,setRelease] = useState(saved?.release ?? false);
+  const [floor,setFloor]=useState(String(saved?.serviceFloor??98));
   const [evaluations,setEvaluations]=useState(saved?.evaluations??false);
   const [protect,setProtect] = useState(saved?.protect ?? false), [cap,setCap] = useState(String(saved?.ceilingCU ?? 32));
   const [cash,setCash] = useState(String((saved?.reserveCents ?? 500000)/100));
   const [key,pick]=useState<keyof typeof PRESETS>(saved?.preset??'balanced');
   const preset=PRESETS[key];
-  const rules = rent || release || protect ? { preset:key, rent, release, protect, evaluations:evaluations&&rent&&release, ceilingCU: Number(cap), reserveCents: Math.round(Number(cash)*100) } : null;
+  const rules = rent || release || protect ? { preset:key, serviceFloor:Number(floor), rent, release, protect, evaluations:evaluations&&rent&&release, ceilingCU: Number(cap), reserveCents: Math.round(Number(cash)*100) } : null;
   const invalid = rules && (!cash || !validRules(rules));
-  const unchanged = (saved?.evaluations??false)===(evaluations&&rent&&release) && (saved?.rent ?? false) === rent && (saved?.release ?? false) === release && (saved?.protect ?? false) === protect
+  const unchanged = Number(floor)===(saved?.serviceFloor??98) && (saved?.evaluations??false)===(evaluations&&rent&&release) && (saved?.rent ?? false) === rent && (saved?.release ?? false) === release && (saved?.protect ?? false) === protect
     && (!rules || saved && key===(saved.preset??'balanced') && rules.reserveCents === saved.reserveCents && rules.ceilingCU === saved.ceilingCU);
   const offers=Object.values(game.slices.products.offers).filter(p=>p.companyId===game.playerCompanyId && p.status==='active');
   const paid=offers.map(p=>game.slices.products.lastUsage[p.id]).filter(u=>u?.paidAccounts);
@@ -112,14 +113,15 @@ export function AutomationPart({ game, canAct, onQueue, plans }: Omit<Props,'off
           <p className="small-note">Compare extra rent with {key==='growth'?13:key==='conservative'?4:8} weeks of projected billing from new subscribers. Paid demand comes first.</p>
           <label><input type="checkbox" checked={rent} onChange={e=>setRent(e.target.checked)}/> Use idle capacity before renting for service or profitable intake</label>
           <label><input type="checkbox" checked={release} onChange={e=>setRelease(e.target.checked)}/> Return unused rentals after {preset.wait} weeks of spare capacity</label>
-          <label><input type="checkbox" checked={protect} onChange={e=>setProtect(e.target.checked)}/> Hold new trials on offers below 98% paid service</label>
+          <label><input type="checkbox" checked={protect} onChange={e=>setProtect(e.target.checked)}/> Hold new trials on offers below the service floor</label>
+          <label>Paid service floor (%)<input type="number" min="90" max="100" value={floor} onChange={e=>setFloor(e.target.value)}/></label>
           <label><input type="checkbox" disabled={!rent||!release} checked={rent&&release&&evaluations} onChange={e=>setEvaluations(e.target.checked)}/> Temporarily assign 1 idle or rented CU to stalled evaluations. Requires rental and return rules. Paid service takes priority.</label>
           <div className="op-inputs"><label>Rental ceiling (CU)<input type="number" min="1" max="128" value={cap} onChange={e=>setCap(e.target.value)} /></label>
             <label>Cash reserve ($)<input type="number" min="0" max="10000000" value={cash} onChange={e=>setCash(e.target.value)} /></label></div>
         </fieldset>
         <ActionControl compact game={game} canAct={canAct} onQueue={onQueue} label={rules || !saved ? 'Save operating rules' : 'Disable operating rules'}
           payload={invalid || unchanged ? null : { kind:'set_operating_rules', rules }}
-          emptyReason={invalid ? 'Use 1–128 CU and a reserve up to $10 million.' : 'Change a rule to schedule an update.'}/>
+          emptyReason={invalid ? 'Use 90–100% service, 1–128 CU and a reserve up to $10 million.' : 'Change a rule to schedule an update.'}/>
       </section>
       <section><h4>Capacity decision</h4>
         {saved?.baselineCU !== undefined && <p>Rental savings vs keeping {formatUnits(saved.baselineCU)} CU since activation · <strong>{formatMoney(saved.rentSavedCents??0)}</strong> · excludes changes in sales.</p>}

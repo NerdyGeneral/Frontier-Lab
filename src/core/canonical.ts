@@ -163,3 +163,26 @@ export function rememberFor<T>(record: object, key: string, compute: () => T): T
   if (!known.has(key)) known.set(key, freezeDeep(compute()));
   return known.get(key) as T;
 }
+
+/** Materialize a private, mutable settlement graph. The simulation produces
+ * plain JSON records. Keep shared references and fall back for unusual inputs. */
+export function copySettlement<T extends object>(root:T):T{
+  const seen=new Map<object,object>();
+  function copy(value:unknown):unknown{
+    if(value===null || typeof value!=='object')return value;
+    const existing=seen.get(value);
+    if(existing)return existing;
+    const array=Array.isArray(value);
+    if(Object.getPrototypeOf(value)!==(array?Array.prototype:Object.prototype))throw NON_PLAIN_CLONE;
+    const target=(array?new Array(value.length):{}) as Record<string,unknown>;
+    seen.set(value,target);
+    const record=value as Record<string,unknown>;
+    for(const k of Object.keys(record)){
+      if(k==='__proto__')throw NON_PLAIN_CLONE;
+      target[k]=copy(record[k]);
+    }
+    return target;
+  }
+  try{return copy(root) as T;}
+  catch(err){if(err!==NON_PLAIN_CLONE)throw err;return structuredClone(root);}
+}

@@ -19,7 +19,7 @@ export function OfferComparison({ game, offer, canAct, onQueue, draft, title, pa
   const pro = game.slices.products.contracts[offer.contractId];
   const servingModel = game.slices.products.deployments[offer.deploymentId].modelId;
   const [mode, setMode] = useState<Mode>(payback ? 'model' : draft !== undefined ? 'draft' : 'reallocate');
-  const [weeks, setWeeks] = useState<Horizon>(payback ? 8 : 2);
+  const [weeks, setWeeks] = useState<Horizon>(payback ? 8 : draft?.kind==='set_product_terms'?13:2);
   const [price, setPrice] = useState(String(pro.weeklyPriceCents / 100));
   const [allowance, setAllowance] = useState(String(pro.allowance));
   const [modelId, setModelId] = useState('');
@@ -94,6 +94,7 @@ export function OfferComparison({ game, offer, canAct, onQueue, draft, title, pa
       <CommercialPricePreview kind="developer-api" current={getProductView(game, offer.id, CONTENT)} cents={change.priceCents} limit={change.allowance} />}
     {visibleStatus && <p role="status" className="small-note">{visibleStatus.text}</p>}
     {result && <>
+      <p className="ceo-option"><strong>{result.alternative.accounts-result.current.accounts>=0?'+':''}{result.alternative.accounts-result.current.accounts} customers</strong> · {formatMoney(result.alternative.profit-result.current.profit)} operating profit vs current plan over {weeks} weeks</p>
       <ForecastTable comparison={result} week={game.week} chat={offer.kind === 'basic-chat'} />
       <ActionControl game={game} canAct={canAct} onQueue={onQueue} review={{
         offerId: offer.id, weeks, projected: forecastTotals(result.alternative),

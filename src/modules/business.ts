@@ -158,7 +158,7 @@ export function quoteEnterpriseDeal(state: Readonly<GameState>, customer: Busine
   return { terms, workload, conductPremium, baseWeeklyCents, weeklyPriceCents };
 }
 
-function newContract(state: Readonly<GameState>, command: GameCommand, content: GameContent): CommercialContract {
+export function newContract(state: Readonly<GameState>, command: GameCommand, content: GameContent): CommercialContract {
   if (command.payload.kind !== 'sign_business_contract') throw new Error('Expected a business contract command.');
   const p = command.payload, customer = BUSINESS_BY_ID[p.customerId], model = state.slices.models.versions[p.modelId];
   const id = 'business:' + customer.id, previous = state.slices.products.commercialContracts?.[id];

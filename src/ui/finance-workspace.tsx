@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {CompanyRequest} from './headquarters';
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CompanyReport } from './company-report';
 import { formatMoney } from '../core/index';
 import type { GameState } from '../contracts/types';
@@ -159,7 +160,9 @@ export function CompanyFinanceWorkspace({ game, view, canAct, onQueue }: PanelPr
   const capitalTask = useStudioEntryTask() === 'raise-capital';
   const rootRef = useRef<HTMLDivElement>(null);
   // `#business/loans`, the cash-crisis banner and "Raise capital" open the page at Loans.
-  const [tab, setTab] = useScreenTab<FinanceTab>(capitalTask ? 'loans' : 'position', capitalTask);
+  const request=useContext(CompanyRequest);
+  const reports=request?.key==='business/strategy'&&request.week===game.week;
+  const [tab, setTab] = useScreenTab<FinanceTab>(capitalTask ? 'loans' : reports?'strategy':'position', capitalTask||request);
   const jump = (part: FinancePart) => { setTab(financeTabFor(part)); afterNavigation(() => scrollToPart(rootRef.current, part)); };
   useEffect(() => {
     if (!capitalTask) return;

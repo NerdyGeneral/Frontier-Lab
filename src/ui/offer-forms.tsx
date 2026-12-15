@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import type { CommandPayload, GameState, ProductFeatures, ProductKind } from '../contracts/types';
 import type { ConsumerSessionProfile } from '../contracts/wave18-sessions';
 import type { ProductWorkloadId } from '../contracts/product-workloads';
+import {OfferComparison} from './offer-comparison';
 import { CommercialPricePreview } from './commercial-price-preview';
 import { CONTENT } from '../content/catalog';
 import { DEFAULT_FEATURES, SEGMENT_BY_ID } from '../content/wave2-market';
@@ -103,6 +104,9 @@ export function TermsForm({ game, canAct, onQueue, kind, current }: PanelProps &
     : model && !problem ? { kind: 'deploy_product', productKind: kind, modelId: model.id, priceCents: cents, allowance: limit, features: { ...DEFAULT_FEATURES },
       ...({ workload, ...(offerName.trim() ? { name: offerName.trim() } : {}) }) } : null;
   const changed = !current || cents !== current.contract.weeklyPriceCents || limit !== current.contract.allowance;
+  const counter=current&&Object.values(game.slices.products.offers).filter(o=>o.companyId!==game.playerCompanyId&&o.kind===kind&&o.status==='active'&&(o.lastPriceCutWeek??-10)>game.week-4).sort((a,b)=>b.lastPriceCutWeek!-a.lastPriceCutWeek!)[0];
+  const [dismissedCut,ignoreCut]=useState('');
+  const competingPrice=counter&&game.slices.products.contracts[counter.contractId]?.weeklyPriceCents;
   const existingOffers = Object.values(game.slices.products.offers).some(item => item.companyId === game.playerCompanyId && item.retiredWeek === undefined);
   const reviewCapacity = () => {
     if (needsServing && taskActions?.openLaunchCapacity) {
@@ -110,7 +114,13 @@ export function TermsForm({ game, canAct, onQueue, kind, current }: PanelProps &
     } else taskActions?.reviewResources();
   };
   return <div className="product-terms">
-    <StudioDecisionLayout className="studio-launch-task" summaryLabel={current ? 'Price change' : 'Launch cost and requirements'} summary={<>
+    {counter&&competingPrice&&dismissedCut!==counter.id+counter.lastPriceCutWeek&&<div className="ceo-option">
+      <strong>{counter.name} cut its price to {formatMoney(competingPrice)}</strong>
+      <p>Compare the new price with your current plan before changing a bill.</p>
+      <div className="global-inline"><button type="button" onClick={()=>setPrice(String(competingPrice/100))}>Match in draft</button>
+        <button type="button" onClick={()=>taskActions?.reviewResources()}>Improve service</button>
+        <button type="button" onClick={()=>ignoreCut(counter.id+counter.lastPriceCutWeek)}>Maintain strategy</button></div></div>}
+    <StudioDecisionLayout className="studio-launch-task"  summaryLabel={current ? 'Price change' : 'Launch cost and requirements'} summary={<>
     {!current && !isApi && model && <div className="studio-journey-callout">
       <p className="small-heading">{model.name}</p>
       {report ? <p className="small-note">{EVALUATION_SUITES.find(suite => suite.id === (report.suiteId ?? 'basic-conversation-1'))?.name ?? 'Capability evaluation'} · Week {report.week} · {report.basicChatEligible ? 'Basic Chat capability requirements met' : 'Basic Chat capability requirements not met'}.</p>
@@ -122,6 +132,7 @@ export function TermsForm({ game, canAct, onQueue, kind, current }: PanelProps &
     {servingCU !== null && <p className={needsServing ? 'bottleneck' : 'small-note'}>
       <strong>Serving next week: {formatUnits(servingCU)} CU.</strong>{needsServing && ' Basic Chat needs serving compute before customers can try it.'}
     </p>}
+    {current&&changed&&payload&&<OfferComparison game={game} offer={current.product} canAct={canAct} onQueue={onQueue} draft={payload} expanded title="Forecast this price and allowance"/>}
     {isApi && <CommercialPricePreview kind="developer-api" current={current} model={model} cents={cents} limit={limit} />}
     {current && !isApi && cents !== null && cents > current.contract.weeklyPriceCents && <p className="workload-warning">Subscribers review the increase before billing. Some may leave or choose an affordable Starter plan. Signed Starter prices stay fixed.</p>}
     <ActionControl game={game} payload={payload} label={current ? 'Update price and allowance' : 'Deploy ' + productName(kind)} taskAction={!current && !isApi ? 'launch-basic-chat' : undefined} canAct={canAct} onQueue={onQueue}

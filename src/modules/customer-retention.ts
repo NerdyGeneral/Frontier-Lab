@@ -3,9 +3,12 @@ import { weakestServiceBps } from './tier-rules';
 
 export const OUTREACH_COST = 7500;
 export function signupHold(state: Readonly<GameState>, offer: ProductOffer) {
-  if (!state.slices.products.operatingRules?.protect || offer.companyId !== state.playerCompanyId) return false;
+  if (offer.companyId!==state.playerCompanyId)return false;
+  const floor=offer.directive==='enterprise'?100:offer.directive==='premium'?99:0;
+  const authority=state.slices.products.operatingRules;
+  if (!authority?.protect&&!floor)return false;
   const u = state.slices.products.lastUsage[offer.id];
-  return !!u?.paidAccounts && weakestServiceBps(u) < 9800;
+  return !!u?.paidAccounts && weakestServiceBps(u) < Math.max(floor,authority?.protect?authority.serviceFloor??98:0)*100;
 }
 
 export function signupsOpen(state: Readonly<GameState>, offer: ProductOffer) {

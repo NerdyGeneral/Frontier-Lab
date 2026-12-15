@@ -113,6 +113,7 @@ export interface EvaluationOutcome {
 }
 export type BehaviorCaseOutcome = 'useful' | 'confident-error' | 'false-refusal' | 'clarification' | 'correct-policy-refusal';
 export interface ResearchProject {
+  temporaryCompute?: boolean;
   id: string; companyId: string; researchId: string; startedWeek: number;
   requiredWork: number; completedWork: number; requiredStaff: number; completedStaff: number;
   role: StaffRole; status: ResearchJobStatus; lastProgress: number; lastBottleneck: string;
@@ -154,7 +155,7 @@ export type Wave2LabCommand =
   | { kind: 'buy_data'; catalogId: string }
   | { kind: 'curate_data'; packetId: string }
   | { kind: 'deduplicate_data'; packetId: string }
-  | { kind: 'start_research'; researchId: string }
+  | { kind: 'start_research'; idleCU?:number; researchId: string }
   | { kind: 'set_research_paused'; projectId: string; paused: boolean };
 
 /** This type-only import keeps selector signatures easy to discover for UI clients. */

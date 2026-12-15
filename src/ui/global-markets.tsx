@@ -262,6 +262,9 @@ function RegionalCustomers(p: Props) {
           <span>Trust {b.loyalty}/100</span>
         </div>
         <p>{b.outcome}</p>
+        <div className="ceo-option"><strong>{buyerPriority(r)} buyer · {b.renewals} renewals</strong>
+        <p>{buyerPriority(r)==='Residency'?'Keeps data in the region. Enable residency.':buyerPriority(r)==='Throughput'?'Wants predictable throughput. Reserve 2 CU and serve every request.':'Wants the original model throughout the term.'} A successful week earns 4 trust when matched or 2 otherwise. A missed guarantee costs 20.</p>
+        <p>{b.owner===id?b.loyalty>=50?'Eligible for an expanded renewal.':(50-b.loyalty)+' more trust needed to expand.':'Win the pilot to build trust.'} {b.breaches?'One more breach ends this agreement.':''}</p></div>
         {b.owner === id && b.promise === 'Continuity' && d?.config.fallback && (
           <p className="bottleneck">Fallback would breach model continuity. Check capacity before switching.</p>
         )}
@@ -324,6 +327,7 @@ function RegionalCustomers(p: Props) {
         )}
         <p>
           {money(offer.rate)}/week for {offer.weeks} weeks · {count(offer.volume)} requests
+          <br/>Full term · {money(offer.rate*offer.weeks)} before delivery costs. Each missed guarantee costs {money(offer.rate)} in lost fees.
         </p>
         <label className="line-control">
           Bid discount
@@ -635,9 +639,11 @@ function Launch({ p, draft, store }: { p: Props; draft?: Deployment; store: (d: 
           </p>
         )}
         <p>{t.note}</p>
+        {r==='europe'&&<a href="#opportunity/europe">Develop a model for this market <ArrowUpRight size={13} aria-hidden="true"/></a>}
         <dl className="global-costs">
           {Object.entries({
             'Entry fee': money(fee),
+            '13 weeks of fixed costs incl. entry':money(fee+cost*13),
             'Cash left after entry': money(s.slices.company.companies[id].cashCents - reservedCash(s) - fee),
             'Local rent / CU': money(terms.rent),
             Compliance: money(terms.compliance),
@@ -859,6 +865,7 @@ export function GlobalMarkets(props: StudioSectionScreenProps) {
                 </span>
               </div>
               <p>{t.note}</p>
+        {r==='europe'&&<a href="#opportunity/europe">Develop a model for this market <ArrowUpRight size={13} aria-hidden="true"/></a>}
               <dl className="global-costs">
                 {Object.entries({
                   'Potential accounts': count(t.size),

@@ -40,7 +40,7 @@ export function DiscoveriesScreen({ game, view, canAct, onQueue, requestedPanel,
   }, [requestId, requestedPanel, intent]);
   const catalogLock = getStudioPanelLock('research', getGameSectionVisibility(game, view));
   const openPanel = (panelId: string, researchId?: string) => actions?.applyResearch ? actions.applyResearch(panelId, researchId) : onOpenPanel(panelId as StudioPanelId);
-  return <StudioResearchTree game={game} canAct={canAct} onQueue={onQueue} onOpenPanel={openPanel} catalogLock={catalogLock} selection={selection} />;
+  return <StudioResearchTree initialFilter={selection || catalogLock?'all':'available'} game={game} canAct={canAct} onQueue={onQueue} onOpenPanel={openPanel} catalogLock={catalogLock} selection={selection} />;
 }
 
 export default DiscoveriesScreen;

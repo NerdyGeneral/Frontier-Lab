@@ -28,7 +28,7 @@ import {
   localUnits,
   record,
 } from './expansion-projects';
-import { award, buyerTerms, newDesk, sellable } from './expansion-commerce';
+import { award, buyerPriority, buyerTerms, newDesk, sellable } from './expansion-commerce';
 
 const clamp = (n: number, max = 100) => Math.min(max, Math.max(0, Math.round(n)));
 
@@ -373,7 +373,9 @@ export function settleExpansion(s: Readonly<GameState>, products: ProductsSlice,
           (b.promise !== 'Residency' || c.resident) &&
           (b.promise !== 'Throughput' || c.reserve >= 2);
         b.breaches = ok ? 0 : b.breaches + 1;
-        b.loyalty = clamp(b.loyalty + (ok ? 3 : -20));
+        const priority=buyerPriority(r);
+        const match=priority==='Residency'?c.resident:priority==='Throughput'?c.reserve>=2&&served>=requested:best?.model.id===b.model;
+        b.loyalty = clamp(b.loyalty + (ok ? match?4:2 : -20));
         d.customerRevenue = ok ? b.rate : 0;
         if (b.breaches >= 2) {
           b.through = w;

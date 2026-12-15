@@ -15,7 +15,9 @@ export const CONSUMER_PRICE_BENCHMARKS = (() => {
 
 /** Read existing paid/admission records. This neither predicts conversions nor
  * treats a whole-fleet CU total as a guarantee that one request can be placed. */
+import {queuedFleet} from '../modules/capacity-protection';
 export function getProductGrowthInsights(state: Readonly<GameState>, current: ReturnType<typeof getProductView>) {
+  state=queuedFleet(state);
   const product = current.product, companyId = product.companyId;
   const fleet = state.slices.compute.fleets[companyId];
   const cohorts = state.slices.markets.cohorts.filter(cohort => cohort.productId === product.id && cohort.companyId === companyId);

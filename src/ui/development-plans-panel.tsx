@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import {CompanyRequest} from './headquarters';
+import { useContext, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { Check, ClipboardCheck, Database, FlaskConical, Play } from 'lucide-react';
 import type { CapabilityDomain, CommandPayload, EvaluationSuiteId, GameState, TrainingProfile } from '../contracts/types';
 import type { DevelopmentPlan, DevelopmentPlanArchive, DevelopmentPlanSpec, DevelopmentTrainingOrder } from '../contracts/development-plans';
@@ -28,6 +29,7 @@ import { customizationOptionName, foundationTrainingReference, inheritModelDesig
 import { ModelBlueprintTools } from './model-blueprint-tools';
 import { useModelWorkspace } from './model-workspace-context';
 import type { DelegatedTrainingDraft, DevelopmentProjectDraft, ModelBlueprint } from '../persistence/model-workspace';
+import {applyModelDesignPurpose,MODEL_DESIGN_PURPOSES} from './model-design-draft';
 import { DevelopmentWorkspaceHeader, DevelopmentGoalSummary } from './development-workspace';
 import { recommendedDesignEvaluation } from '../core/model-evaluation-goal';
 import { isCapabilitySuite } from '../modules/evaluation-classification';
@@ -123,8 +125,10 @@ export function DevelopmentPlanList({ filter, ...props }: Props & { filter?: Dev
     ...visible.map(plan => ({ id: 'plan:' + plan.id, name: plan.name, detail: plan.status === 'review' ? 'Ready for your decision' : plan.status === 'cancelled' ? 'Stopped' : plan.status === 'blocked' ? 'Needs attention' : plan.status })),
     ...archive.map(plan => ({ id: 'archive:' + plan.id, name: plan.name, detail: (plan.status === 'review' ? 'Completed' : 'Stopped') + ' · Week ' + plan.endedWeek })),
   ];
-  const key = filter ?? 'all', selectedId = selectedIds[key] ?? entries[0]?.id;
-  if (selectedIds[key] === undefined && selectedId) setSelectedIds(previous => ({ ...previous, [key]: selectedId }));
+  const key = filter ?? 'all', prev = selectedIds[key];
+  const follow = prev?.replace(/^queued:/,'plan:development-').replace(/^plan:/,filter==='complete'?'archive:':'plan:');
+  const selectedId = entries.find(row=>row.id===prev || row.id===follow)?.id ?? entries[0]?.id;
+  if (prev !== selectedId && selectedId) setSelectedIds(previous => ({ ...previous, [key]: selectedId }));
   const selected = entries.find(item => item.id === selectedId);
   const selectedPlan = selected && plans.find(plan => 'plan:' + plan.id === selected.id);
   if (selectedPlan && !visited.includes(selectedPlan.id)) setVisited(previous => [...previous, selectedPlan.id]);
@@ -219,6 +223,42 @@ export function DevelopmentPlansPanel(props: Props) {
     if (workspace?.ready && restoredDraftEpoch === workspace.epoch) workspace.setDraft('delegated', JSON.parse(savedDraftText) as DelegatedTrainingDraft);
   }, [savedDraftText, workspace?.ready, workspace?.epoch, workspace?.setDraft, restoredDraftEpoch]);
   const active = unfinishedDevelopmentPlans(game);
+  const [tracked,track]=useState('');
+  const pendingPlan=game.queuedCommands.find(c=>c.companyId===owner&&c.payload.kind==='start_development_plan');
+  const followed=game.slices.models.developmentPlans?.['development-'+tracked];
+  useEffect(()=>{
+    if(pendingPlan){track(pendingPlan.id);setWorkspacePage('queue');}
+    else if(followed?.status==='review')setWorkspacePage('history');
+  },[pendingPlan?.id,followed?.status]);
+  const rivals=Object.values(game.slices.products.offers).filter(o=>o.companyId!==owner&&o.status==='active'&&o.publicModelId);
+  const rival=rivals.sort((a,b)=>(game.slices.models.versions[b.publicModelId!]?.capabilityBps.conversation??0)-(game.slices.models.versions[a.publicModelId!]?.capabilityBps.conversation??0))[0];
+  const rivalModel=rival&&game.slices.models.versions[rival.publicModelId!];
+  const opportunities=[
+    {title:'Win a document contract',purpose:'analyst',detail:'Target 55 documents and 90 reliability. Research Retrieval Systems before offering private service.'},
+    {title:'Lower serving costs',purpose:'support',detail:'Target INT8 weights and a standard context. Compare actual memory and serving costs before replacement.'},
+    ...(rivalModel?[{title:'Beat '+game.slices.company.companies[rival.companyId].name,purpose:'balanced',detail:'Beat '+rivalModel.capabilityBps.conversation/100+' conversation at '+rivalModel.reliabilityBps/100+' reliability.'}]:[]),
+    {title:'Enter Europe',purpose:'support',detail:'Build a careful model, deploy it locally and review residency before bidding.'},
+    {title:'Launch a developer API',purpose:'coding',detail:'Target 50 coding and 80 reliability. Review model rights and serving capacity.'}
+  ];
+  const request=useContext(CompanyRequest);
+  const fromOpportunity=request?.key.startsWith('opportunity/')&&request.week===game.week?request.key.slice(12):'';
+  const [target,setTarget]=useState(()=>Math.max(0,opportunities.findIndex(o=>o.title.startsWith(({margin:'Lower',leader:'Beat',europe:'Enter',api:'Launch'} as Record<string,string>)[fromOpportunity]??'Win'))));
+  const [priorRequest,remember]=useState<typeof request>(null);
+  if(request && request!==priorRequest){
+    remember(request);
+    if(fromOpportunity){
+      setWorkspacePage('plan');
+      setTarget(Math.max(0,opportunities.findIndex(o=>o.title.startsWith(({margin:'Lower',leader:'Beat',europe:'Enter',api:'Launch'} as Record<string,string>)[fromOpportunity]??'Win'))));
+    }
+  }
+  const opportunity=opportunities[target]??opportunities[0];
+  function prepareGoal(){
+    const purpose=MODEL_DESIGN_PURPOSES.find(p=>p.id===opportunity.purpose)!;
+    workspace?.setDevelopmentGoal({kind:'purpose',id:purpose.id});
+    setName(opportunity.title.slice(0,60));setImportedTraining(null);
+    const draft=applyModelDesignPurpose(getModelDesignForBase(base??CONTENT.seedModel),purpose,base);
+    setDesign(draft);setMethod('custom');setSuiteId('basic-conversation-1');
+  }
   const developmentGoal = workspace?.developmentGoal;
   const objective = useMemo(() => pinDevelopmentGoal(game, developmentGoal), [game, developmentGoal]);
   const objectiveChallenge = developmentObjectiveChallenge(objective);
@@ -264,6 +304,8 @@ export function DevelopmentPlansPanel(props: Props) {
       { id: 'plan', label: 'Plan a model' }, { id: 'queue', label: 'Work queue' }, { id: 'history', label: 'Saved results' },
     ]} />
     <div className="development-retained-page" id={workspaceId + '-panel-plan'} role="tabpanel" aria-labelledby={workspaceId + '-tab-plan'} hidden={workspacePage !== 'plan'}>
+      {fromOpportunity&&<div className="ceo-option"><strong>{opportunity.title}</strong><p>{opportunity.detail}</p>
+        <button type="button" disabled={!draftReady||!canAct} onClick={prepareGoal}>Use suggested design</button> · Replaces the draft. Review the research requirements and costs before scheduling.</div>}
       <div className="development-schedule-row">
         <div><strong>{name || 'New development plan'}</strong><p className="small-note">{preview ? <>{formatMoney(preview.totalFeeCents)} setup · {(preview.training.workCUw / 1e9).toFixed(2)} training CUw · deadline week {spec?.deadlineWeek}</> : 'Choose the design, sources and limits for this project.'}</p></div>
         <ActionControl game={game} payload={spec ? { kind: 'start_development_plan', ...spec } : null} label="Schedule development plan" canAct={canAct} onQueue={onQueue} emptyReason="Choose a model, data, budget and deadline." taskAction="development-plan" />
@@ -279,7 +321,11 @@ export function DevelopmentPlansPanel(props: Props) {
               {recipe?.kind === 'distillation' && <div className="form-grid"><label>Teacher model<select value={teacherId} disabled={!canAct} onChange={e => setTeacherId(e.target.value)}><option value="">Choose a tested teacher</option>{models.filter(model => model.id !== base?.id && (model.id === teacherId || modelAvailableForNewWork(game, owner, model.id))).map(model => <option key={model.id} value={model.id} disabled={!!archivedModelReason(game, owner, model.id)}>{model.name}{archivedModelReason(game, owner, model.id) ? ' · unavailable' : ''}</option>)}</select></label><label>Skill to distill<select value={teacherDomain} disabled={!canAct} onChange={e => setTeacherDomain(e.target.value as CapabilityDomain)}>{(['conversation', 'documents', 'coding', 'tools'] as const).map(domain => <option key={domain} value={domain}>{domain[0].toUpperCase() + domain.slice(1)}</option>)}</select></label></div>}
             </>}
           </> },
-          { id: 'goal', label: 'Objective & workbench', content: <DevelopmentWorkspaceHeader game={game} mode="delegated" canAct={canAct} onManual={editCurrentTraining} /> },
+          { id: 'goal', label: 'Objective & workbench', content: <><section className="ceo-option">
+            <label className="ceo-select">Commercial opportunity<select value={target} onChange={e=>setTarget(Number(e.target.value))}>{opportunities.map((o,i)=><option key={o.title} value={i}>{o.title}</option>)}</select></label>
+            <p>{opportunity.detail}</p><button type="button" disabled={!draftReady||!canAct} onClick={prepareGoal}>Use suggested design</button>
+            <p>Replaces the draft design and objective. Review required research, data, budget and deadline before scheduling.</p></section>
+            <DevelopmentWorkspaceHeader game={game} mode="delegated" canAct={canAct} onManual={editCurrentTraining} /></> },
           { id: 'blueprints', label: 'Saved blueprints', content: <ModelBlueprintTools training={training} suiteId={suiteId} canAct={canAct} onLoad={loadBlueprint} /> },
         ]} /> },
         { id: 'data', label: 'Data', content: importedTraining ? <><p className="small-note">The imported training design retains its exact sources. Open its design to edit them in the workbench.</p>{importedSummary}</> : <>

@@ -1,6 +1,8 @@
 'use client';
 
-import { POSITIONS, type Position } from '../contracts/strategy';
+import {useContext} from 'react';
+import {CompanyRequest} from './headquarters';
+import { DIRECTIVES, type Directive, POSITIONS, type Position } from '../contracts/strategy';
 import { promises,positionLabels } from '../modules/company-strategy';
 import { ServiceExposure } from './service-exposure';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -256,18 +258,29 @@ function OfferActivity({ game, offer }: { game: GameState; offer: ProductOffer }
 
 function ProductPromise({game,offer,canAct,onQueue}:{offer:ProductOffer}&Pick<OfferPartProps,'game'|'canAct'|'onQueue'>){
  const policy=game.slices.products.strategy,base=policy?.position??'general';
+ const [directive,manage]=useState<Directive>(offer.directive??'manual');
+ const objectives:Record<Directive,[string,Position,string]>={
+   manual:['Manual',base,'Use the normal acquisition forecast and lab service floor.'],
+   leader:['Market leader','affordability','Favor affordable pricing. Capacity automation accepts a 50% longer acquisition payback.'],
+   margin:['Profit maximizer','efficiency','Reward efficient serving. Require acquisition to pay back in half the usual time.'],
+   premium:['Premium service','capability','Reward model quality and hold trials below 99% paid fulfillment.'],
+   access:['Mass adoption','affordability','Favor affordability and allow 25% longer payback on new trials.'],
+   enterprise:['Enterprise standard','reliability','Reward reliability and hold trials after any missed paid service.']
+ };
  const [value,change]=useState<Position|'inherit'>(offer.position??'inherit');
  const choice=value==='inherit'?base:value;
  const factors=getOfferDemandBreakdown(game,offer.id)?.segments.filter(q=>q.eligible).map(q=>q.factors.find(f=>f.id==='position'))??[];
  const met=factors.filter(f=>f&&f.bps>10000).length;
- return <details className="offer-more"><summary>Product identity · {positionLabels[offer.position??base]}{!offer.position?' · company default':''}
+ return <details className="offer-more"><summary>{objectives[offer.directive??'manual'][0]} · Product identity · {positionLabels[offer.position??base]}{!offer.position?' · company default':''}
  {factors.some(Boolean)&&' · '+met+'/'+factors.length+' eligible segments match'}</summary>
- <div className="global-inline"><label>Promise <select value={value} onChange={e=>change(e.target.value as typeof value)}>
+ <div className="global-inline"><label>Product objective <select value={directive} onChange={e=>{
+   const next=e.target.value as Directive;manage(next);change(next==='manual'?'inherit':objectives[next][1]);
+ }}>{DIRECTIVES.map(k=><option value={k} key={k}>{objectives[k][0]}</option>)}</select></label><label>Promise <select value={value} onChange={e=>change(e.target.value as typeof value)}>
  <option value="inherit">Follow company · {positionLabels[base]}</option>
  {POSITIONS.map(k=><option value={k} key={k}>{positionLabels[k]}</option>)}</select></label>
- <ActionControl compact game={game} canAct={canAct} onQueue={onQueue} label="Set product identity" extraDisabled={value===(offer.position??'inherit')}
- payload={{kind:'set_market_strategy',productId:offer.id,inherit:value==='inherit',goal:policy?.goal??'growth',position:choice}}/></div>
- <p>{promises[choice]} {choice!=='general'&&'Conversion rises 8% for segments where you deliver the promise and falls 12% where you miss it.'}</p>
+ <ActionControl compact game={game} canAct={canAct} onQueue={onQueue} label="Set product identity" extraDisabled={value===(offer.position??'inherit')&&directive===(offer.directive??'manual')}
+ payload={{kind:'set_market_strategy',productId:offer.id,directive,inherit:value==='inherit',goal:policy?.goal??'growth',position:choice}}/></div>
+ <p>{objectives[directive][2]} Prices and models stay under your control.</p><p>{promises[choice]} {choice!=='general'&&'Conversion rises 8% for segments where you deliver the promise and falls 12% where you miss it.'}</p>
  </details>
 }
 function OverviewPart({ game, row, onTab, onOpenPanel, canAct, onQueue }: OfferPartProps) {
@@ -281,17 +294,22 @@ function OverviewPart({ game, row, onTab, onOpenPanel, canAct, onQueue }: OfferP
   const wanted = demand?.segments.reduce((sum, segment) => sum + (segment.eligible ? segment.shoppers : 0), 0);
   const isApi = offer.kind === 'developer-api';
   return <div className="offer-part" data-offer-part="overview">
-    {offer.status==='active'&&offer.kind!=='business-docs'&&<ProductPromise key={offer.id+offer.position} {...{game,offer,canAct,onQueue}}/>}
+    {insights.constraint&&<p className="bottleneck" role="status" data-product-growth="constraint">{insights.constraint}</p>}
+    {offer.status==='active'&&offer.kind!=='business-docs'&&<ProductPromise key={offer.id+offer.position+offer.directive} {...{game,offer,canAct,onQueue}}/>}
     <Metrics>
       <Metric label={isApi ? 'Developer accounts next week' : 'Subscribed accounts next week'}>{count(details.accounts)}</Metric>
-      <Metric label="Trials already queued">{count(details.trialAccounts)}</Metric>
-      <Metric label="Potential shoppers">{wanted === undefined ? '—' : count(wanted)}</Metric>
-      <Metric label="Spare trial slots">{spare == null ? '—' : count(spare) + (spare >= 5000 ? '+' : '')}</Metric>
       <Metric label={'Expected trials · W'+(game.week+1)}>{row.admissions ? count(row.admissions.total) : row.admissions===null?'Unavailable':'Calculating…'}</Metric>
       <Metric label={'Billed revenue' + (usage ? ' · week ' + usage.week : '')}>{usage ? formatMoney(usage.billedCents) : 'None yet'}</Metric>
       <Metric label={plans ? "Lowest plan fulfillment" : "Requests completed"}>{usage ? percent(weakestServiceBps(usage)) : 'None yet'}</Metric>
     </Metrics>
-    <p className="small-note">The next week includes queued changes, competing offers, returning customers and overflow. Spare slots assume the most likely customer mix.</p>
+    <details className="offer-more"><summary>Demand and trial capacity</summary>
+      <Metrics>
+        <Metric label="Trials already queued">{count(details.trialAccounts)}</Metric>
+        <Metric label="Potential shoppers">{wanted === undefined ? '—' : count(wanted)}</Metric>
+        <Metric label="Spare trial slots">{spare == null ? '—' : count(spare) + (spare >= 5000 ? '+' : '')}</Metric>
+      </Metrics>
+      <p className="small-note">The next week includes queued changes, competing offers, returning customers and overflow. Spare slots assume the most likely customer mix.</p>
+    </details>
     <OfferActivity game={game} offer={offer} />
     {offer.proInviteStart !== undefined && <p className="small-note">Automatic Pro invitations · Next check in Week {nextProInvite(offer.proInviteStart, game.week + 1)}</p>}
     {plans && <section className="tier-results">
@@ -325,7 +343,7 @@ function OverviewPart({ game, row, onTab, onOpenPanel, canAct, onQueue }: OfferP
         <ul>{growth.limits.map(item => <li key={item.id} data-binding={item.id === limit.id || undefined}><strong>{item.label}</strong>{item.id==='price-value' ? ' · '+count(item.trialsPerWeek??0)+' initial choices before overflow' : item.trialsPerWeek !== null ? ` · ${count(item.trialsPerWeek)} trials a week` : ''}. {item.detail}</li>)}</ul>
       </details>
     </section>}
-    {insights.constraint && <p className="bottleneck" role="status" data-product-growth="constraint">{insights.constraint}</p>}
+    <div className="hq-links"><a href="#opportunity/margin">Design a cheaper model <ArrowUpRight size={13} aria-hidden="true"/></a><a href="#opportunity/leader">Beat a rival <ArrowUpRight size={13} aria-hidden="true"/></a></div>
     {insights.priceNotice && <p className="small-note" data-product-growth="price">{insights.priceNotice}</p>}
     <p className="small-note">Serving next week: {formatUnits(details.forecastWork)} CUw requested, {formatUnits(details.memory)} MU memory; largest compatible pool {formatUnits(insights.largestPoolMemoryMU)} MU.</p>
     </div>
@@ -562,7 +580,9 @@ export function OffersScreen(props: StudioSectionScreenProps) {
   const { game, canAct, onQueue, requestedPanel, intent, requestId, onOpenPanel } = props;
   const launch = useStudioLaunchSelection();
   const application = useStudioResearchApplicationSelection();
-  const initial=props.focusOffer?{offerId:props.focusOffer,tab:'overview' as const,part:'selected' as const,candidateId:null,newKind:'basic-chat' as const}:offersRequestFor(game,requestedPanel,intent);
+  const request=useContext(CompanyRequest);
+  const pricing=request?.key==='pricing/'+props.focusOffer && request?.week===game.week;
+  const initial=props.focusOffer?{offerId:props.focusOffer,tab:pricing?'plans' as const:'overview' as const,part:'selected' as const,candidateId:null,newKind:'basic-chat' as const}:offersRequestFor(game,requestedPanel,intent);
   const [selectedId, setSelectedId] = useState<string | null>(() => initial?.offerId ?? liveOfKind(game)[0]?.id ?? null);
   const [tab, setTab] = useState<OfferTab>(initial?.tab ?? 'overview');
   const [newKind, setNewKind] = useState<PlayerProductKind>(initial?.newKind ?? 'basic-chat');

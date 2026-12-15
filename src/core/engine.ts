@@ -2,6 +2,7 @@ import { queueSupply } from '../modules/supplier-agreements';
 import { settleTransitions, recordQuarter } from '../modules/company-strategy';
 import { enterVacantMarket } from './wave2-state';
 import { advanceSiteBuilds, cancelPendingSiteStep, siteRackProgress, siteSpendingBlock } from '../modules/site-build';
+import { isRentalReturn } from '../modules/capacity-protection';
 import { planCapacity } from '../modules/operating-rules';
 import { initializeMarketOpportunities } from '../modules/market-opportunities';
 import { withCurrentStudioTrainingPayload } from '../modules/model-design';
@@ -22,7 +23,7 @@ import { emptyIndustrySlice } from '../modules/industry-state';
 import { createInitialWorld } from '../modules/world-state';
 import { CONTENT } from '../content/catalog';
 import { validateContent } from '../content/validate';
-import { adoptSlice, canonicalStateHash, cloneFrozenPlain, freezeDeep, canonicalEqual } from './canonical';
+import { copySettlement, adoptSlice, canonicalStateHash, cloneFrozenPlain, freezeDeep, canonicalEqual } from './canonical';
 import { createDefaultModules } from './foundation-modules';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
 import { isConditionalLoanPayoff, settledLoanFacts } from './finance';
@@ -127,6 +128,15 @@ function assessCommand(state: GameState, command: GameCommand, content: GameCont
   const planAdmission = developmentStageAdmission(state, command, content, availableCash, pendingDue); if (planAdmission) return rejected(planAdmission);
   if (!Object.hasOwn(state.slices.company.companies, command.companyId)) return rejected({ code: 'UNKNOWN_COMPANY', message: 'The company does not exist.' });
   const record = state.slices.company.companies[command.companyId];
+  const order=command.payload;
+  if((order.kind==='deploy_product'||order.kind==='start_research') && order.idleCU){
+    const f=state.slices.compute.fleets[command.companyId], a=f.allocation;
+    const changes=[...state.queuedCommands,...(pendingDue??[])].filter(c=>c.id!==command.id&&c.companyId===command.companyId);
+    if(changes.some(c=>isCapacityChange(c)||c.payload.kind==='allocate_compute'||c.payload.kind==='apply_studio_plan'||('idleCU' in c.payload&&c.payload.idleCU)))
+      return rejected({code:'NOT_READY',message:'Wait for the pending compute change before assigning idle capacity.'});
+    if((order.kind==='start_research'&&a.research) || f.cloudCU+f.ownedCU-a.development-a.serving-a.research < order.idleCU*RESOURCE_SCALE)
+      return rejected({code:'NOT_READY',message:'Free unassigned compute first. No active work will be moved.'});
+  }
   if (isBankrupt(record)) return rejected({ code: 'BANKRUPT', message: BANKRUPT_MESSAGE });
   // Every company, player or rival, keeps acting through a cash crisis, but only to cut
   // costs or raise cash. Unpaid bills outside a crisis mean bankruptcy, refused above.
@@ -348,7 +358,7 @@ const commandName = (command: GameCommand) => command.payload.kind.replaceAll('_
 // Static production content is shared as an immutable plain copy. Custom
 // catalogs and extension modules retain their original isolation boundary.
 let catalogView:Readonly<GameContent>|undefined;
-function runWeek(state: GameState, content: GameContent, modules: readonly DomainModule[], drop: DueCommandDrop, dropped: string[], owned: boolean): GameState {
+function runWeek(state: GameState, content: GameContent, modules: readonly DomainModule[], drop: DueCommandDrop, dropped: string[], owned: boolean, keepRentals = false): GameState {
     // Until automation, modules only see snapshots and can only replace owned slices.
     // Take one mutable copy at that boundary instead of cloning each intermediate write twice.
     const next: GameState = { ...structuredClone({ ...state, slices: undefined }), slices: { ...state.slices } };
@@ -425,6 +435,12 @@ function runWeek(state: GameState, content: GameContent, modules: readonly Domai
         const due = next.queuedCommands.filter(c => c.issuedForWeek <= next.week).sort((a, b) => stopPriority(a) - stopPriority(b)); next.queuedCommands = next.queuedCommands.filter(c => c.issuedForWeek > next.week);
         for (const [index, command] of due.entries()) {
           if (Object.hasOwn(next.commandReceipts, command.id)) continue;
+          if (keepRentals && isRentalReturn(state,command)) {
+            const message='Kept existing rentals. Returning them would have reduced service or interrupted work.';
+            receipt(next,failedCommandReceipt(command,next.week,message));
+            event(next,'command',message);
+            continue;
+          }
           if (drop === 'all' || drop === 'player' && command.companyId === next.playerCompanyId) {
             // Recovery pass: the week could not finish with these changes applied.
             receipt(next, failedCommandReceipt(command, next.week));
@@ -465,6 +481,15 @@ function runWeek(state: GameState, content: GameContent, modules: readonly Domai
               collectResourceResult(resources, owner, result, 'closed', candidate, content);
               applyResult(candidate, owner, result, facts, true, true, owned);
             }
+            // Couple the idle allocation to successful admission of this exact job.
+            // A withdrawn or failed order never leaves a separate allocation behind.
+            const p=command.payload;
+            if((p.kind==='deploy_product'||p.kind==='start_research') && p.idleCU){
+              const compute=candidate.slices.compute, id=command.companyId, f=compute.fleets[id];
+              const a={...f.allocation}, bucket=p.kind==='deploy_product'?'serving':'research';
+              a[bucket]+=p.idleCU*RESOURCE_SCALE;
+              candidate.slices.compute={...compute,fleets:{...compute.fleets,[id]:{...f,allocation:a}}};
+            }
             next.slices = candidate.slices; next.journal = candidate.journal; next.scheduled = candidate.scheduled; next.nextId = candidate.nextId;
             for (const action of assessment.evaluationBatch ?? []) receipt(next, { id: action.command.id, week: next.week, status: 'accepted' });
             receipt(next, { id: command.id, week: next.week, status: 'accepted' });
@@ -481,7 +506,18 @@ function runWeek(state: GameState, content: GameContent, modules: readonly Domai
         if (settled !== facts) facts.splice(0, facts.length, ...settled);
       }
     }
-    next.slices = structuredClone(next.slices);
+    next.slices = owned ? copySettlement(next.slices) : structuredClone(next.slices);
+    for(const job of Object.values(next.slices.research.projects)){
+      if(!job.temporaryCompute) continue;
+      const a=next.slices.compute.fleets[job.companyId].allocation;
+      const override=state.queuedCommands.some(c=>c.companyId===job.companyId && c.issuedForWeek<=next.week && next.commandReceipts[c.id]?.status==='accepted' &&
+        (c.payload.kind==='allocate_compute'||(c.payload.kind==='apply_studio_plan'&&!c.id.startsWith('capacity-rule-')&&c.payload.commands.some(x=>x.kind==='allocate_compute'))));
+      if(override || a.research!==RESOURCE_SCALE) delete job.temporaryCompute;
+      else if(job.status==='complete'||job.status==='cancelled'){
+        a.research=0; delete job.temporaryCompute;
+        event(next,'project','Returned 1 temporary research CU to idle capacity.');
+      }
+    }
     try { advanceDevelopmentPlans(next, content, command => assessCommand(next, command, content, modules), message => event(next, 'project', message)); }
     catch (error) { throw failedIn(error, 'development-plans', 'commit'); }
     try { advanceSlotAutomation(next, content, command => assessCommand(next, command, content, modules)); }
@@ -526,7 +562,18 @@ export function advanceWeek(state: GameState, content: GameContent = CONTENT, cu
     for (const drop of passes) {
       const dropped: string[] = [];
       try {
-        const next = runWeek(state, content, modules, drop, dropped, owned);
+        let next = runWeek(state, content, modules, drop, dropped, owned);
+        // A newly ordered workload, a site delay or an older save can invalidate a
+        // planned return. Settle both candidates privately before publishing either.
+        if (drop==='none' && due.some(c=>isRentalReturn(state,c) && next.commandReceipts[c.id]?.status==='accepted')) {
+          const fleet = next.slices.compute.fleets[next.playerCompanyId];
+          const missed = fleet.lastGrants.filter(g=>g.grantedWork<g.requestedWork);
+          if(missed.length){
+            const held = runWeek(state,content,modules,drop,[],owned,true);
+            const baseline=held.slices.compute.fleets[held.playerCompanyId].lastGrants;
+            if(missed.some(g=>baseline.some(b=>b.requestId===g.requestId && b.grantedWork>g.grantedWork))) next=held;
+          }
+        }
         return drop === 'none' ? { state: next, accepted: true } : { state: next, accepted: true, recovered: { cancelledCommandIds: dropped, cause: reason(failure) } };
       } catch (error) { failure ??= error; }
     }

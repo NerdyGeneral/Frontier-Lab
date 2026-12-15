@@ -8,6 +8,7 @@ export const PRESETS = {
 export interface OperatingRules {
   preset?: keyof typeof PRESETS;
   evaluations?:boolean;
+  serviceFloor?:number;
   rent: boolean;
   release: boolean;
   protect: boolean;
@@ -33,11 +34,11 @@ export type OperationsCommand =
   | { kind: 'win_back'; productId: string };
 
 export function validRuleCommand(rules: OperatingRules){
- return validRules(rules)&&Object.keys(rules).every(k=>['preset','rent','release','protect','ceilingCU','reserveCents','evaluations'].includes(k))
+ return validRules(rules)&&Object.keys(rules).every(k=>['preset','rent','release','protect','ceilingCU','reserveCents','evaluations','serviceFloor'].includes(k))
    &&(!rules.evaluations||rules.rent&&rules.release);
 }
 export function validRules(rules: OperatingRules) {
-  return !!rules && (!Object.hasOwn(rules,'evaluations')||typeof rules.evaluations==='boolean') && (!Object.hasOwn(rules,'preset') || typeof rules.preset==='string' && Object.hasOwn(PRESETS,rules.preset)) && ['rent','release','protect'].every(key => typeof rules[key as keyof OperatingRules] === 'boolean')
+  return !!rules && (rules.serviceFloor===undefined || Number.isInteger(rules.serviceFloor) && rules.serviceFloor>=90 && rules.serviceFloor<=100) && (!Object.hasOwn(rules,'evaluations')||typeof rules.evaluations==='boolean') && (!Object.hasOwn(rules,'preset') || typeof rules.preset==='string' && Object.hasOwn(PRESETS,rules.preset)) && ['rent','release','protect'].every(key => typeof rules[key as keyof OperatingRules] === 'boolean')
     && (rules.rent || rules.release || rules.protect)
     && Number.isSafeInteger(rules.ceilingCU) && rules.ceilingCU >= 1 && rules.ceilingCU <= 128
     && Number.isSafeInteger(rules.reserveCents) && rules.reserveCents >= 0 && rules.reserveCents <= 1_000_000_000;

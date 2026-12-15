@@ -109,7 +109,7 @@ export function SitesRegionMap({ summaries, overlay, region, lawOpen, onOverlay,
  * Orders configured in place.
  * ------------------------------------------------------------------------- */
 
-export interface SiteDraft { siteClass: SiteClassId; hardwareId: string; racks: number; includeMaterials: boolean; autoBuild?: boolean; reserve?: string }
+export interface SiteDraft { siteClass: SiteClassId; hardwareId: string; racks: number; includeMaterials: boolean; autoBuild?: boolean; reserve?: string; targetCU?: string }
 export const DEFAULT_SITE_DRAFT: SiteDraft = { siteClass: 'standard', hardwareId: 'general', racks: 1, includeMaterials: true };
 
 /** The order a site draft makes in a region. The first data center has no region (it opens at home). */
@@ -125,6 +125,7 @@ export function siteOrderPayload(region: WorldRegionId, draft: SiteDraft, firstS
 export function SiteOrderForm({ game, canAct, onQueue, region, draft, onDraft, firstSite }: ActionProps & {
   region: WorldRegionId; draft: SiteDraft; onDraft: (draft: SiteDraft) => void; firstSite: boolean;
 }) {
+  const requested=draft.targetCU??'';
   const campusReady = !firstSite && hasResearch(game, game.playerCompanyId, 'IND9');
   const siteClass = campusReady ? draft.siteClass : 'standard';
   const terms = siteClassDefinition(siteClass);
@@ -136,6 +137,9 @@ export function SiteOrderForm({ game, canAct, onQueue, region, draft, onDraft, f
     <p className="small-note">Your first data center opens in {regionName(HOME_REGION)}. Once it is operational you can build in any region.</p>
   </div>;
   const forecast = getRegionalFacilityForecast(game, firstSite ? undefined : region, draft.hardwareId, racks, CONTENT, siteClass, draft.includeMaterials);
+  const requestedCU=Number(requested);
+  const targetRacks=Number.isFinite(requestedCU)&&requestedCU>0?Array.from({length:maxRacks},(_,i)=>i+1).find(n=>
+    getRegionalFacilityForecast(game,firstSite?undefined:region,draft.hardwareId,n,CONTENT,siteClass,draft.includeMaterials).usableCU>=requestedCU*RESOURCE_SCALE):undefined;
   const set = (patch: Partial<SiteDraft>) => onDraft({ ...draft, ...patch });
   return <div className="sites-order" id="sites-build-form">
     <h4>{firstSite ? 'Build your first data center' : 'Build a site here'}</h4>
@@ -155,6 +159,10 @@ export function SiteOrderForm({ game, canAct, onQueue, region, draft, onDraft, f
       <div className="site-auto">
         <label className="site-auto-check"><input type="checkbox" checked={!!draft.autoBuild} disabled={!canAct} onChange={event=>set({ autoBuild:event.target.checked, racks:event.target.checked?racks:Math.max(racks,1) })}/>Auto-complete site and install racks</label>
         {draft.autoBuild && <div className="site-auto-form">
+          <div className="industry-form-row"><label>Target usable CU<input type="number" min="1" placeholder="Optional" value={requested} disabled={!canAct} onChange={e=>set({targetCU:e.target.value})}/></label>
+            <button type="button" disabled={!canAct||!targetRacks||targetRacks===racks} onClick={()=>targetRacks&&set({racks:targetRacks})}>{targetRacks?'Use '+targetRacks+' rack'+(targetRacks===1?'':'s'):'Size this site'}</button>
+          </div>
+          {requested && !targetRacks && <p className="bottleneck">Target unavailable. Check power, cooling and site limits. The planned rack count is unchanged.</p>}
           <div className="industry-form-row"><ReserveField value={draft.reserve ?? defaultReserve} disabled={!canAct} onChange={reserve=>set({reserve})}/></div>
           <BuildEstimate hardwareId={draft.hardwareId} count={racks} remaining={forecast.materialsPlan?.netCents ?? forecast.constructionCents}/>
           <p className="small-note">Uses available Operations staff. Choose Construction only under Planned racks to skip hardware.</p>
@@ -226,7 +234,7 @@ function RegionDetail(props: ActionProps & {
   const sites = infrastructure.facilities.filter(site => summary.siteIds.includes(site.id));
   const active = sites.filter(site => site.status === 'active');
   const fabs = Object.values(game.slices.industry.fabs).filter(fab => fab.companyId === game.playerCompanyId && summary.siteIds.includes(fab.siteId));
-  const newSite = getRegionalSiteTerms(CONTENT.infrastructure, summary.id);
+  const newSite = getRegionalSiteTerms(CONTENT.infrastructure, firstSite && summary.id===HOME_REGION ? undefined : summary.id);
   const pools = infrastructure.pools.filter(pool => pool.ownership === 'owned' && summary.siteIds.includes(pool.location) && pool.bottleneck);
   const energy = getIndustryEnergyView(game);
   const jurisdiction = WORLD_REGION_JURISDICTIONS[summary.id];

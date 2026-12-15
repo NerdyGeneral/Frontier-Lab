@@ -66,7 +66,7 @@ function retainedUi(lab: NaturalBusinessCampaign) {
       if (!Object.is(next, owner.slots[index])) { owner.slots[index] = next; owner.changed = true; }
     }];
   }
-  const hooks = { ...React, useState,
+  const hooks = { ...React, useState, useContext: () => null,
     useMemo: (read: () => unknown) => read(),
     useRef: (initial: unknown) => useState(() => ({ current: initial }))[0],
     useId: () => useState(() => 'evidence-ui-' + frames.size + '-' + frame().index)[0],

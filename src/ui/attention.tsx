@@ -1,12 +1,12 @@
 'use client';
-import { useMemo,useRef,useState,useEffect } from 'react';
+import { useRef,useState,useEffect } from 'react';
 import { Bell, ChevronRight } from 'lucide-react';
-import { needsAttention } from '../modules/attention';
+import type { Attention } from '../modules/attention';
 import type { GameState } from '../contracts/types';
 import type { StudioPanelId } from '../core/studio-tasks';
 
-export function AttentionPanel({game,disabled,onOpen}:{game:GameState;disabled:boolean;onOpen:(p:StudioPanelId,item:ReturnType<typeof needsAttention>[number])=>void}){
-  const items=useMemo(()=>needsAttention(game),[game]);
+export function AttentionPanel({game,disabled,onOpen,items}:{game:GameState;items:Attention[];disabled:boolean;onOpen:(p:StudioPanelId,item:Attention)=>void}){
+
   const [open,toggle]=useState(false);
   const host=useRef<HTMLDivElement>(null);
   useEffect(()=>{

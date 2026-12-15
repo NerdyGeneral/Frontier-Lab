@@ -328,3 +328,19 @@ test('site automation uses the selected region, rack type, count and cash reserv
   });
   assert.match(text(html(form)), /3 new racks/);
 });
+
+test('sizing a site keeps the rack order unchanged until the suggestion is accepted', () => {
+  const game = supplied();
+  let draft: SiteDraft = {...DEFAULT_SITE_DRAFT, autoBuild:true, racks:3};
+  const render = () => SiteOrderForm({game, canAct:true, onQueue:noAction, region:'europe', draft, onDraft:d=>{draft=d;}, firstSite:false});
+  const enter = (value:string) => invoke(find(render(), item=>item.props.placeholder==='Optional').props.onChange,{target:{value}});
+  enter('999999');
+  assert.match(text(html(render())), /Target unavailable/);
+  enter('1');
+  assert.equal(draft.racks,3);
+  invoke(find(render(),item=>name(item)==='button'&&item.props.children==='Use 1 rack').props.onClick);
+  assert.equal(draft.racks,1);
+  assert.equal(draft.targetCU,'1');
+  const order = action(render(),'Reserve & auto-build').props.payload;
+  assert.deepEqual(order,{kind:'start_facility',region:'europe',includeMaterials:true,autoBuild:{hardwareId:'general',target:1,reserveCents:500000}});
+});

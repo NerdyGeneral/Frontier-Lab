@@ -13,7 +13,10 @@ import { WORLD_DECISION_RULES, worldLawStartGuard } from './world-decision-rules
 import { getStudioView } from './studio';
 import { getStudioJourney } from './studio-journey';
 
+import {weakestServiceBps} from '../modules/tier-rules';
 export interface DecisionClockPolicy {
+  mode?:'decision'|'project'|'quarter'|'managed';
+  projectId?:string;
   cashReserveCents: number;
   maxWeeks: number;
   projects: boolean;
@@ -56,6 +59,8 @@ function newlyCompleted(before: Record<string, Work>, after: Record<string, Work
 export function decisionStartGuard(state: GameState, policy: DecisionClockPolicy, content: GameContent = CONTENT): DecisionStop | null {
   const cash = decisionCashGuard(state, policy, content);
   if (cash) return cash;
+  const authority=managementLimit(state,policy);
+  if(authority)return authority;
   const blocked = Object.values(state.slices.models.developmentPlans ?? {}).find(p => p.status === 'blocked');
   if (blocked) return { reason: `${blocked.name}: ${blocked.message}`, target: '#development-plans' };
   const due = policy.deadlines && deadlineEntries(state).find(p => p.week <= state.week + 1);
@@ -242,7 +247,7 @@ export const CORE_DECISION_STOP_RULES: readonly DecisionStopRule[] = [
     const oldWindow = getMarketOpportunityView(before), nextWindow = getMarketOpportunityView(state);
     return (nextWindow.active && nextWindow.active.instanceId !== oldWindow.active?.instanceId)
       || (nextWindow.upcoming && nextWindow.upcoming.instanceId !== oldWindow.upcoming?.instanceId)
-      ? { reason: 'A market opportunity changed. Review its timing and customer demand.', target: '#market' } : null;
+      ? { reason: describeWindow(nextWindow.active ?? nextWindow.upcoming!), target: '#market' } : null;
   } },
   { id: 'commission-window', order: 1900, policy: 'opportunities', check: state => state.week % 12 === 0 && playerCompany(state).earnedRevenueCents > 0
     ? { reason: 'The next customer commission window is ready to plan. Review the new offers.', target: '#customer-briefs' } : null },
@@ -264,15 +269,76 @@ export function assembleDecisionStopRules(...groups: readonly (readonly Decision
 /** Every stop rule, in evaluation order. Add a system's rules here as another argument. */
 export const DECISION_STOP_RULES: readonly DecisionStopRule[] = assembleDecisionStopRules(CORE_DECISION_STOP_RULES, EXPANSION_DECISION_RULES, RESEARCH_ERA_DECISION_RULES, INDUSTRY_DECISION_RULES, WORLD_DECISION_RULES);
 
+/** A delegated plan keeps its identity while work moves between the individual
+ * data, training and evaluation jobs, including the week before the first job. */
+export function decisionProjects(state:GameState, content:GameContent=CONTENT){
+  const id=state.playerCompanyId;
+  const plans=Object.values(state.slices.models.developmentPlans??{})
+    .filter(p=>p.companyId===id && p.status==='running')
+    .map(p=>({id:p.id,title:p.name+' · Entire plan'}));
+  for(const c of state.queuedCommands){
+    if(c.companyId===id && c.payload.kind==='start_development_plan')
+      plans.push({id:'development-'+c.id,title:c.payload.name+' · Entire plan'});
+  }
+  return [...plans,...getStudioView(state,content).projects.filter(p=>p.status!=='complete'&&!p.cancelledWeek&&p.queuePhase!=='paused')];
+}
+
 /** Observe committed engine transitions only. This never skips work, issues a
  * command, invents evidence, or simulates a different outcome from Next week. */
 export function nextDecisionStop(before: GameState, after: GameState, policy: DecisionClockPolicy, startedWeek: number,
   content: GameContent = CONTENT, rules: readonly DecisionStopRule[] = DECISION_STOP_RULES): DecisionStop | null {
   const context: DecisionStopContext = { before, startedWeek };
+  const targeted=policy.mode && policy.mode!=='decision';
+  const limit=managementLimit(after,policy);
+  if(limit)return limit;
   for (const rule of rules) {
+    if (targeted && ['opportunities','projects','research'].includes(rule.policy)) continue;
     if (rule.policy !== 'always' && !policy[rule.policy]) continue;
+    if (targeted && rule.id==='run-duration') continue;
     const stop = rule.check(after, content, policy, context);
     if (stop) return stop;
   }
+  if(policy.mode==='quarter' && after.week%13===0){
+    const q=after.slices.products.strategy?.history[0];
+    return {reason:'Quarter closed in Week '+after.week+(q?' · '+q.paid+' subscribers · '+(q.earned?'objective met':'review progress'):'')+'.',target:'#business/strategy'};
+  }
+  if(policy.mode==='project' && policy.projectId?.startsWith('development-')){
+    const plan=after.slices.models.developmentPlans?.[policy.projectId];
+    if(plan?.status!=='running')return {
+      reason:plan?plan.name+' · '+plan.message:'The delegated plan could not start. Review its order and limits.',
+      target:'#development-plans'
+    };
+  } else if(policy.mode==='project'){
+    const job=getStudioView(after,content).projects.find(p=>p.id===policy.projectId);
+    if(!job||job.status==='complete'||job.status==='blocked'||job.status==='waiting')
+      return {reason:job?job.title+' · '+job.status+'. '+(job.bottleneck||job.detail):'Selected project has left the active queue.',target:'#lab-projects'};
+  }
+  if (targeted) {
+    const duration=rules.find(rule=>rule.id==='run-duration');
+    if (duration) return duration.check(after,content,policy,context);
+  }
   return null;
+}
+
+function describeWindow(w:NonNullable<ReturnType<typeof getMarketOpportunityView>['active']>){
+  return w.name+' · Weeks '+w.startsWeek+'–'+w.endsWeek+' · '+Math.round(w.demandMultiplierBps/100-100)+'% more shopping demand. Review capacity.';
+}
+function managementLimit(s:GameState,p:DecisionClockPolicy):DecisionStop|null{
+  if(!p.mode || p.mode==='decision')return null;
+  const rules=s.slices.products.operatingRules;
+  if(p.mode==='managed' && !rules)return {reason:'Set capacity rules and a cash reserve before starting managed operation.',target:'#capacity'};
+  if(rules && /ceiling reached|rental ceiling|reserve protects|cash reserve protected/i.test(rules.note))return {reason:rules.note,target:'#capacity'};
+  const floor=rules?.serviceFloor??95;
+  for (const u of Object.values(s.slices.products.lastUsage)){
+    const o=s.slices.products.offers[u.productId];
+    if(o?.companyId===s.playerCompanyId && o.status==='active' && u.week===s.week && u.paidAccounts && weakestServiceBps(u)<floor*100)
+      return {reason:o.name+' fell below '+floor+'% paid service. Review capacity before continuing.',target:'#capacity'};
+  }
+  return null;
+}
+export function runPolicy(s:GameState,p:DecisionClockPolicy):DecisionClockPolicy{
+  if(!p.mode||p.mode==='decision')return p;
+  return {...p,service:true,deadlines:true,incidents:true,world:true,
+    cashReserveCents:Math.max(p.cashReserveCents,s.slices.products.operatingRules?.reserveCents??0),
+    maxWeeks:p.mode==='quarter'?13-s.week%13:p.maxWeeks};
 }

@@ -52,6 +52,8 @@ function discoveryStaff(state: Readonly<GameState>, companyId: string, researchI
     source, beforeDiscount };
 }
 export function getResearchView(state: Readonly<GameState>, companyId: string, content: GameContent = CONTENT): ResearchViewItem[] {
+  const names=new Map(content.research.map(row=>[row.id,row.name]));
+  const completed=new Set(completedFor(state,companyId));
   const discountedProjects = new Set(Object.values(state.slices.research.experiments).map(experiment => experiment.discount?.projectId));
   const projects = new Map(Object.values(state.slices.research.projects).filter(project => project.companyId === companyId && project.status !== 'cancelled').map(project => [project.researchId, project]));
   const nextWeek = state.week + 1;
@@ -59,11 +61,11 @@ export function getResearchView(state: Readonly<GameState>, companyId: string, c
   return content.research.map(definition => {
     const project = projects.get(definition.id) ?? null;
     const technology = isTechnologyDefinition(definition) ? definition : undefined;
-    const missingPrerequisites = definition.requires.filter(id => !hasResearch(state, companyId, id));
+    const missingPrerequisites = definition.requires.filter(id => !completed.has(id));
     const evidenceGate = researchEvidenceGate(state, companyId, definition.id, content);
     if (evidenceGate) missingPrerequisites.push(evidenceGate);
     const available = definition.implemented;
-    const status: ResearchViewItem['status'] = hasResearch(state, companyId, definition.id) ? 'complete'
+    const status: ResearchViewItem['status'] = completed.has(definition.id) ? 'complete'
       : project?.status === 'complete' ? 'pending' : project && isOpenResearchJob(project.status) ? project.status : (!available || missingPrerequisites.length ? 'locked' : 'available');
     const progressBps = project ? Math.min(10000, mulDiv(project.completedWork, 5000, project.requiredWork) + mulDiv(project.completedStaff, 5000, project.requiredStaff)) : 0;
     const baseStaff = toUnits(definition.staffWeeks);
@@ -74,7 +76,7 @@ export function getResearchView(state: Readonly<GameState>, companyId: string, c
       ...(definition.parentId ? { parentId: definition.parentId } : {}),
       era: researchEraOf(definition), lane: researchLaneOf(definition), track: technology?.track ?? null,
       ...(technology?.evidence ? { evidence: technology.evidence } : {}), ...(technology?.trial ? { trial: technology.trial } : {}),
-      implemented: available, status, prerequisiteNames: definition.requires.map(id => content.research.find(item => item.id === id)?.name ?? id),
+      implemented: available, status, prerequisiteNames: definition.requires.map(id => names.get(id) ?? id),
       missingPrerequisites, feeCents: definition.feeCents, requiredWork: definition.workCUw,
       requiredStaff, role: definition.role, progressBps, project,
     };
@@ -230,7 +232,7 @@ export function createResearchModule(content: GameContent): DomainModule {
         const { requiredStaff, source, beforeDiscount } = discoveryStaff(state, command.companyId, definition.id, baseStaff, state.week, staffFactorBps);
         const qualification = qualifyResearchGate(state, command.companyId, definition.id, content);
         const project: ResearchProject = {
-          id: 'research-' + command.id, companyId: command.companyId, researchId: definition.id,
+          id: 'research-' + command.id, ...(p.idleCU?{temporaryCompute:true}:{}), companyId: command.companyId, researchId: definition.id,
           startedWeek: state.week, requiredWork: definition.workCUw, completedWork: 0,
           requiredStaff, completedStaff: 0, role: definition.role,
           status: 'running', lastProgress: 0, lastBottleneck: 'Waiting for research compute and relevant staff.', feeCents: definition.feeCents,

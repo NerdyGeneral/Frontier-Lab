@@ -175,6 +175,7 @@ export function StudioStaffingForm({ game, view, canAct, onQueue, draft, onChang
   const hireDefinition = CONTENT.staff.find(role => role.id === draft.hireRole)!;
   const hireTeam = getEmployeeTeamSpecialty(game, { companyId: game.playerCompanyId, role: draft.hireRole });
   const hireProfile = teamOutput(getStaffPointProfile(draft.hireRole), hireTeam);
+  const [salaryLimit,limitSalary]=useState('');
   const hirePay = teamSalary(hireDefinition.weeklyCents, hireTeam);
   const effectiveWeek = game.week + 1;
   const readyWeek = effectiveWeek + hireDefinition.onboardingWeeks;
@@ -196,7 +197,9 @@ export function StudioStaffingForm({ game, view, canAct, onQueue, draft, onChang
       <p>{hireDefinition.onboardingWeeks} onboarding weeks. Salary begins during onboarding.</p>
     </div>
     {!hireEligible(hireDefinition) && <p className="studio-journey-warning" role="status">Start Chip feasibility research before recruiting this specialist. Your role selection will stay here.</p>}
-    <ActionControl game={game} payload={{ kind: 'hire_staff', role: draft.hireRole }} label="Hire employee" taskAction="hire-staff" canAct={canAct} onQueue={onQueue} />
+    <label className="ceo-select">Maximum weekly salary ($)<input type="number" min="0" placeholder="No limit" value={salaryLimit} onChange={e=>limitSalary(e.target.value)}/></label>
+    {salaryLimit!==''&&hirePay>Number(salaryLimit)*100&&<p className="bottleneck">This role exceeds your limit. Choose another specialty or adjust the budget.</p>}
+    <ActionControl extraDisabled={salaryLimit!==''&&hirePay>Number(salaryLimit)*100} game={game} payload={{ kind: 'hire_staff', role: draft.hireRole }} label="Hire employee" taskAction="hire-staff" canAct={canAct} onQueue={onQueue} />
     <p className="small-note">New hires generate their full weekly output automatically after onboarding. Their points are shared across active projects in each category.</p>
   </>;
   const granted = view.workforce.granted;

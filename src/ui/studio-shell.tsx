@@ -1,6 +1,8 @@
 'use client';
 
-import { needsAttention, type Attention } from '../modules/attention';
+import {CompanyRequest,Performance,WorkProgress,OfficeActivity,MilestoneNews} from './headquarters';
+import { LaunchReview } from './launch-review';
+import { needsAttention, released, type Attention } from '../modules/attention';
 import { StudioDirection } from './studio-direction';
 import { AttentionPanel } from './attention';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -133,14 +135,23 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   usePanelPrefetch();
   const studio = useMemo(() => getStudioView(game, CONTENT), [game]);
   const resultEntries = useMemo(() => selectStudioResults(game), [game]);
-  const resultAttention = useMemo(() => {
+  const extraIssues = useMemo(() => {
     const issues: StudioAttention[] = [];
     if (saveKind === 'failed') issues.push({ key: 'save:failed', title: 'Save needs attention', detail: saveMessage, tone: 'warning', action: { label: 'Open save and recovery', target: { kind: 'save' } } });
     if (!isController && results?.ready) issues.push({ key: 'session:observer', title: 'Another tab controls this lab', detail: 'You can look around, but another tab is running the lab. Open Save to take control here.', tone: 'info', action: { label: 'Open session controls', target: { kind: 'save' } } });
     return selectStudioAttention(game, studio.projects, issues);
   }, [game, studio.projects, saveKind, saveMessage, isController, results?.ready]);
-  const priorities = needsAttention(game).slice(0,3);
-  const developmentPlan = useMemo(() => activeDevelopmentPlan(game) ?? Object.values(game.slices.models.developmentPlans ?? {}).filter(plan => plan.status === 'review').at(-1), [game]);
+  const [companyRequest,routeCompany]=useState<{key:string;week:number}|null>(null);
+  const [releaseId,setReleaseId]=useState('');
+  const releaseReport=game.slices.models.reports[releaseId];
+  const decisions=needsAttention(game);
+  const supplemental=extraIssues.filter(issue=>!decisions.some(d=>d.detail===issue.detail||d.job&&issue.key==='project:'+d.job||issue.key.startsWith('development:')&&d.report));
+  const combined:Attention[]=[...decisions,...supplemental.map(i=>({priority:i.tone==='warning'?2:3,title:i.title,detail:i.detail,panel:'lab-projects' as const}))].sort((a,b)=>a.priority-b.priority);
+  const priorities = combined.slice(0,3);
+  const resultAttention=combined.map((item,i):StudioAttention=>supplemental.find(a=>a.title===item.title&&a.detail===item.detail)??{
+    key:'issue:'+i,title:item.title,detail:item.detail,tone:item.priority<=2?'warning':'info',action:{label:'Review',target:{kind:'attention',item}}
+  });
+  const developmentPlan = useMemo(() => activeDevelopmentPlan(game) ?? Object.values(game.slices.models.developmentPlans ?? {}).filter(plan => plan.companyId===game.playerCompanyId && plan.status === 'review' && !released(game,plan.modelId)).at(-1), [game]);
   const brief = useMemo(() => getCustomerBriefSpotlight(game), [game]);
   const gameView = useMemo(() => getGameView(game, CONTENT), [game]);
   const sections = useMemo(() => getGameSectionVisibility(game, gameView), [game, gameView]);
@@ -692,6 +703,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
 
   function followResult(target: StudioResultTarget) {
     if (busy || forceSaveOpen || inFlight.current) return;
+    if(target.kind==='attention'){closeResults();resolveAttention(target.item);return;}
     if (target.kind === 'intent') {
       const resolved = resolveStudioIntent(game, target.intent);
       if (!resolved.ok) { setResultActionError(resolved.reason); return; }
@@ -982,7 +994,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
       case 'continue-training': continueTraining(action.baseModelId); break;
       case 'evaluate': openTask('evaluate-model', { kind: 'model', modelId: action.modelId }); break;
       case 'report': openEntity({ kind: 'report', reportId: action.reportId }); break;
-      case 'launch': launchBasicChat(action.modelId, action.reportId); break;
+      case 'launch': if(action.reportId)setReleaseId(action.reportId);else launchBasicChat(action.modelId); break;
       case 'project': {
         const project = studio.projects.find(item => item.id === action.projectId);
         if (project) inspectProject(project);
@@ -1090,13 +1102,20 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   }
 
   function resolveAttention(item:Attention){
+    const issue=supplemental.find(a=>a.title===item.title&&a.detail===item.detail);
+    if(issue?.action){followResult(issue.action.target);return;}
+    if(item.command){openPanel('capacity');return;}
+    if(item.report){setReleaseId(item.report);return;}
     if(item.site){openNavigationIntent({kind:'industry-site',siteId:item.site});return;}
     if(item.incident){openNavigationIntent({kind:'incident',incidentId:item.incident});return;}
     const job=item.job&&studio.projects.find(p=>p.id===item.job);
     if(job){inspectProject(job);setScreen('projects');setProjectTab('work');setQueueView('queued');return;}
     if(item.region){openMarkets(item.region,item.marketView);return;}
     openPanel(item.panel);
-    if(item.offer)setSectionRequest(r=>({...r,focusOffer:item.offer}));
+    if(item.offer){
+      if(item.title.includes(' pricing'))routeCompany({key:'pricing/'+item.offer,week:game.week});
+      setSectionRequest(r=>({...r,focusOffer:item.offer}));
+    }
   }
 
   function inspectProject(project: StudioProject) {
@@ -1118,6 +1137,13 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     const anchor = event.target.closest<HTMLAnchorElement>('a[href^="#"]');
     if (!anchor) return;
     const id = anchor.getAttribute('href')?.slice(1) ?? '';
+    if(id==='business/strategy'||id.startsWith('opportunity/')){
+      event.preventDefault();
+      routeCompany({key:id,week:game.week});
+      if(id==='business/strategy')openPanel('business');
+      else openTask('development-plan');
+      return;
+    }
     const target = resolveStudioHash(id);
     if(target?.marketRegion){event.preventDefault();openMarkets(target.marketRegion);return;}
     if (target?.intent) { event.preventDefault(); openNavigationIntent(target.intent); return; }
@@ -1211,7 +1237,12 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   </article>;
   const queueCard = (row: StudioQueueRow) => projectCard(row.project, false, row);
 
-  return <StudioWorkbenchProvider value={workbenchVisibility}><StudioCommandFlowProvider value={mode === 'studio' ? commandFlow : null}><main id="lab" ref={shellRef} className={'lab-shell ' + (mode === 'studio' ? 'studio-mode' : 'classic-mode') + (reducedMotion ? ' reduced-motion' : '')} data-studio-panel={panel ?? ''} data-studio-section-screen={sectionScreenId} data-screen={screen} data-project-tab={projectTab} data-task-modal={surfaceModal || undefined} data-studio-workspace-frame={boundedWorkbench} data-studio-scroll-scope={scrollScope} onClickCapture={followLink}>
+  return <CompanyRequest.Provider value={companyRequest}><StudioWorkbenchProvider value={workbenchVisibility}><StudioCommandFlowProvider value={mode === 'studio' ? commandFlow : null}><main id="lab" onClickCapture={event=>{
+    if(event.target instanceof Element && event.target.closest('a.decision-clock-result[href="#development-plans"]') && developmentPlan?.status==='review' && developmentPlan.reportId){
+      event.preventDefault();event.stopPropagation();setReleaseId(developmentPlan.reportId);
+    }
+    else followLink(event);
+  }} ref={shellRef} className={'lab-shell ' + (mode === 'studio' ? 'studio-mode' : 'classic-mode') + (reducedMotion ? ' reduced-motion' : '')} data-studio-panel={panel ?? ''} data-studio-section-screen={sectionScreenId} data-screen={screen} data-project-tab={projectTab} data-task-modal={surfaceModal || undefined} data-studio-workspace-frame={boundedWorkbench} data-studio-scroll-scope={scrollScope}>
     <div className="studio-classic-entry"><button type="button" onClick={() => setMode('studio')}><LayoutGrid size={15} /> Open Studio</button><span>The same company, in a new light.</span><button type="button" className="studio-results-toggle" onClick={openResults} disabled={forceSaveOpen || busy} aria-label={'Open Results, ' + (results?.unreadCount ?? 0) + ' unreviewed'}><Inbox size={16} />Results<strong>{results?.unreadCount ?? 0}</strong></button></div>
     {mode === 'classic' && oldSaveNotice}
     <div className="studio-only studio-chrome" ref={chromeRef}>
@@ -1228,7 +1259,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
         <StudioMoreNavigation screen={screen} panel={panel} sections={sections} onSection={navigateMenuTarget} navigationDisabled={forceSaveOpen || submitting} utilitiesDisabled={forceSaveOpen || busy} unreadCount={results?.unreadCount ?? 0} menusOpen={menusOpen}
           settingsItems={preferenceItems.filter(item => item.id !== 'results' && item.id !== 'save')} onSelect={selectWorkspace} onAllMenus={menusOpen ? closeMenus : openMenus} onResults={openResults} onSave={() => openPanel('save')} />
         <button type="button" className="shortcut-markets" onClick={()=>openMarkets('north-america',game.slices.products.expansion?'Results':'Map')} disabled={forceSaveOpen||busy||submitting}><Globe2 size={16}/>Regions</button>
-        <AttentionPanel game={game} disabled={forceSaveOpen || busy || submitting} onOpen={(_,item)=>resolveAttention(item)} />
+        <AttentionPanel items={combined} game={game} disabled={forceSaveOpen || busy || submitting} onOpen={(_,item)=>resolveAttention(item)} />
         <div className="studio-utilities" aria-label="Lab utilities"><button type="button" className="studio-all-menus-toggle" aria-expanded={menusOpen} aria-controls="studio-menu-directory" aria-keyshortcuts="Control+K Meta+K" onClick={menusOpen ? closeMenus : openMenus} disabled={forceSaveOpen || busy}><LayoutGrid size={17} />All menus</button><button type="button" className="studio-results-toggle" onClick={openResults} disabled={forceSaveOpen || busy} aria-label={'Open Results, ' + (results?.unreadCount ?? 0) + ' unreviewed'}><Inbox size={17} />Results<strong>{results?.unreadCount ?? 0}</strong></button>
           <button type="button" onClick={() => openPanel('save')}><Save size={15} />Save</button>
           <StudioContextMenu label="Settings and utilities" trigger={<button type="button" aria-label="Settings and utilities"><Settings size={15} />Settings</button>} items={preferenceItems} />
@@ -1237,13 +1268,18 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
           disabled={forceSaveOpen || busy || submitting} onNavigate={navigateMenuTarget} onUnpin={unpinFavorite} />
       </div>
       <div className="studio-status-line" role="status" aria-live="polite" aria-atomic="true"><span><span className="studio-status-dot" />{busyMessage || notice}</span>{s.queuedCount > 0 && <button type="button" onClick={viewQueuedDecision} disabled={forceSaveOpen || busy}>{s.queuedCount} queued for W{game.week + 1}<ChevronRight size={13} /></button>}</div>
+      {releaseReport&&<LaunchReview game={game} reportId={releaseId} canAct={canAct}
+        close={()=>setReleaseId('')} launch={p=>{onQueue(p);setReleaseId('');}}
+        improve={()=>{setReleaseId('');continueTraining(releaseReport.modelId);}}
+        advanced={()=>{setReleaseId('');launchBasicChat(releaseReport.modelId,releaseId);}}/>}
       {decisionControls}
       {mode === 'studio' && oldSaveNotice}
       <CashCrisisBanner game={game} onOpen={() => openNavigationIntent({ kind: 'task', task: 'raise-capital' })} />
       <WorldCrisisNotice game={game} />
       {(errorMessage || commandError) && <p className="error-message studio-operation-error" role="alert">{commandError || errorMessage}</p>}
       {navigationMessage && <p className="studio-task-navigation-note" role="status">{navigationMessage}</p>}
-      {completion && <div className="studio-result-announcement" role="status" aria-live="polite"><CheckCircle2 size={17} aria-hidden="true" /><span>{completion}</span><button type="button" onClick={openResults} disabled={forceSaveOpen || busy}>View results<ChevronRight size={14} /></button></div>}
+      {!forceSaveOpen&&<MilestoneNews game={game} go={openPanel}/>}
+      {!game.slices.products.strategy?.milestones?.some(m=>!m.imported&&m.week===game.week)&&completion && <div className="studio-result-announcement"  role="status" aria-live="polite"><CheckCircle2 size={17} aria-hidden="true" /><span>{completion}</span><button type="button" onClick={openResults} disabled={forceSaveOpen || busy}>View results<ChevronRight size={14} /></button></div>}
     </div>
 
     {menusOpen && <div className="studio-menu-host studio-only" id="studio-menu-directory" role="region" aria-label="All menus workspace" tabIndex={-1}>
@@ -1266,14 +1302,16 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
         <CompanyGuide key={plannerEpoch} game={game} visible={screen === 'studio' && panel === null}
           fleetOpen={panel === 'fleet'} disabled={forceSaveOpen || busy} onOpen={openNavigationIntent} /></details>
         {screen === 'studio' && <>
-          <StudioWeeklyWork game={game} projects={studio.projects} onInspect={inspectProject} />
+          {studio.nextAction.stage==='grow'?<Performance game={game}><StudioWeeklyWork game={game} projects={studio.projects} onInspect={inspectProject}/></Performance>:
+            <StudioWeeklyWork game={game} projects={studio.projects} onInspect={inspectProject} />}
           {!regionStudio && <div className="studio-room-viewport" id="studio-workstations" tabIndex={-1} aria-label="Workstations">
           {sceneVisible && !sceneFailed && <div className={'studio-scene' + (campusStudio ? ' room-campus' : expandedStudio ? ' room-studio' : '')} aria-label="Interactive isometric studio">
             <img key={studio.roomTier} className="studio-room-art" src={campusStudio ? '/studio/campus-room-night.webp' : expandedStudio ? '/studio/studio-room-night.webp' : '/studio/garage-room-night.webp'} width={1536} height={1024} alt={campusStudio ? 'A night-lit campus with computing benches, a tree-lined courtyard, cooling equipment and a glass server hall. Decorative machinery is not a count of installed racks.' : expandedStudio ? 'A cool blue studio with four workstations, cyan monitors, two server racks and a softly lit meeting corner.' : 'A night-lit isometric garage with two workstations, cyan monitors, slate floors, a test board, a server rack and a team corner.'} loading={expandedStudio ? 'lazy' : 'eager'} fetchPriority={expandedStudio ? 'auto' : 'high'} onError={() => setSceneFailed(true)} />
             <div className={'studio-founder at-data' + (!paused ? ' is-idle' : '')} title="Founder · automatic project support" aria-hidden="true"><img src="/studio/founder.webp" width={1208} height={1302} alt="" /></div>
             {hasEngineer && <div className={'studio-founder at-lab' + (engineerWorking ? ' is-working' : !paused ? ' is-idle' : '')} title="ML engineering desk" aria-hidden="true"><img src="/studio/engineer.webp" width={1208} height={1302} alt="" /></div>}
+            <OfficeActivity game={game} go={openPanel} markets={openMarkets} discoveries={()=>openResearchTree()}/>
             {!reducedMotion && <StudioDeskContribution game={game} />}
-            {studio.stations.map(item => { const art = { ...STATION_ART[item.id], ...(campusStudio ? CAMPUS_STATION_POSITIONS[item.id] : expandedStudio ? STUDIO_STATION_POSITIONS[item.id] : {}) }; return <button key={item.id} type="button" className={'studio-hotspot status-' + item.status + (panel === item.targetPanel ? ' is-selected' : '') + (paused ? ' is-paused' : '')} style={{ '--station-x': art.x + '%', '--station-y': art.y + '%' } as CSSProperties} aria-label={'Open ' + item.title.toLowerCase() + ', ' + STATUS_LABELS[item.status]} disabled={forceSaveOpen || submitting} onClick={() => openPanel(item.targetPanel)}><art.icon size={16} /><span>{art.label}</span><small>{STATUS_LABELS[item.status]}</small></button>; })}
+            {studio.stations.map(item => { const art = { ...STATION_ART[item.id], ...(campusStudio ? CAMPUS_STATION_POSITIONS[item.id] : expandedStudio ? STUDIO_STATION_POSITIONS[item.id] : {}) }; return <button key={item.id} type="button" data-next={studio.nextAction.stage!=='grow'&&studio.nextAction.targetPanel===item.targetPanel||undefined} className={'studio-hotspot status-' + item.status + (panel === item.targetPanel ? ' is-selected' : '') + (paused ? ' is-paused' : '')} style={{ '--station-x': art.x + '%', '--station-y': art.y + '%' } as CSSProperties} aria-label={'Open ' + item.title.toLowerCase() + ', ' + STATUS_LABELS[item.status]} disabled={forceSaveOpen || submitting} onClick={() => openPanel(item.targetPanel)}><art.icon size={16} /><span>{art.label}</span><small>{item.id==='lab'&&journey.stage==='prepare'?'Needs data':STATUS_LABELS[item.status]}</small></button>; })}
           </div>}
           {(!sceneVisible || sceneFailed) && <div className="studio-station-list">
             <p className="studio-list-note">Open a workstation to manage its projects and resources.</p>
@@ -1320,7 +1358,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
 
       <aside id="studio-inspector" className={'studio-inspector ' + (panel || inspectedProject || sectionScreenId ? 'has-selection' : '')} ref={inspectorRef} tabIndex={-1} aria-label={mode === 'studio' ? panel ? PANEL_TITLES[panel] + ' inspector' : 'Company workbench' : undefined}>
         <div className="studio-only" hidden={surfaceModal}>
-          {screen === 'studio' && !panel && !inspectedProject && developmentPlan && <section className="studio-brief-reminder" aria-label="Current development plan"><div className="studio-brief-heading"><FlaskConical size={16} /><strong>{developmentPlan.status === 'review' ? 'Ready for your decision' : 'Delegated development'}</strong><span>Due week {developmentPlan.deadlineWeek}</span></div><h2>{developmentPlan.name}</h2><p>{developmentPlan.message}</p><button type="button" onClick={() => openPanel('development-plans', 'projects')}>Open development plan</button></section>}
+          {screen === 'studio' && !panel && !inspectedProject && developmentPlan && <section className="studio-brief-reminder" aria-label="Current development plan"><div className="studio-brief-heading"><FlaskConical size={16} /><strong>{developmentPlan.status === 'review' ? 'Ready for your decision' : 'Delegated development'}</strong><span>Due week {developmentPlan.deadlineWeek}</span></div><h2>{developmentPlan.name}</h2><p>{developmentPlan.message}</p>{developmentPlan.status==='review'&&developmentPlan.reportId&&<button className="ceo-primary" onClick={()=>setReleaseId(developmentPlan.reportId!)}>Review launch</button>}<button type="button" onClick={() => openPanel('development-plans', 'projects')}>Open development plan</button></section>}
           {screen === 'studio' && !panel && !inspectedProject && (brief?.status==='active'||((brief || expandedStudio)&&studio.nextAction.stage!=='grow')) && (
             <section className="studio-brief-reminder" aria-label="Customer briefs">
               <div className="studio-brief-heading"><ClipboardCheck size={16} aria-hidden="true" /><strong>{brief?.status === 'active' ? 'Client delivery' : brief ? 'Latest client delivery' : 'Customer briefs'}</strong>
@@ -1344,11 +1382,14 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
             {resultIntent && <StudioResultCard title={inspectedProject.kind === 'training' ? 'Model ready' : 'Test complete'} identity={inspectedProject.title} summary={inspectedProject.kind === 'training' ? 'Your trained model is ready to inspect. Test it before choosing where to launch.' : 'See this model and its test results.'} action={{ label: inspectedProject.kind === 'training' ? 'View this model' : 'View this report', onClick: () => openEntity(resultIntent) }} />}
             {resultIntent?.kind === 'training-result' && <button type="button" className="studio-surface-button studio-surface-primary" onClick={() => openEntity(resultIntent, true)} disabled={busy}>Test this model<ArrowUpRight size={15} /></button>}
             {finishedModelId && !trainingBaseUnavailableReason(game, finishedModelId) && <button type="button" className="studio-surface-button" onClick={() => continueTraining(finishedModelId)} disabled={busy}>Continue training this version</button>}
-          </StudioInspector> : studio.nextAction.stage !== 'grow' ? <StudioOpeningJourney journey={journey} milestones={studio.milestones} paused={paused} disabled={forceSaveOpen || busy} weeklyBaseCostCents={s.weeklyBaseCostCents} onAction={followJourney} onChooseCandidate={candidateId => setJourneyFocus({ candidateId })} /> : <section className="studio-next-move studio-home-next-move"><StudioDirection key={plannerEpoch} game={game} onOpen={openPanel} onMarkets={openMarkets} />
+          </StudioInspector> : studio.nextAction.stage !== 'grow' ? <StudioOpeningJourney journey={journey} milestones={studio.milestones} paused={paused} disabled={forceSaveOpen || busy} weeklyBaseCostCents={s.weeklyBaseCostCents} onAction={followJourney} onChooseCandidate={candidateId => setJourneyFocus({ candidateId })} /> : <section className="studio-next-move studio-home-next-move"><WorkProgress projects={studio.projects} inspect={inspectProject}/>
+            {priorities.find(p=>p.command)&&onWithdraw&&<button className="ceo-primary" disabled={!canAct} onClick={()=>onWithdraw(priorities.find(p=>p.command)!.command!)}>Keep existing rentals</button>}
             {priorities.length > 0 && <div className="studio-priorities"><h3>Needs attention</h3>{priorities.map(issue =>
               <button type="button" key={issue.title+issue.detail} onClick={() => resolveAttention(issue)}>
                 <strong>{issue.title}</strong><span>{issue.detail}</span><span>Review <ArrowUpRight size={13} aria-hidden="true" /></span>
               </button>)}</div>}
+            <div className="hq-links"><a href="#business/strategy">Quarterly report <ArrowUpRight size={13} aria-hidden="true"/></a><a href="#opportunity/leader">Plan a model <ArrowUpRight size={13} aria-hidden="true"/></a></div>
+            <StudioDirection key={plannerEpoch} game={game} onOpen={openPanel} onMarkets={openMarkets} />
             {!studio.milestones.every(item => item.complete) && <div className="studio-journey"><h3>{studio.nextAction.stage === 'grow' ? 'Your first launch' : 'The road to your first sale'}</h3><ol>{studio.milestones.map((item, index) => <li key={item.id} className={item.complete ? 'is-done' : ''}><button type="button" onClick={() => openPanel(item.targetPanel)}><span className="studio-journey-step">{item.complete ? <Check size={12} /> : String(index + 1).padStart(2, '0')}</span><span>{item.label}</span>{item.complete ? <CheckCircle2 size={14} /> : <ChevronRight size={14} />}</button></li>)}</ol></div>}<div className="studio-weekly-cost"><Wallet size={17} /><span>Keep the lights on<strong>{formatMoney(s.weeklyBaseCostCents)}<small> / week base costs</small></strong></span></div></section>}
         </div>
         <StudioEntryTaskProvider value={activeEntryTask}><StudioResearchApplicationProvider value={researchApplicationSelection}><StudioModelSelectionProvider value={modelSelection}><StudioFleetSelectionProvider value={fleetSelection}><StudioIncidentSelectionProvider value={incidentSelection}><StudioTechnologyTrialSelectionProvider value={technologyTrialSelection}><StudioPatentSelectionProvider value={patentSelection}><StudioIndustrySelectionProvider value={industrySelection}><StudioWorldSelectionProvider value={worldSelection}>
@@ -1371,5 +1412,5 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
       </aside>
     </div>
     <footer className="studio-footer studio-only"><button type="button" data-save-kind={saveKind} aria-label={'Open save controls. ' + saveMessage} onClick={() => openPanel('save', 'save')}>{saveKind === 'waiting' || saveKind === 'dirty' || saveKind === 'saving' ? <Activity size={12} aria-hidden="true" /> : saveKind === 'failed' ? <LockKeyhole size={12} aria-hidden="true" /> : <Save size={12} aria-hidden="true" />}<span role="status" aria-live="polite" aria-atomic="true">{saveMessage}</span></button><span>The computers are expensive. The ambition is yours.</span><span>Studio {CONTENT.buildVersion} · {CONTENT.clock.secondsPerWeek}s / week</span></footer>
-  </main></StudioCommandFlowProvider></StudioWorkbenchProvider>;
+  </main></StudioCommandFlowProvider></StudioWorkbenchProvider></CompanyRequest.Provider>;
 }

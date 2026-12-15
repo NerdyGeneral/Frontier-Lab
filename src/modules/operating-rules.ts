@@ -1,3 +1,4 @@
+import {returnRisk} from './capacity-protection';
 import { expansionRequests } from './global-markets';
 import { RESOURCE_SCALE as U, type GameState, type GameContent, type GameCommand, type Rejection } from '../contracts/types';
 import { getKnownWeeklyBaseCost, reservedCash } from '../core/selectors';
@@ -68,7 +69,8 @@ export function planCapacity(
   const season = window.upcoming?.startsWeek === state.week + 1 ? window.upcoming : null;
   let intake = 0,
     sessions = 0,
-    expectedSales = 0;
+    expectedSales = 0,
+    acquisitionValue = 0;
   for (const p of Object.values(state.slices.products.offers)) {
     if (p.companyId !== id || p.status !== 'active' || p.retiredWeek !== undefined || !signupsOpen(state, p)) continue;
     const segments = getOfferDemandBreakdown(state, p.id, content)?.segments ?? [];
@@ -90,9 +92,13 @@ export function planCapacity(
     const total = estimates.reduce((n, s) => n + s.count, 0);
     const share = Math.min(1, (p.trialLimit ?? Infinity) / Math.max(1, total));
     for (const { segment, count, conversion } of estimates) {
+      // Growth prices acquisition over a longer lifetime. Margin requires faster payback.
+      const weight=p.directive==='leader'?1.5:p.directive==='margin'?0.5:p.directive==='access'?1.25:1;
       intake += count * share * segment.trialExchanges * meter.work;
       sessions += count * share * meter.sessionMemory;
-      expectedSales += (count * share * conversion * price) / 10000;
+      const sales = (count * share * conversion * price) / 10000;
+      expectedSales += sales;
+      acquisitionValue += weight * sales;
     }
   }
   const committed = Math.max(
@@ -107,7 +113,7 @@ export function planCapacity(
   const required = committed + intake;
   const short = Object.values(state.slices.products.offers).some((p) => {
     const u = state.slices.products.lastUsage[p.id];
-    return p.companyId === id && p.status === 'active' && u?.paidAccounts && weakestServiceBps(u) < 9800;
+    return p.companyId === id && p.status === 'active' && u?.paidAccounts && weakestServiceBps(u) < (rules.serviceFloor??98)*100;
   });
   const free = Math.max(0, fleet.cloudCU + fleet.ownedCU - research - development);
   let target = serving,
@@ -116,10 +122,11 @@ export function planCapacity(
   // Price marginal intake against one more rental, over a preset-specific
   // expected paying lifetime. Idle, unassigned capacity is always used first.
   const extraWork = Math.max(0, required - free);
-  const marginal = Math.round(expectedSales * Math.min(1, extraWork / Math.max(1, intake)));
+  const fraction = Math.min(1, extraWork / Math.max(1, intake));
+  const marginal = Math.round(expectedSales * fraction);
   const lifetime = rules.preset === 'growth' ? 13 : rules.preset === 'conservative' ? 4 : 8;
   const rentalCost = Math.ceil(Math.max(extraWork, memoryFloor - cloud, 0) / U) * rate;
-  const covered = short || committed > free || memoryFloor > cloud || marginal * lifetime >= rentalCost;
+  const covered = short || committed > free || memoryFloor > cloud || Math.round(acquisitionValue * fraction) * lifetime >= rentalCost;
   const desired = Math.ceil((covered ? required : Math.max(committed, Math.min(required, free))) / U) * U;
   const busy = desired > serving || memoryFloor > cloud;
   const spare = free - desired >= U && memoryFloor < cloud;
@@ -195,6 +202,8 @@ export function planCapacity(
     issuedForWeek: state.week + 1,
     payload: { kind: 'apply_studio_plan', commands },
   };
+  const risk=returnRisk(state,command,content);
+  if(risk) return waiting(('Keeping rentals. '+risk).slice(0,390));
   const { rejection } = assess(command);
   if (rejection) return waiting(('Capacity unchanged. ' + rejection.message).slice(0, 390));
   command.reservedCents = 0;

@@ -211,6 +211,7 @@ export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, c
   const dataTotal = mixTotal(value);
   const visibleShares = displayedShares(value);
   const prepared = selectedPackets(game, packetIds);
+  const [allBuilds,showBuilds]=useState(false);
   const [undo, setUndo] = useState<ModelDesignSpec[]>([]);
   const [advanced, setAdvanced] = useDesignerDetailLevel();
   const stagesRef = useRef<HTMLDivElement>(null);
@@ -272,7 +273,7 @@ export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, c
   const endEdit = () => { editGroup.current = null; };
 
   const templates = <section className="develop-templates" aria-labelledby={`${id}-templates`}>
-    <h3 id={`${id}-templates`} className="develop-templates-title">Templates</h3>
+    <h3 id={`${id}-templates`} className="develop-templates-title">Templates <button type="button" aria-pressed={allBuilds} onClick={()=>showBuilds(v=>!v)}>{allBuilds?'Available now':'Full catalog'}</button></h3>
     <p id={`${id}-build-help`} className="model-design-help">A complete build fills every setting, stages included. A quick preset sets the mix, budget, focus and response style.{foundations ? ' It also sets attention, context and precision.' : ' Architecture stays inherited.'} Undo restores the earlier draft.</p>
     <div className="develop-template-strip">
       <div className="model-design-purpose-presets studio-templates" role="group" aria-label="Complete model builds" aria-describedby={`${id}-build-help`}>
@@ -281,7 +282,7 @@ export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, c
           const selected = custom && canonicalEqual({ ...next, name: value.name }, value);
           const stages = next.curriculum.stages.map(item => stageName(item.kind, next.mode) + ' ' + item.shareBps / 100 + '%').join(' · ');
           const researchNeeded = locked.length ? humanizeDesignRequirement(`Complete ${locked.join(', ')} to train this build.`) : undefined;
-          return <button type="button" key={template.id} title={[template.note, researchNeeded].filter(Boolean).join('\n')} aria-pressed={selected} disabled={!canAct} onClick={() => applyTemplate(next)}
+          return <button hidden={!allBuilds&&!!locked.length&&!selected} type="button" key={template.id} title={[template.note, researchNeeded].filter(Boolean).join('\n')} aria-pressed={selected} disabled={!canAct} onClick={() => applyTemplate(next)}
             aria-describedby={researchNeeded ? `${id}-build-${template.id}` : undefined}
             aria-label={'Apply ' + template.name + ' build' + (locked.length ? ' · ' + locked.length + ' research ' + (locked.length === 1 ? 'unlock' : 'unlocks') + ' needed' : '')}>
             <strong>{template.name}</strong><span>{stages}</span>

@@ -259,7 +259,8 @@ test('a market window change found in ordinary weeks stops the run', () => {
     const stop = rule.check(result.state, CONTENT, only(rule), context);
     if (stop && !ruleById('achievement').check(result.state, CONTENT, only(rule), context)) {
       found = true;
-      assert.deepEqual(stop, { reason: 'A market opportunity changed. Review its timing and customer demand.', target: '#market' });
+      assert.equal(stop.target,'#market');
+      assert.match(stop.reason,/Weeks [0-9]+–[0-9]+ · [0-9]+% more shopping demand/);
       assertStop('market-opportunity', game, result.state, stop, undefined, 0);
     }
     game = result.state;

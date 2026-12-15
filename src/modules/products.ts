@@ -400,6 +400,7 @@ export function createProductsModule(content: GameContent): DomainModule {
           }
           if(choice.productId){
             const offer=products.offers[choice.productId];
+            if(choice.directive)offer.directive=choice.directive;
             if(choice.inherit)delete offer.position;
             else offer.position=choice.position;
           } else {policy.enrolled=true; policy.goal=choice.goal; policy.position=choice.position;}

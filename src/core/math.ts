@@ -24,7 +24,8 @@ export function accumulateFraction(numerator: number, denominator: number, carry
   const n = BigInt(numerator) + BigInt(carry), d = BigInt(denominator);
   return { whole: checkedInteger(Number(n / d)), remainder: checkedInteger(Number(n % d)) };
 }
+const dollars = [0,2].map(minimumFractionDigits=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',minimumFractionDigits,maximumFractionDigits:2}));
 export function formatMoney(cents: number): string {
-  return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: cents % 100 === 0 ? 0 : 2, maximumFractionDigits: 2 }).format(cents / 100);
+  return dollars[cents%100===0?0:1].format(cents/100);
 }
 export function formatUnits(units: number): string { return (units / RESOURCE_SCALE).toLocaleString('en-US', { maximumFractionDigits: 4 }); }

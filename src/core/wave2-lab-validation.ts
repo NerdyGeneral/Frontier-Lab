@@ -426,6 +426,8 @@ export function assertWave2LabState(state: GameState, content: GameContent): voi
   const researchPairs = new Set<string>();
   const eraTechnologies = new Map(content.research.filter(isTechnologyDefinition).map(definition => [definition.id, definition]));
   for (const [key, project] of Object.entries(research.projects)) {
+    if(project.temporaryCompute!==undefined && (project.temporaryCompute!==true || !['running','paused'].includes(project.status)))
+      throw new Error('Invalid temporary research assignment.');
     // A project keeps the work, staff and fee it started with. Prerequisites and other start
     // conditions were checked when the command was admitted and are not re-applied to history.
     check(key === project.id, 'Research project identity mismatch.'); ownCompany(project.companyId); past(project.startedWeek);

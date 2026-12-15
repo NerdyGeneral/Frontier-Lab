@@ -49,6 +49,7 @@ export interface DiscoverySelection {
 }
 
 export interface StudioResearchTreeProps {
+  initialFilter?:DiscoveryStatusFilter;
   game: GameState;
   canAct: boolean;
   onQueue: (payload: CommandPayload) => void;
@@ -407,14 +408,14 @@ const firstOfEra = (nodes: readonly TreeNode[], era: EraId) => {
     ?? group.find(node => node.status === 'available')?.id ?? group[0]?.id ?? '';
 };
 
-export function StudioResearchTree({ game, canAct, onQueue, onOpenPanel, catalogLock, selection }: StudioResearchTreeProps) {
+export function StudioResearchTree({ initialFilter, game, canAct, onQueue, onOpenPanel, catalogLock, selection }: StudioResearchTreeProps) {
   const uniqueId = useId().replaceAll(':', '');
   const developmentGoal = useModelWorkspace()?.developmentGoal;
   const rowRefs = useRef(new Map<string, HTMLButtonElement>());
   const detailRef = useRef<HTMLElement>(null);
   const trialRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<DiscoveryStatusFilter>('all');
+  const [statusFilter, setStatusFilter] = useState<DiscoveryStatusFilter>(initialFilter??'all');
   const summaryNodes = useMemo(() => getStudioResearchTreeNodes(game), [game]);
   const openEra = openResearchEra(game, game.playerCompanyId);
   const [era, setEra] = useState(() => defaultEra(summaryNodes, openEra));
@@ -596,6 +597,7 @@ function DiscoveryDetail({ game, canAct, onQueue, onOpenPanel, catalogLock, node
   node: TreeNode; nodes: readonly TreeNode[]; capacity: ResearchCapacity; openEra: EraId; onFocus: (id: string) => void;
   detailRef: RefObject<HTMLElement | null>; trialRef: RefObject<HTMLDivElement | null>; highlightTrialId?: string;
 }) {
+  const [loanFor,borrowFor]=useState('');
   const technology = technologyOf(node.id, CONTENT);
   const readiness = getStudioResearchReadiness(node, capacity), estimate = readiness.estimate;
   const chain = getStudioResearchPrerequisiteChain(nodes, node.id);
@@ -643,9 +645,13 @@ function DiscoveryDetail({ game, canAct, onQueue, onOpenPanel, catalogLock, node
       {(readiness.needsStaff || readiness.needsCompute) && node.status !== 'complete' && <div className="discovery-actions">
         {readiness.needsStaff && <button type="button" onClick={() => onOpenPanel('people')}>Hire or assign staff</button>}
         {readiness.needsCompute && <button type="button" onClick={() => onOpenPanel('compute')}>Assign research compute</button>}</div>}
-      {catalogLock ? <p className="discovery-blocker" role="status"><LockKeyhole size={14} aria-hidden="true" /><span><strong>Before funding research: </strong>{catalogLock}</span></p>
+      {!catalogLock && node.status==='available' && readiness.needsCompute && <div className="ceo-option">
+        <label><input type="checkbox" checked={loanFor===node.id} onChange={e=>borrowFor(e.target.checked?node.id:'')}/> Assign 1 idle CU until completion or cancellation</label>
+        <p>No extra rental. A manual allocation takes over.</p>
+      </div>}
+      {catalogLock ? <p className="discovery-blocker"  role="status"><LockKeyhole size={14} aria-hidden="true" /><span><strong>Before funding research: </strong>{catalogLock}</span></p>
         : (node.status === 'running' || node.status === 'paused') && node.project ? <ActionControl game={game} payload={{ kind: 'set_research_paused', projectId: node.project.id, paused: node.status !== 'paused' }} label={(node.status === 'paused' ? 'Resume ' : 'Pause ') + node.name} taskAction="research-method" canAct={canAct} onQueue={onQueue} />
-          : !['complete', 'pending'].includes(node.status) && <ActionControl game={game} payload={{ kind: 'start_research', researchId: node.id }} label={'Fund ' + node.name} taskAction="research-method" canAct={canAct} onQueue={onQueue} />}
+          : !['complete', 'pending'].includes(node.status) && <ActionControl game={game} payload={{ kind: 'start_research', researchId: node.id, ...(readiness.needsCompute&&loanFor===node.id?{idleCU:1}:{}) }} label={'Fund ' + node.name + (readiness.needsCompute&&loanFor===node.id?' and assign 1 CU':'')} taskAction="research-method" canAct={canAct} onQueue={onQueue} />}
     </section>
     </div>
 

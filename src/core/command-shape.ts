@@ -1,6 +1,6 @@
 import { validExpansionAction } from '../contracts/expansion';
 import { REGIONS } from '../content/global-markets';
-import { POSITIONS, GOALS } from '../contracts/strategy';
+import { DIRECTIVES, POSITIONS, GOALS } from '../contracts/strategy';
 import { validTierPolicy } from '../modules/tier-rules';
 import { productPortfolioShapeRejection, isProductWorkloadId, validProductName } from '../modules/product-workloads';
 import {validSitePlan} from '../contracts/wave2-infrastructure';
@@ -352,12 +352,13 @@ export function assertCommandShape(payload: CommandPayload, saved = false): void
       id(payload.jobId);
       if (Object.keys(payload).sort().join() !== 'jobId,kind') throw new Error('Choose one exact job to cancel.');
       break;
-    case 'deploy_product': id(payload.modelId); number(payload.priceCents); number(payload.allowance); if (payload.name !== undefined && !validProductName(payload.name)) throw new Error('Choose a product name of 1–48 characters.'); if (payload.workload !== undefined && !isProductWorkloadId(payload.workload)) throw new Error('Choose a listed customer workload.'); break;
+    case 'deploy_product': if(payload.idleCU!==undefined && ![1,2].includes(payload.idleCU))throw Error('Choose 1 or 2 idle CU.'); id(payload.modelId); number(payload.priceCents); number(payload.allowance); if (payload.name !== undefined && !validProductName(payload.name)) throw new Error('Choose a product name of 1–48 characters.'); if (payload.workload !== undefined && !isProductWorkloadId(payload.workload)) throw new Error('Choose a listed customer workload.'); break;
     case 'expand_lab':
       if(!validExpansionAction(payload.action,REGIONS)) throw new Error('Invalid regional decision.');
       break;
     case 'set_market_strategy':
       if(payload.productId!==undefined)id(payload.productId);
+      if(payload.directive!==undefined&&(!payload.productId||!DIRECTIVES.includes(payload.directive)))throw new Error('Invalid product objective.');
       if(payload.inherit!==undefined&&(!payload.productId||typeof payload.inherit!=='boolean'))throw new Error('Invalid positioning.');
       if (!POSITIONS.includes(payload.position) || !GOALS.includes(payload.goal)) throw new Error('Invalid strategy.');
       break;
@@ -394,7 +395,7 @@ export function assertCommandShape(payload: CommandPayload, saved = false): void
     case 'curate_data': case 'deduplicate_data': id(payload.packetId); break;
     case 'start_model_research': if (Object.keys(payload).some(key => !['kind', 'focus'].includes(key)) || (payload.focus !== undefined && !['balanced', 'capability', 'efficiency', 'reliability'].includes(payload.focus))) throw new Error('Choose an available research focus. Cost and level are calculated.'); break;
     case 'set_model_research_paused': id(payload.projectId); if (typeof payload.paused !== 'boolean' || Object.keys(payload).sort().join() !== 'kind,paused,projectId') throw new Error('Choose a project and pause state.'); break;
-    case 'start_research': id(payload.researchId); break;
+    case 'start_research': if(payload.idleCU!==undefined && payload.idleCU!==1)throw Error('Research can borrow 1 CU.'); id(payload.researchId); break;
     case 'set_research_paused': id(payload.projectId); if (typeof payload.paused !== 'boolean') throw new Error('Pause flag is invalid.'); break;
     case 'order_rack': id(payload.hardwareId); id(payload.location); break;
     case 'install_rack': id(payload.rackId); break;

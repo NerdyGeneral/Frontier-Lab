@@ -182,6 +182,10 @@ export function applyDevelopmentCommand(state: Readonly<GameState>, command: Gam
 /** Runs only on the engine's private candidate, after settlement. Ordinary command admission remains authoritative. */
 export function advanceDevelopmentPlans(state: GameState, content: GameContent, admit: (command: GameCommand) => { quote?: CommandQuote; rejection?: Rejection }, announce: (message: string) => void) {
   for (const plan of Object.values(state.slices.models.developmentPlans ?? {})) {
+    // Once this model was public, later upgrades must not reopen its release decision.
+    if (plan.status === 'review' && plan.modelId && !plan.releaseReviewed &&
+      Object.values(state.slices.products.offers).some(offer=>offer.companyId===plan.companyId && offer.publicModelId===plan.modelId))
+      plan.releaseReviewed=true;
     if (plan.status !== 'running') continue;
     const block = (message: string) => { plan.status = 'blocked'; plan.message = message; plan.decisionWeek = state.week; setDevelopmentJobsPaused(state, plan, true); announce(`${plan.name}: ${message}`); };
     const latest = (key: string) => [...plan.steps].reverse().find(step => step.key === key);

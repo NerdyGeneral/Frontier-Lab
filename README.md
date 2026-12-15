@@ -5,11 +5,41 @@ and evaluate models, ship them as products, and run the company (staff, compute,
 customers and cash) week by week against rival labs that play by the same rules. The game is a
 deterministic weekly simulation written in TypeScript with a React interface.
 
-## Desktop alpha.20.7
+## Desktop alpha.21
 
-[Download the standalone ZIP](https://github.com/NerdyGeneral/Frontier-Lab/archive/refs/heads/downloads/alpha.20.7.zip)
+[Download the standalone ZIP](https://github.com/NerdyGeneral/Frontier-Lab/archive/refs/heads/downloads/alpha.21.zip)
 and open the extracted `frontier-lab.html` in a desktop browser. Export an existing
 lab first, then load the export in the new file. Keep the original export for older builds.
+
+### Manage your company in alpha.21
+
+- **Studio** shows new decisions, work in progress and, after launch, sales, operating
+  profit, subscriptions and market share. Select the performance strip for team
+  output. Results and Attention use the same list of open decisions.
+- **Review launch** after evaluating your first model. Set the price and allowance
+  and choose **Launch Basic Chat** to assign up to two idle CU and schedule deployment
+  together. Advanced settings open the full product editor. You still approve prices,
+  major purchases and contracts.
+- **Run settings** lets you stop at a decision, a selected project or the end of
+  a quarter. **Managed operation** requires operating rules. Choose a rental ceiling,
+  cash reserve and paid service floor in Operations. A deadline or safety check can
+  stop any of these longer runs early. **Next week** remains available for manual play.
+- **Products** lets you set a commercial objective under **Product identity**.
+  Compare a price change over 13 weeks before scheduling it. An objective changes
+  the service or acquisition policy used by automation. It does not rewrite prices.
+- **Plan a model** starts a design from an opportunity. Review data, research, staff,
+  funds and deadlines before starting work. In Research you can lend an idle CU
+  to a project until it finishes or you take over the allocation.
+- **Quarterly report** includes a choice of goals, progress, market events and
+  company history. Choose a goal ahead of a full quarter to compete for extra reach.
+  The opening projection extends the prior week's operating profit for 13 weeks.
+  The product comparison runs the weekly simulation.
+
+When loading older saves, milestones already reached can only be dated to when
+they were first observed. Opening projections begin at the next full quarter.
+Automatic rental returns check individual compute pools. If a return would reduce
+a workload at settlement, the game keeps the rental and reports the reason.
+Manual reductions remain your decision.
 
 ### Auto-build a site
 
@@ -30,7 +60,8 @@ or fill the site. Hardware selection applies to new orders.
   Plans wait when blocked. **Attention** opens the affected site. Power, cooling
   and staffing still limit usable compute.
 - **Stop auto-build** cancels the pending automatic step. Paid work and deliveries
-  continue. Imported campaigns start with all existing sites under manual control.
+  continue. Saves from before alpha.20.7 start with existing sites under manual
+  control. Later saves retain your auto-build orders.
 
 See [what changed in alpha.20.6](docs/ALPHA20-6.md) for service protection,
 regional comparisons, automation, commercial strategy and company endings.

@@ -27,7 +27,9 @@ import { autoEvaluationSummary } from './standard-evaluation';
 
 export const STUDIO_RESULT_LIMIT = 200;
 export type StudioResultKind = 'data' | 'training' | 'evaluation' | 'research' | 'deployment' | 'staff' | 'brief' | 'slot' | 'incident' | 'finance' | 'industry' | 'world';
+import {released} from '../modules/attention';
 export type StudioResultTarget =
+  | {kind:'attention';item:import('../modules/attention').Attention}
   | { kind: 'intent'; intent: StudioIntent }
   | { kind: 'research'; researchId: string; projectId: string }
   | { kind: 'product'; productId: string; deploymentId: string; modelId: string }
@@ -85,6 +87,10 @@ export function selectStudioResults(game: GameState): readonly StudioResult[] {
     return item && (item.companyId === owner || (!item.companyId && item.id === CONTENT.starterData.id)) ? item : undefined;
   };
   const add = (entry: StudioResult) => { if (!result.has(entry.key)) result.set(entry.key, entry); };
+  for(const m of game.slices.products.strategy?.milestones??[]) if(realWeek(m.week))add({
+    key:resultKey('finance',m.id,m.week,'milestone'),kind:'finance',sourceId:m.id,week:m.week,title:m.title,summary:m.detail,
+    details:[{label:'Company milestone',value:'Week '+m.week}],action:{label:'Review finances',target:{kind:'intent',intent:{kind:'panel',panel:'business'}}}
+  });
   for (const entry of selectExpansionResults(game, resultKey)) if (realWeek(entry.week)) add(entry);
   for (const entry of selectResearchEraResults(game, resultKey)) if (realWeek(entry.week)) add(entry);
   for (const entry of selectIndustryResults(game, resultKey)) if (realWeek(entry.week)) add(entry);
@@ -366,7 +372,7 @@ export function selectStudioAttention(game: GameState, projects: readonly Studio
       action: { label: 'Review client workload', target: { kind: 'intent', intent: { kind: 'panel', panel: 'customer-briefs' } } } });
   }
   for (const plan of Object.values(game.slices.models.developmentPlans ?? {})) {
-    if (plan.status === 'blocked' || plan.status === 'review') add({ key: 'development:' + plan.id, title: plan.name, detail: plan.message, tone: plan.status === 'blocked' ? 'warning' : 'info', action: { label: 'Review development plan', target: { kind: 'intent', intent: { kind: 'panel', panel: 'development-plans' } } } });
+    if (plan.status === 'blocked' || (plan.status === 'review' && !released(game,plan.modelId))) add({ key: 'development:' + plan.id, title: plan.name, detail: plan.message, tone: plan.status === 'blocked' ? 'warning' : 'info', action: { label: 'Review development plan', target: { kind: 'intent', intent: { kind: 'panel', panel: 'development-plans' } } } });
   }
   for (const project of projects) {
     if (project.status === 'blocked' && project.bottleneck) add({ key: `project:${project.id}`, title: project.title,

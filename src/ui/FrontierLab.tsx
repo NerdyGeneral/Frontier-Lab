@@ -1,5 +1,6 @@
 'use client';
 
+import {runPolicy} from '../core/decision-clock';
 import type { OfferExpectation } from '../contracts/offer-results';
 import { withOfferReview } from '../modules/offer-results';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -127,6 +128,7 @@ export default function FrontierLab() {
 
   const commit = useCallback((next: GameState) => {
     const sameWeek = next.week === gameRef.current.week;
+    if(next!==gameRef.current)setDecisionStop(null);
     if (!sameWeek && !decisionRunRef.current) setDecisionSummary('');
     // The worker boundary returns a mutable graph. Publish one immutable revision
     // so product, market and capacity selectors can share results across views.
@@ -407,14 +409,15 @@ export default function FrontierLab() {
     if (decisionRunRef.current) { pause('The lab is paused.'); return; }
     if (!canAct || taskGateRef.current.busy) return;
     setDecisionSummary('');
-    const guard = decisionStartGuard(gameRef.current, decisionPolicy, CONTENT);
+    const effective=runPolicy(gameRef.current,decisionPolicy);
+    const guard = decisionStartGuard(gameRef.current, effective, CONTENT);
     if (guard) { setDecisionStop(guard); pause(guard.reason); return; }
     // Choosing Next decision during continuous play adopts the stop rules for
     // this run; toggling an already running clock would only pause it.
     if (!runningRef.current) toggleRunning();
     if (runningRef.current) {
       const state = gameRef.current, owner = state.playerCompanyId, finance = state.slices.company.companies[owner];
-      decisionRunRef.current = { regional:regionalAccounts(state),policy: { ...decisionPolicy }, startedWeek: state.week, instant: instantDecision, cash: finance.cashCents,
+      decisionRunRef.current = { regional:regionalAccounts(state),policy: { ...effective }, startedWeek: state.week, instant: instantDecision, cash: finance.cashCents,
         revenue: finance.earnedRevenueCents, accounts: state.slices.markets.cohorts.filter(cohort => cohort.companyId === owner).reduce((sum, cohort) => sum + cohort.count, 0) };
       if (instantDecision) {
         clockRef.current?.setPaused(true);

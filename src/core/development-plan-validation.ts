@@ -66,8 +66,9 @@ export function assertDevelopmentPlansState(state: GameState, _content: GameCont
   if (!plans || typeof plans !== 'object' || Array.isArray(plans) || Object.keys(plans).length > DEVELOPMENT_PLAN_LIMIT) fail('invalid plan collection.');
   const commandIds = new Set<string>(), leads = new Set<string>(); let active = 0, capacity = 0;
   for (const [key, plan] of Object.entries(plans)) {
-    keys(plan, ['id', 'companyId', 'name', 'training', 'suiteId', 'feeBudgetCents', 'cashReserveCents', 'deadlineWeek', 'createdWeek', 'status', 'stage', 'steps', 'message'], ['decisionWeek', 'completedWeek', 'modelId', 'reportId', 'challengeReportId', 'objective', 'leadStaffId', 'capacityShareBps']);
-    const { id: planId, companyId, createdWeek, status, stage, steps, message, decisionWeek, completedWeek, modelId, reportId, challengeReportId, ...spec } = plan;
+    keys(plan, ['id', 'companyId', 'name', 'training', 'suiteId', 'feeBudgetCents', 'cashReserveCents', 'deadlineWeek', 'createdWeek', 'status', 'stage', 'steps', 'message'], ['decisionWeek', 'releaseReviewed', 'completedWeek', 'modelId', 'reportId', 'challengeReportId', 'objective', 'leadStaffId', 'capacityShareBps']);
+    const { id: planId, companyId, createdWeek, status, stage, steps, message, decisionWeek, releaseReviewed, completedWeek, modelId, reportId, challengeReportId, ...spec } = plan;
+    if (releaseReviewed !== undefined && (releaseReviewed !== true || status !== 'review' || !modelId)) fail('invalid release review.');
     id(planId); if (planId !== key || !planId.startsWith('development-') || companyId !== state.playerCompanyId) fail('plan ownership is invalid.');
     assertDevelopmentPlanCommand({ kind: 'start_development_plan', ...spec }, true);
     integer(createdWeek, 'Created week'); if (createdWeek > state.week || plan.deadlineWeek <= createdWeek) fail('invalid plan dates.');

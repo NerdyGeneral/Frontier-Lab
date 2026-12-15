@@ -1,3 +1,4 @@
+import {RESOURCE_SCALE} from '../contracts/types';
 import { CAPACITY_CHANGE_KINDS, CAPACITY_FIT_RULES } from '../content/compute-capacity';
 import type { Allocation, GameCommand, GameState } from '../contracts/types';
 import { checkedAdd, formatUnits, mulDiv } from '../core/math';
@@ -119,7 +120,10 @@ export function projectQueuedCompute(state: Readonly<GameState>, companyId: stri
   };
   for (const command of commands) {
     const payload = command.payload;
-    if (payload.kind === 'allocate_compute') {
+    if((payload.kind==='start_research'||payload.kind==='deploy_product') && payload.idleCU) {
+      projection.allocation[payload.kind==='start_research'?'research':'serving']+=payload.idleCU*RESOURCE_SCALE;
+      projection.changed=true;
+    } else if (payload.kind === 'allocate_compute') {
       projection.allocation = { serving: payload.serving, development: payload.development, research: payload.research }; projection.changed = true;
     } else if (payload.kind === 'apply_studio_plan') {
       for (const member of payload.commands) {

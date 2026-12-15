@@ -326,7 +326,7 @@ function retainedScreen(getGame: () => GameState) {
       if (!Object.is(next, frame.slots[index])) { frame.slots[index] = next; frame.changed = true; }
     }];
   }
-  const hooks = { ...React, useState, useMemo: (read: () => unknown) => read(),
+  const hooks = { ...React, useState, useContext: () => null, useMemo: (read: () => unknown) => read(),
     useEffect: (effect: () => void, dependencies?: unknown[]) => {
       const index = frame.index++, previous = frame.slots[index] as unknown[] | undefined;
       if (!dependencies || !previous || dependencies.some((value, i) => !Object.is(value, previous[i]))) frame.effects.push(effect);

@@ -35,6 +35,7 @@ export interface DevelopmentPlan extends DevelopmentPlanSpec {
   steps: DevelopmentPlanStep[];
   message: string;
   decisionWeek?: number;
+  releaseReviewed?: true;
   completedWeek?: number;
   modelId?: string;
   reportId?: string;
