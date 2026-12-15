@@ -189,7 +189,7 @@ export function recordComputeCosts(state: Readonly<GameState>, context: ModuleCo
   if (context.phase !== 'plan') throw new Error('Compute cost reports must be recorded after settlement.');
   const eligible = Object.keys(compute.fleets).filter(companyId => computeCostAvailability(state, companyId).available);
   if (!eligible.length) return compute === state.slices.compute ? {} : { updates: { compute } };
-  const next: ComputeSlice & Wave8ComputeCostFields = structuredClone(compute);
+  const next: ComputeSlice & Wave8ComputeCostFields = { ...compute, costReports: { ...compute.costReports } };
   next.costReports ??= {};
   for (const companyId of eligible) {
     const requests = context.resources.requests.filter(request => request.companyId === companyId), requestIds = new Set(requests.map(request => request.id));

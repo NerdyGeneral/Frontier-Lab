@@ -112,6 +112,11 @@ function own<T>(records: Record<string, T>, id: unknown): T | undefined {
 function matchingQueued(state: Readonly<GameState>, command: GameCommand, predicate: (other: GameCommand) => boolean) {
   return state.queuedCommands.filter(other => other.id !== command.id && other.companyId === command.companyId && predicate(other));
 }
+// Closed cost reports are immutable. Infrastructure only writes current assets.
+function infrastructureCopy(compute:ComputeSlice):ComputeSlice {
+  const {costReports,...assets}=compute;
+  return {...structuredClone(assets),...(costReports?{costReports}:{})};
+}
 function computeState(state: Readonly<GameState>, compute: ComputeSlice): Readonly<GameState> {
   return { ...state, slices: { ...state.slices, compute } };
 }
@@ -235,7 +240,7 @@ function capitalFact(command: GameCommand, state: Readonly<GameState>, sourceId:
 }
 
 export function applyInfrastructureCommand(state: Readonly<GameState>, command: GameCommand, content: GameContent): DomainResult {
-  const next = structuredClone(state.slices.compute), p = command.payload, c = content.infrastructure;
+  const next = infrastructureCopy(state.slices.compute), p = command.payload, c = content.infrastructure;
   const facts: LedgerFact[] = [], schedule: NonNullable<DomainResult['schedule']> = [];
   let message = '';
   if (p.kind === 'order_rack') {
@@ -292,7 +297,7 @@ export function applyInfrastructureCommand(state: Readonly<GameState>, command: 
 }
 
 export function infrastructureCommit(state: Readonly<GameState>, context: ModuleContext): DomainResult {
-  const next = structuredClone(state.slices.compute), messages: NonNullable<DomainResult['messages']> = [];
+  const next = infrastructureCopy(state.slices.compute), messages: NonNullable<DomainResult['messages']> = [];
   const due = state.scheduled.filter(item => item.kind === 'equipment_delivery' && item.dueWeek === context.week);
   for (const item of due) {
     const fleet = next.fleets[item.companyId];
@@ -346,7 +351,7 @@ export function infrastructureRequests(state: Readonly<GameState>, content: Game
 }
 
 export function advanceInfrastructure(state: Readonly<GameState>, context: ModuleContext): ComputeSlice {
-  const next = structuredClone(state.slices.compute), c = context.content.infrastructure;
+  const next = infrastructureCopy(state.slices.compute), c = context.content.infrastructure;
   const staff = (id: string) => context.resources.staffGrants.find(grant => grant.requestId === id)?.grants.find(grant => grant.role === 'infrastructure')?.staffWeeks ?? 0;
   const materials = new Map(context.resources.materialGrants?.map(grant => [grant.requestId, grant.quantity]));
   for (const rack of Object.values(next.racks)) {
@@ -376,7 +381,7 @@ export function advanceInfrastructure(state: Readonly<GameState>, context: Modul
 }
 
 export function resolveInfrastructure(state: Readonly<GameState>, context: ModuleContext): DomainResult {
-  const next = structuredClone(state.slices.compute), c = context.content.infrastructure, messages: NonNullable<DomainResult['messages']> = [];
+  const next = infrastructureCopy(state.slices.compute), c = context.content.infrastructure, messages: NonNullable<DomainResult['messages']> = [];
   for (const rack of Object.values(next.racks)) {
     if (rack.status === 'installing' && rack.readyWeek === null && rack.completedInstallStaff >= rack.requiredInstallStaff) {
       rack.readyWeek = context.week + 1; rack.lastBottleneck = `Installation complete; hardware becomes installed at week ${rack.readyWeek}.`;

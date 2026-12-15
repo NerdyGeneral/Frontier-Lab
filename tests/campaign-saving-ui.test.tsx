@@ -1,3 +1,4 @@
+import { freezeDeep } from '../src/core/canonical';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
@@ -85,7 +86,7 @@ function session(t: TestContext) {
   const persist = bindCallback('persistCurrentGame', closure);
   return {
     closure, storage, bindings, status, notices, persist,
-    commit: bindCallback('commit', { ...closure, observeResults: () => {}, setGame: () => {}, setDiagnostics: () => {} }),
+    commit: bindCallback('commit', { ...closure, freezeDeep, observeResults: () => {}, setGame: () => {}, setDiagnostics: () => {} }),
     hide: bindCallback('onVisibility', { ...closure, persistCurrentGame: persist }),
     toggle: bindCallback('toggleRunning', { ...closure, persistCurrentGame: persist }),
     unavailable: (value: boolean) => { unavailable = value; },

@@ -245,3 +245,43 @@
 .market-share meter::-webkit-meter-bar { background:var(--fl-line); border:none; border-radius:3px; height:7px; }
 .market-share meter::-webkit-meter-optimum-value { background:var(--fl-muted); border-radius:3px; }
 .market-share[data-player="true"] meter::-webkit-meter-optimum-value { background:var(--fl-accent); }
+
+/* Regional markets in the desktop company workbench. */
+.studio-mode .commerce-screen { min-width:0;display:grid;gap:12px;align-content:start; }
+.commerce-screen [hidden],.offer-tabpanel > [hidden] { display:none!important; }
+.studio-mode .global-desk { min-width:0; padding:0 2px 24px; }
+.global-desk :is(h3,dl,dd,ol){margin:0}
+.global-head,.global-head>div,.global-inline,.global-picker {display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+.global-head,.global-inline {justify-content:space-between}
+.global-head {padding:10px 14px;border:1px solid var(--fl-line);border-radius:9px;background:var(--fl-panel)}
+.global-head span, .global-desk small,.global-desk dt {color:var(--fl-muted);font-size:13px}
+.global-head svg,.global-head b,.global-desk a,.global-stages [data-live="true"] { color:var(--fl-accent) }
+.global-desk .global-notice {padding:8px 12px;border-left:3px solid var(--fl-accent);background:var(--fl-panel);font-size:13px}
+.global-desk .offer-choices {margin:0;gap:4px;display:flex;flex-wrap:wrap}
+.global-map-row {display:grid;grid-template-columns:minmax(0,2.6fr) minmax(278px,1fr);gap:14px}
+.global-map,.global-map-row>section {min-width:0;border:1px solid var(--fl-line);padding:14px;border-radius:10px;background:var(--fl-panel);display:grid;gap:12px;align-content:start}
+.global-map .offer-choices button {font-size:12px;padding:5px 7px}
+.studio-mode .global-map .governance-region-map {height:clamp(330px,40vh,440px);overflow:hidden;}
+.studio-mode .global-map .governance-region-map .governance-region {width:14.5%;min-height:50px;display:grid;align-content:center;grid-template-columns:1fr;text-align:center;font-size:12px;box-shadow:0 3px 14px #0002}
+.studio-mode .global-map .governance-region-map .governance-region[aria-pressed=true] {border-color:var(--fl-accent);box-shadow:0 0 0 2px var(--fl-accent)}
+.studio-mode .global-map .governance-region small {font-size:12px}
+.global-costs>div,.global-project {display:flex;justify-content:space-between;gap:8px;align-items:baseline;border-bottom:1px solid var(--fl-line);padding:7px 0}
+.global-costs dd,.global-project>div+div {text-align:right;font-weight:600}
+.global-project {padding:12px 0;gap:15px;}
+.global-project>div+div {display:grid;gap:6px;min-width:145px;max-width:48%}
+.global-project small {font-weight:400;}
+.global-form {display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.global-form label {font-size:13px;display:grid;gap:5px;min-width:0}
+.global-desk :is(select,input[type=number]){min-width:0;max-width:100%;background:var(--fl-panel);border:1px solid var(--fl-line);border-radius:5px;color:var(--fl-text);font:inherit;padding:7px}
+.global-desk input[type=checkbox]{accent-color:var(--fl-accent)}
+.global-stages {padding-left:22px;color:var(--fl-muted);font-size:13px}
+.global-stages li[data-live=true]{font-weight:700}
+/* Keep clickable labels on distinct rows even in a narrow desktop workbench. */
+.studio-mode .global-map .governance-region[data-world-region="middle-east"] {left:60%!important;top:43%!important}
+.studio-mode .global-map .governance-region[data-world-region="south-asia"] {left:73%!important;top:61%!important}
+.studio-mode .global-map .governance-region[data-world-region="africa"] {left:48%!important;top:65%!important}
+.studio-mode .global-map .governance-region[data-world-region="europe"] {top:20%!important}
+.studio-mode .global-map .governance-region[data-world-region="oceania"] {top:82%!important}
+.studio-mode .global-map .governance-region-map:before {content:"";position:absolute;inset:0;pointer-events:none;opacity:.17;
+background:var(--fl-accent);
+clip-path:polygon(4% 17%,13% 8%,28% 9%,39% 17%,34% 28%,27% 35%,23% 46%,30% 54%,40% 63%,35% 76%,30% 92%,28% 83%,27% 69%,23% 58%,26% 54%,18% 44%,11% 20%,4% 17%,4% 0,46% 0,46% 15%,53% 10%,61% 13%,72% 7%,94% 13%,87% 23%,84% 42%,77% 48%,75% 64%,71% 54%,70% 42%,65% 49%,61% 47%,56% 54%,61% 60%,54% 69%,49% 85%,46% 74%,46% 61%,40% 57%,42% 40%,46% 35%,54% 37%,53% 32%,42% 29%,46% 15%,46% 0,100% 0,100% 79%,94% 79%,91% 89%,80% 88%,81% 77%,88% 69%,94% 79%,100% 79%,100% 0,4% 0)}

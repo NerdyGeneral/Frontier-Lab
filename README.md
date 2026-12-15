@@ -3,8 +3,14 @@
 Frontier Lab is a browser strategy game about running an AI lab. You prepare data, design, train
 and evaluate models, ship them as products, and run the company (staff, compute, hardware,
 customers and cash) week by week against rival labs that play by the same rules. The game is a
-deterministic weekly simulation written in TypeScript with a React interface; this is version
-1.0.0-alpha.16.
+deterministic weekly simulation written in TypeScript with a React interface.
+
+## Desktop alpha.20
+
+[Download the standalone ZIP](https://github.com/NerdyGeneral/Frontier-Lab/archive/refs/heads/downloads/alpha.20.zip)
+and open the extracted `frontier-lab.html` in a desktop browser. See the
+[expansion guide and test results](docs/ALPHA20.md) for the new regional business, industry,
+world projects and four endings. Alpha.16 saves load here. Keep the old export to return to alpha.16.
 
 The [desktop strategy guide and campaign results](docs/CONSOLIDATION_AUDIT.md) cover
 the five offer views, company objectives, product migrations, competitor behavior and

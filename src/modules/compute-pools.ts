@@ -1,3 +1,4 @@
+import { has } from './expansion-projects';
 import { CONTENT } from '../content/catalog';
 import { standardHardware } from '../content/retired-ids';
 import { getRegionalSiteTerms, siteClassDefinition } from '../content/facility-regions';
@@ -196,7 +197,7 @@ export function getComputePools(
     nominalCU: fleet.cloudCU, capacityCU: fleet.cloudCU,
     memoryMU: mulDiv(fleet.cloudCU, general.memoryMUPerCU, RESOURCE_SCALE),
     rackCount: 1, singleRackCU: fleet.cloudCU, singleRackMemoryMU: mulDiv(fleet.cloudCU, general.memoryMUPerCU, RESOURCE_SCALE),
-    trainingBps: 10_000, servingBps: 10_000, variableCentsPerCUw: 0,
+    trainingBps:companyId===state.playerCompanyId&&has(state.slices.products.expansion,'cluster',state.week)?12500:10000, servingBps: 10_000, variableCentsPerCUw: 0,
     staffCoverageBps: 10_000, powerCoverageBps: 10_000, coolingCoverageBps: 10_000,
     bottleneck: fleet.cloudCU ? '' : 'No general cloud capacity is reserved.',
   }];

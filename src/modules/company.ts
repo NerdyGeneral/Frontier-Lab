@@ -57,7 +57,7 @@ function periodicWeek(factId: string, namespaces: ReadonlySet<string>): number |
   const separator = factId.lastIndexOf(':'), namespace = factId.slice(0, separator), suffix = factId.slice(separator + 1);
   // Hired staff use this namespace even after dismissal removes the member record.
   const formerPayroll = namespace.startsWith('staff:') && namespace.endsWith(':payroll');
-  const wave3Receipt = namespace.startsWith('business-invoice:business:') || namespace.startsWith('invoice:agent:') || namespace.startsWith('agent-penalty:') || namespace.startsWith('assurance-invoice:');
+  const wave3Receipt = namespace.startsWith('global:') || namespace.startsWith('business-invoice:business:') || namespace.startsWith('invoice:agent:') || namespace.startsWith('agent-penalty:') || namespace.startsWith('assurance-invoice:');
   const industryReceipt = namespace.startsWith('cloud-revenue:compute-contract:') || namespace.startsWith('cloud-penalty:compute-contract:')
     || /^chip-license-(paid|royalty):chip-license-[a-f0-9]{8}$/.test(namespace);
   if ((!namespaces.has(namespace) && !formerPayroll && !wave3Receipt && !industryReceipt) || !/^[1-9]\d*$/.test(suffix)) return null;

@@ -14,6 +14,8 @@ export interface OperatingRules {
   reserveCents: number;
 }
 export interface CapacityPolicy extends OperatingRules {
+  baselineCU?: number;
+  rentSavedCents?: number;
   quiet: number;
   note: string;
 }

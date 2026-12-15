@@ -190,8 +190,10 @@ function applyTrainingWork(run: TrainingRun, work: number): void {
 // A weekly execution mutates the job records. Model versions and reports are
 // append-only here. Resolution replaces individual entries on reveal or completion.
 function weeklyModels(state:Readonly<GameState>) {
-  const {versions,reports,...jobs}=state.slices.models;
-  return {...structuredClone(jobs),versions:{...versions},reports:{...reports}};
+  const {versions,reports,trainingRuns,evaluationRuns,...jobs}=state.slices.models;
+  return {...structuredClone(jobs),versions:{...versions},reports:{...reports},
+    trainingRuns:Object.fromEntries(Object.entries(trainingRuns).map(([id,run])=>[id,run.status==='running'?structuredClone(run):run])),
+    evaluationRuns:Object.fromEntries(Object.entries(evaluationRuns).map(([id,run])=>[id,run.status==='running'?structuredClone(run):run]))};
 }
 function advanceLab(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
   const data = structuredClone(state.slices.data), models = weeklyModels(state);

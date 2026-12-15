@@ -6,6 +6,7 @@ Current documents:
 | --- | --- |
 | [../README.md](../README.md) | What the game is, how to run and test it, the repository layout |
 | [../START_HERE.md](../START_HERE.md) | How the engine works, with file pointers, and the invariants you must not break |
+| [ALPHA20.md](ALPHA20.md) | Desktop expansion guide, commercial rules and α.20 test results |
 | [CONSOLIDATION_AUDIT.md](CONSOLIDATION_AUDIT.md) | Desktop guide, 60 campaign runs, rival recovery and mature save timings |
 | [OPERATIONS_AUDIT.md](OPERATIONS_AUDIT.md) | Earlier fresh-start comparisons across 36 campaigns through Week 520, including capacity rules and cash stress |
 | [INVESTMENT_AUDIT.md](INVESTMENT_AUDIT.md) | Premium Chat, API and contract comparisons from the same earned campaign saves |

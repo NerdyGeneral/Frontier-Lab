@@ -522,7 +522,7 @@ export function resolveChips(_state: Readonly<GameState>, context: ModuleContext
 
 /** Customer work only. Internal research assistance and idle capacity do not establish a serving record. */
 export function recordCustomerServing(state: Readonly<GameState>, context: ModuleContext): DomainResult {
-  const compute = structuredClone(state.slices.compute), requests = new Map(context.resources.requests.map(request => [request.id, request]));
+  const compute = { ...state.slices.compute, servingHistory: { ...state.slices.compute.servingHistory } }, requests = new Map(context.resources.requests.map(request => [request.id, request]));
   const observations = new Map<string, ServingHistoryWeek>();
   for (const grant of context.resources.computeGrants) {
     const request = requests.get(grant.requestId);

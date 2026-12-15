@@ -1,3 +1,5 @@
+import { expansionRequests,settleExpansion } from './global-markets';
+import { validateExpansion,applyExpansion,expansionQuote } from './expansion-commerce';
 import { defaults, FUND, validateStrategyCommand } from './company-strategy';
 import { rememberFor } from '../core/canonical';
 import { CONTENT } from '../content/catalog';
@@ -226,12 +228,13 @@ export function createProductsModule(content: GameContent): DomainModule {
   const featureError = (f: ProductFeatures) => !f || Object.keys(f).sort().join() !== ['deepReasoning', 'extendedContext', 'memory'].sort().join() || Object.values(f).some(v => typeof v !== 'boolean');
   const names: Record<ProductKind, string> = { 'basic-chat': 'Basic Chat', 'developer-api': 'Developer API', 'business-docs': 'Business Documents' };
   return {
-    id: 'products', owns: ['products'], commandKinds: ['schedule_transition','set_market_strategy','fund_distribution','set_operating_rules', 'win_back', 'configure_product_offer', 'retire_product', 'deploy_product', 'set_product_terms', 'set_offer_access', 'set_product_paused', 'set_product_features', 'set_consumer_sessions', 'upgrade_product', ...COMMERCE_COMMANDS, ...PRODUCT_EFFICIENCY_COMMANDS, ...PRODUCT_STRATEGY_COMMANDS, ...RELEASE_REHEARSAL_COMMANDS, ...PREPARED_RELEASE_COMMANDS, ...CANARY_COMMANDS, ...RUNTIME_GUARDRAIL_COMMANDS, ...ASSURANCE_COMMANDS, ...BATCH_COMMANDS],
+    id: 'products', owns: ['products'], commandKinds: ['expand_lab','schedule_transition','set_market_strategy','fund_distribution','set_operating_rules', 'win_back', 'configure_product_offer', 'retire_product', 'deploy_product', 'set_product_terms', 'set_offer_access', 'set_product_paused', 'set_product_features', 'set_consumer_sessions', 'upgrade_product', ...COMMERCE_COMMANDS, ...PRODUCT_EFFICIENCY_COMMANDS, ...PRODUCT_STRATEGY_COMMANDS, ...RELEASE_REHEARSAL_COMMANDS, ...PREPARED_RELEASE_COMMANDS, ...CANARY_COMMANDS, ...RUNTIME_GUARDRAIL_COMMANDS, ...ASSURANCE_COMMANDS, ...BATCH_COMMANDS],
     validateCommand(state, command) {
       const p = command.payload;
       const target = 'productId' in p ? p.productId : 'releaseId' in p ? state.slices.products.preparedReleases?.[p.releaseId]?.productId
         : 'canaryId' in p ? state.slices.products.canaryReleases?.[p.canaryId]?.productId : 'rehearsalId' in p ? state.slices.products.releaseRehearsals?.[p.rehearsalId]?.productId
           : 'jobId' in p ? state.slices.products.batchJobs?.[p.jobId]?.productId : 'contractId' in p ? state.slices.products.assuranceContracts?.[p.contractId]?.productId : undefined;
+      if(p.kind==='expand_lab')return validateExpansion(state,command);
       if (p.kind==='set_market_strategy' || p.kind==='fund_distribution' || p.kind==='schedule_transition')
         return validateStrategyCommand(state, command);
       if (target && (state.slices.products.offers[target]?.transition || state.queuedCommands.some(q=>q.payload.kind==='schedule_transition' && q.payload.weeks && q.payload.productId===target))
@@ -337,6 +340,7 @@ export function createProductsModule(content: GameContent): DomainModule {
     },
     quoteCommand(_state, command) {
       const choice=command.payload;
+      if(choice.kind==='expand_lab')return expansionQuote(_state,choice.action);
       if (choice.kind==='set_market_strategy') return {upfrontCostCents:0,weeklyCostDeltaCents:0,summary:'Change public positioning next week. The chosen objective takes effect at the next full quarter.'};
       if (choice.kind==='fund_distribution') return {upfrontCostCents:FUND,weeklyCostDeltaCents:0,summary:'Spend $25,000 for 25% additional trial reach for 26 weeks. Demand and serving limits still apply.'};
       if (choice.kind==='schedule_transition') return {upfrontCostCents:0,weeklyCostDeltaCents:0,summary:!choice.weeks?'Cancel retirement and restore the previous signup policy.':
@@ -381,6 +385,7 @@ export function createProductsModule(content: GameContent): DomainModule {
     },
     applyCommand(state, command) {
       const choice=command.payload;
+      if(choice.kind==='expand_lab')return applyExpansion(state,command,choice.action);
       if (choice.kind==='set_market_strategy' || choice.kind==='fund_distribution' || choice.kind==='schedule_transition'){
         const products=structuredClone(state.slices.products);
         if(choice.kind==='schedule_transition') {
@@ -485,7 +490,7 @@ export function createProductsModule(content: GameContent): DomainModule {
         const assuranceMessages = assuranceTermBoundary({ ...state, slices: { ...state.slices, products: reservingProducts } }, reservingProducts, ctx);
         commercial.messages = [...(commercial.messages ?? []), ...assuranceMessages];
         const reservingState = { ...state, slices: { ...state.slices, products: reservingProducts } };
-        const workRequests: WorkRequest[] = [...businessRequests(reservingState, ctx.week), ...productEfficiencyRequests(reservingState), ...releaseRehearsalRequests(reservingState, content), ...preparedReleaseRequests(reservingState, content), ...runtimeGuardrailRequests(reservingState), ...assuranceRequests(reservingState, ctx.week), ...batchRequests(reservingState, ctx.week)];
+        const workRequests: WorkRequest[] = [...expansionRequests(reservingState,ctx.week), ...businessRequests(reservingState, ctx.week), ...productEfficiencyRequests(reservingState), ...releaseRehearsalRequests(reservingState, content), ...preparedReleaseRequests(reservingState, content), ...runtimeGuardrailRequests(reservingState), ...assuranceRequests(reservingState, ctx.week), ...batchRequests(reservingState, ctx.week)];
         for (const d of Object.values(state.slices.products.deployments)) if (d.status === 'building' && !manualModelOfflineReason(state, d.modelId)) workRequests.push({ id: 'deploy-work:' + d.id, companyId: d.companyId, taskId: d.id, category: 'development', normalizedWorkCUw: 0, memoryMU: 0, priority: 10, poolId: 'auto', staffDemand: [{ role: 'ml', staffWeeks: Math.min(RESOURCE_SCALE, d.requiredStaff - d.completedStaff) }] });
         workRequests.push(...nativeProductStoreRequests(reservingState, ctx.week), ...standardServingRequests(reservingState, content, ctx.week));
         return { ...commercial, workRequests, schedule };
@@ -579,6 +584,7 @@ export function createProductsModule(content: GameContent): DomainModule {
         const commercial = businessSettle(state, ctx), products = commercial.updates!.products!, facts: NonNullable<ReturnType<NonNullable<DomainModule['handlers']['settle']>>['facts']> = commercial.facts ?? [];
         facts.push(...settleAssurance(state, products, ctx));
         facts.push(...settleBatch(state, products, ctx));
+        facts.push(...settleExpansion(state,products,ctx));
         for (const p of Object.values(products.offers)) {
           const u = products.lastUsage[p.id]; if (!u || u.week !== ctx.week || u.paidAccounts === 0) continue;
           const id = 'invoice:' + p.id + ':' + ctx.week; if (products.invoices.some(i => i.id === id)) continue;

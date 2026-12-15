@@ -62,6 +62,7 @@ export interface Rejection { code: ReasonCode; message: string }
 export type CommandPayload =
   | import('./operations').OperationsCommand
   | import('./strategy').StrategyCommand
+  | import('./expansion').ExpansionCommand
   | FleetCommand
   | IndustryCommand
   | import('./sandbox-runs').SandboxCommand

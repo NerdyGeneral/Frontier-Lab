@@ -1,11 +1,12 @@
 import type { GameState, SliceKey } from '../contracts/types';
-import { cloneFrozenPlain, freezeDeep } from './canonical';
+import { cloneFrozenPlain, freezeDeep, isImmutableCopy } from './canonical';
 
 /** Object.freeze does not protect Map/Set/Date internals. The existing state
  * boundary can admit these in extra fields, so preserve fresh-copy isolation
  * for them instead of treating a frozen outer object as immutable data. */
 export function canReuseReadSnapshot(value: unknown): boolean {
   if (value === null || typeof value !== 'object') return typeof value !== 'function';
+  if (isImmutableCopy(value)) return true;
   const prototype = Object.getPrototypeOf(value);
   if (!Object.isFrozen(value) || (!Array.isArray(value) && prototype !== Object.prototype && prototype !== null)) return false;
   return Object.values(value).every(canReuseReadSnapshot);

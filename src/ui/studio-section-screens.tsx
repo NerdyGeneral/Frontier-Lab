@@ -2,7 +2,7 @@ import type { ComponentType } from 'react';
 import type { StudioSection, StudioSectionId } from '../core/studio-navigation';
 import type { StudioIntent, StudioPanelId } from '../core/studio-tasks';
 import type { PanelProps } from './panels';
-import { CapacityScreen, DiscoveriesScreen, ModelsScreen, OffersScreen, ReputationScreen, SafetyScreen, SiliconScreen, SitesPowerScreen } from './lazy-panels';
+import { CommerceScreen, CapacityScreen, DiscoveriesScreen, ModelsScreen, OffersScreen, ReputationScreen, SafetyScreen, SiliconScreen, SitesPowerScreen } from './lazy-panels';
 import type { StudioPlanDraft } from '../contracts/wave25-studio';
 
 /**
@@ -38,6 +38,10 @@ export interface StudioSectionScreenProps extends PanelProps {
   intent: StudioIntent | null;
   requestId: number;
   automation?: boolean;
+  region?: import('../contracts/expansion').Region;
+  focusOffer?:string;
+  accreditationSelection?:{intentId:number;experimentId:string};
+  onMarkets?: (region?:import('../contracts/expansion').Region)=>void;
   onOpenAutomation?: () => void;
   paused: boolean;
   /** Open another destination (any panel id), the same as a pin or menu link. */
@@ -52,6 +56,8 @@ export type StudioSectionScreenRegistry = Readonly<Partial<Record<StudioSectionI
 
 /** Register a section's unified screen here, keyed by its section id. */
 export const STUDIO_SECTION_SCREENS: StudioSectionScreenRegistry = {
+  customers: CommerceScreen,
+  partnerships: CommerceScreen,
   capacity: CapacityScreen,
   'sites-power': SitesPowerScreen,
   silicon: SiliconScreen,

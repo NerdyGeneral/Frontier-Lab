@@ -8,11 +8,12 @@ import { serviceFit } from './service-fit';
 import { weakestServiceBps } from './tier-rules';
 import { rememberFor } from '../core/canonical';
 
-export interface Attention { priority:number; title:string; detail:string; panel:StudioPanelId }
+export interface Attention { priority:number; title:string; detail:string; panel:StudioPanelId; job?:string; offer?:string; region?:import('../contracts/expansion').Region }
 export function needsAttention(s:GameState):Attention[]{
   return rememberFor(s,'attention',()=>{
     const rows:Attention[]=[], id=s.playerCompanyId, {products,company,models}=s.slices;
-    const add=(priority:number,title:string,detail:string,panel:StudioPanelId)=>rows.push({priority,title,detail,panel});
+    let offer:string|undefined;
+    const add=(priority:number,title:string,detail:string,panel:StudioPanelId)=>rows.push({priority,title,detail,panel,...(offer?{offer}:{})});
     const cash=company.companies[id].cashCents, base=getKnownWeeklyBaseCost(s);
     const free=cash-reservedCash(s);
     if(company.companies[id].arrearsCents || free<base*3 && (reservedCash(s)>0 || company.companies[id].lastWeek.revenueCents<base))
@@ -20,7 +21,7 @@ export function needsAttention(s:GameState):Attention[]{
     const check=(p:ProductOffer, modelId:string)=>{
       if (!models.versions[modelId] || !products.deployments[p.deploymentId]) return;
       const fit=serviceFit(s,p,modelId);
-      if(!fit.fits) add(1,p.name+' upgrade at risk',fit.requiredMU>fit.memory?'The new model needs more memory in one compatible pool.':'Too little serving compute for the selected model.','compute');
+      if(!fit.fits) rows.push({priority:1,offer:p.id,title:p.name+' upgrade at risk',detail:fit.requiredMU>fit.memory?'The new model needs more memory in one compatible pool.':'Too little serving compute for the selected model.',panel:p.kind==='developer-api'?'developer-api':'product'});
     };
     for(const q of s.queuedCommands){
       if(q.companyId!==id) continue;
@@ -32,10 +33,11 @@ export function needsAttention(s:GameState):Attention[]{
     for(const p of all){
       if (p.companyId!==id || p.retiredWeek || p.status!=='active') continue;
       const panel=p.kind==='basic-chat'?'product':p.kind==='developer-api'?'developer-api':'business-commitments';
+      offer=p.id;
       const u=products.lastUsage[p.id], net=productProfit(s,p);
       if (p.transition?.hold) add(2,p.name+' migration waiting',p.transition.hold,panel);
-      if (u?.paidAccounts && weakestServiceBps(u)<9800) add(1,p.name+' is short on service',(weakestServiceBps(u)/100).toFixed(1)+'% on the weakest paid plan. Check compute and memory.','compute');
-      else if(u?.trialRequestedWork && u.trialExecutedWork<u.trialRequestedWork) add(3,p.name+' has a trial backlog','Some trial requests could not be served this week.','compute');
+      if (u?.paidAccounts && weakestServiceBps(u)<9800) add(1,p.name+' is short on service',(weakestServiceBps(u)/100).toFixed(1)+'% on the weakest paid plan. Check compute and memory.',panel);
+      else if(u?.trialRequestedWork && u.trialExecutedWork<u.trialRequestedWork) add(3,p.name+' has a trial backlog','Some trial requests could not be served this week.',panel);
       if (net && net.contribution<0) add(2,p.name+' is losing money',formatMoney(net.contribution)+' estimated contribution this week.',panel);
       const key=p.kind==='basic-chat'?'conversation':p.kind==='developer-api'?'coding':'documents';
       const current=models.versions[p.publicModelId??''];
@@ -47,7 +49,16 @@ export function needsAttention(s:GameState):Attention[]{
       const cut=all.find(o=>o.companyId!==id && o.kind===p.kind && o.status==='active' && !company.companies[o.companyId].bankruptWeek
         && o.lastPriceCutWeek!==undefined && o.lastPriceCutWeek>s.week-4);
       if(cut)add(4,cut.name+' cut its price',formatMoney(products.contracts[cut.contractId].weeklyPriceCents)+' weekly reference price. Compare the effect of a counteroffer on '+p.name+'.',panel);
-      if(threat)add(4,company.companies[threat.companyId].name+' moved ahead','A recent release beats '+p.name+' on '+key+' with comparable or better reliability.','market');
+      if(threat)add(4,company.companies[threat.companyId].name+' moved ahead','A recent release beats '+p.name+' on '+key+' with comparable or better reliability.',panel);
+    }
+    offer=undefined;
+    const x=products.expansion;
+    if(x) for(const region of Object.keys(x.markets) as import('../contracts/expansion').Region[]){
+      const m=x.markets[region]!,d=m.desks[id];
+      if(!d?.active)continue;
+      const push=(title:string,detail:string)=>rows.push({priority:2,title,detail,region,panel:'customer-briefs'});
+      if(m.buyer.owner===id&&m.buyer.through<=s.week+2)push('Regional renewal · '+region,'Service through Week '+m.buyer.through+'. Review the next bid.');
+      if(d.requested>d.served||d.lossWeeks>=3)push('Review '+region,d.reason+' · '+formatMoney(d.sales-d.costs)+' before shared compute.');
     }
     for(const a of Object.values(products.commercialContracts)){
       if(a.companyId===id && a.status==='active' && a.termEndsWeek && a.termEndsWeek<=s.week+4 && !a.proposal)
@@ -55,7 +66,7 @@ export function needsAttention(s:GameState):Attention[]{
     }
     for(const r of Object.values(models.trainingRuns)){
       if(r.companyId===id && r.status!=='complete' && r.status!=='paused' && !r.lastProgress && r.lastBottleneck)
-        add(2,'Training stalled',r.lastBottleneck,'lab-projects');
+        rows.push({priority:2,title:'Training stalled',detail:r.lastBottleneck,panel:'lab-projects',job:r.id});
     }
     return rows.sort((a,b)=>a.priority-b.priority);
   });

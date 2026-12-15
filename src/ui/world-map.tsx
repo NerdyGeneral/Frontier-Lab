@@ -25,8 +25,8 @@ function moveRegion(event: KeyboardEvent<HTMLButtonElement>, index: number) {
   event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[data-world-region]')[next]?.focus();
 }
 
-export function WorldRegionMap({ game, region, onSelect, access, compact = false }: {
-  game: GameState; region?: string; onSelect: (region: WorldRegionId) => void; access?: Readonly<Record<string, number | null>>; compact?: boolean;
+export function WorldRegionMap({ game, region, onSelect, access, overlay, compact = false }: {
+  game: GameState; region?: string; onSelect: (region: WorldRegionId) => void; access?: Readonly<Record<string, number | null>>; compact?: boolean; overlay?:Record<string,string>;
 }) {
   const world = game.slices.world, owner = game.playerCompanyId;
   const sites = Object.values(game.slices.compute.facilities).filter(site => site.status === 'active');
@@ -39,24 +39,24 @@ export function WorldRegionMap({ game, region, onSelect, access, compact = false
         const regionalSites = sites.filter(site => regionalEnergyTerms(site.region).worldRegion === row.id);
         const ownSites = regionalSites.filter(site => site.companyId === owner).length;
         const visibleAccess = regionsAccess[jurisdictionId];
-        const detail = 'Tier ' + law.level + ' · ' + ownSites + ' owned / ' + (regionalSites.length - ownSites) + ' other sites';
+        const detail = overlay?.[row.id] ?? 'Tier ' + law.level + ' · ' + ownSites + ' owned / ' + (regionalSites.length - ownSites) + ' other sites';
         return <button key={row.id} type="button" data-world-region={row.id} data-law-level={law.level} aria-pressed={region === row.id}
           className="governance-region" style={{ left: row.x / 10 + '%', top: row.y / 5 + '%', '--world-access': (visibleAccess ?? 0) / 100 + '%' } as CSSProperties}
           aria-label={row.name + ' · ' + JURISDICTIONS[jurisdictionId].name + ' · ' + detail + (visibleAccess != null ? ' · ' + percent(visibleAccess) + ' access' : '')}
           onKeyDown={event => moveRegion(event, index)} onClick={() => onSelect(row.id)}>
           {!compact && <span className="governance-region-ring" aria-hidden="true">{regionalSites.length ? <Building2 size={13} /> : <MapPin size={13} />}</span>}
-          <span><strong>{row.name}</strong><small>{compact ? 'Tier ' + law.level + ' · ' + ownSites + ' owned' : detail}{!compact && visibleAccess != null && ' · ' + percent(visibleAccess) + ' access'}</small></span>
+          <span><strong>{row.name}</strong><small>{overlay?.[row.id] ?? (compact ? 'Tier ' + law.level + ' · ' + ownSites + ' owned' : detail)}{!compact && visibleAccess != null && ' · ' + percent(visibleAccess) + ' access'}</small></span>
         </button>;
       })}
     </div>
-    <div className="governance-faction-strip" aria-label="Factions on the map">{FACTION_IDS.map(factionId => {
+    {!overlay&&<div className="governance-faction-strip" aria-label="Factions on the map">{FACTION_IDS.map(factionId => {
       const threat = world.containment.threat?.factionId === factionId;
       const standing = world.factions.rows[factionId].standing[owner] ?? AI_FACTIONS[factionId].standing;
       return <a key={factionId} href={'#world-containment/faction/' + factionId} data-threat={threat || undefined}>
         <span aria-hidden="true" className="governance-region-ring" style={{ '--world-access': standing + '%' } as CSSProperties}>{threat && <CircleAlert size={14} />}</span>
         <strong>{AI_FACTIONS[factionId].name}</strong><small>{standing} standing</small>
       </a>;
-    })}</div>
+    })}</div>}
   </div>;
 }
 

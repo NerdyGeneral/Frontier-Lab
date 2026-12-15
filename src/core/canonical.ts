@@ -131,6 +131,27 @@ export function cloneFrozenPlain<T extends object>(value: T): Readonly<T> | unde
   catch (error) { if (error === NON_PLAIN_CLONE) return undefined; throw error; }
 }
 
+// Built-in handlers return fresh slice records or descendants from their
+// immutable input. Adopt those records directly. Extension modules, unusual
+// prototypes and strict validation keep the isolated copy path.
+export function adoptSlice<T extends object>(value:T): T | undefined {
+  function adopt(v:object, depth:number):boolean {
+    if (plainCopies.has(v)) return true;
+    const proto=Object.getPrototypeOf(v);
+    if (proto!==Object.prototype && proto!==Array.prototype && proto!==null) return false;
+    const fields=v as Record<string,unknown>;
+    for (const key of Object.keys(fields)) {
+      const child=fields[key];
+      if (child && typeof child==='object' && !adopt(child,depth+1)) return false;
+    }
+    Object.freeze(v);
+    deepFrozen.add(v);
+    if (depth<=2) plainCopies.add(v);
+    return true;
+  }
+  return adopt(value,0) ? value : undefined;
+}
+
 const frozenResults = new WeakMap<object, Map<string, unknown>>();
 /** Remember a pure result derived only from one deep-frozen record (plus whatever is
  * spelled out in `key`). A mutable record is never cached: the result is recomputed,

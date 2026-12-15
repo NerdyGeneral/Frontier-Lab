@@ -8,7 +8,7 @@ import type { EraId, TechnologyTrackId } from '../contracts/research-eras';
 import { isActiveLabJob } from '../contracts/wave1';
 import { CONTENT } from '../content/catalog';
 import { RESEARCH_ERAS, technologyOf } from '../content/research-eras';
-import { EFFICIENCY_RULES, SYSTEM_RULES, VARIANT_RULES } from '../content/wave4-research';
+import { PREFIX_CACHE, EFFICIENCY_RULES, SYSTEM_RULES, VARIANT_RULES } from '../content/wave4-research';
 import { CHIP_GENERATION_RULES } from '../content/wave28-silicon';
 import { DESIGN_RECIPES, TRAINING_WORKSPACES } from '../content/model-designs';
 import { CUSTOMIZATION_RESEARCH, isCustomizationResearch } from '../content/model-customization-research';
@@ -623,6 +623,7 @@ function DiscoveryDetail({ game, canAct, onQueue, onOpenPanel, catalogLock, node
 
     <section className="discovery-fund" aria-label="Fund it">
       <h3>Fund it</h3>
+      {node.status!=='complete'&&<ResearchPayback game={game} node={node}/>}
       <dl className="discovery-facts"><div><dt>Entry fee{node.project ? ' · paid' : ''}</dt><dd>{formatMoney(node.feeCents)}</dd></div><div><dt>{WORK_POINT_LABELS[node.role]} work</dt><dd>{formatWorkPoints(node.requiredStaff)} points</dd></div><div><dt>Research compute</dt><dd>{formatUnits(node.requiredWork)} CUw</dd></div><div><dt>Timing</dt><dd>{node.status === 'complete' ? 'Done' : node.status === 'pending' ? 'Ready next week' : estimate.label}</dd></div></dl>
       {node.project && node.status !== 'complete' && <div className="discovery-progress">
         <label htmlFor={'discovery-staff-' + node.id}>{WORK_POINT_LABELS[node.role]} work · {formatWorkPoints(node.project.completedStaff)} / {formatWorkPoints(node.requiredStaff)}</label>
@@ -681,4 +682,23 @@ function DiscoveryDetail({ game, canAct, onQueue, onOpenPanel, catalogLock, node
     </div>
     </div>
   </article>;
+}
+
+function ResearchPayback({game,node}:{game:GameState;node:TreeNode}){
+  const id=game.playerCompanyId;
+  const rate=CONTENT.opening.rentCentsPerCUWeek;
+  const cost=node.feeCents+Math.ceil(node.requiredWork*rate/1e9);
+  const weekly=Object.values(game.slices.products.lastUsage).reduce((n,u)=>{
+    const p=game.slices.products.offers[u.productId];
+    if(!p||p.companyId!==id||p.status!=='active'||u.week!==game.week)return n;
+    return n+u.paidExecutedWork;
+  },0);
+  const value=Math.round(weekly*rate/1e9);
+  const cache=node.id==='R8A';
+  // Standard 500 input / 100 output requests spend half their work on input.
+  const share=cache?.5*PREFIX_CACHE.reusedInputShareBps/10000*(1-PREFIX_CACHE.hitWorkBps/10000):.1;
+  const saving=Math.round(value*share);
+  return <p className="small-note">Entry and research compute at cloud rates · {formatMoney(cost)}.
+    {saving>0&&(cache||node.id==='R8')&&<> {cache?'A warm prefix cache on standard requests could save about':'If routing saves 10% of paid work, that releases'} {formatMoney(saving)}/week at current traffic.
+    Estimated payback · {Math.ceil(cost/saving)} weeks before installation and extra memory. Cash savings require returning rentals.</>}</p>;
 }

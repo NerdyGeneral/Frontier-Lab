@@ -590,6 +590,13 @@ export function isCommerceCommand(payload: CommandPayload): boolean { return (CO
 // Weekly phases append invoices. Closed receipts are immutable and never
 // edited in place, even when history is trimmed at the end of settlement.
 function weeklyProducts(state:Readonly<GameState>):ProductsSlice {
-  const {invoices,commercialInvoices,...active}=state.slices.products;
-  return {...structuredClone(active),invoices:[...invoices],commercialInvoices:[...commercialInvoices]};
+  // Audit bindings and completed batches are immutable evidence. Activating
+  // a newer check can still disable a previous one, so copy the record shell.
+  const {invoices,commercialInvoices,runtimeGuardrails,batchJobs,assuranceInvoices,...active}=state.slices.products;
+  return {...structuredClone(active),invoices:[...invoices],commercialInvoices:[...commercialInvoices],
+    ...(assuranceInvoices?{assuranceInvoices:[...assuranceInvoices]}:{}),
+    ...(runtimeGuardrails?{runtimeGuardrails:Object.fromEntries(Object.entries(runtimeGuardrails).map(([k,v])=>
+      [k,v.status==='active'?{...v}:structuredClone(v)]))}:{}),
+    ...(batchJobs?{batchJobs:Object.fromEntries(Object.entries(batchJobs).map(([k,v])=>
+      [k,v.invoiceId?v:structuredClone(v)]))}:{})};
 }

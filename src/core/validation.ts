@@ -81,7 +81,7 @@ export function assertSerializableStateValue(v: unknown, depth = 0): void {
   if (typeof v === 'number') integer(v, 'Stored number', false);
   else if (typeof v === 'string' && v.length > 2000) fail('Stored text is too long.');
   else if (Array.isArray(v)) { if (v.length > 10000) fail('State collection is too large.'); v.forEach(x => assertSerializableStateValue(x, depth + 1)); }
-  else if (v && typeof v === 'object') { const entries = Object.entries(v); if (entries.length > 10000) fail('State record is too large.'); for (const [k, x] of entries) { id(k, 'Record key'); assertSerializableStateValue(x, depth + 1); } }
+  else if (v && typeof v === 'object') { const keys = Object.keys(v); if (keys.length > 10000) fail('State record is too large.'); for (const k of keys) { id(k, 'Record key'); assertSerializableStateValue((v as Record<string,unknown>)[k], depth + 1); } }
   else if (v === undefined || typeof v === 'function' || typeof v === 'bigint' || typeof v === 'symbol') fail('State contains an unsupported value.');
   if (immutable) checkedDepth.set(immutable, depth);
 }

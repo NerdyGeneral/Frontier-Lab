@@ -239,8 +239,8 @@ export function getStudioManagementReview(game: GameState, payload: CommandPaylo
     else {
       const preset=PRESETS[rules.preset??'balanced'];
       add('Operating preset',preset.label);
-      add('Add capacity', rules.rent ? 'Above '+preset.busy+'% projected load' : 'Manual');
-      add('Release rentals', rules.release ? 'After '+preset.wait+' weeks below '+preset.release+'%' : 'Manual');
+      add('Add capacity', rules.rent ? 'Protect service, then cover expected sales' : 'Manual');
+      add('Release rentals', rules.release ? 'After '+preset.wait+' weeks with unused capacity' : 'Manual');
       add('Trial intake', rules.protect ? 'Hold below 98% paid service' : 'Manual');
       if (rules.rent) {
         add('Rental ceiling', rules.ceilingCU + ' CU');
@@ -343,6 +343,24 @@ export function getStudioManagementReview(game: GameState, payload: CommandPaylo
   }
 
   switch (payload.kind) {
+    case 'expand_lab': {
+      const a=payload.action;
+      field('action','Regional decision',a.op+' · '+a.region.replaceAll('-',' '));
+      if(a.op==='deploy'){
+        add('Product',game.slices.products.offers[a.config.offer]?.name??a.config.offer);
+        add('Model',modelName(a.config.model));
+        if(a.config.fallback)add('Fallback',modelName(a.config.fallback));
+        add('Plan',a.config.plan+' · '+formatMoney(a.config.price)+(a.config.plan==='API'?' per 100 requests · '+a.config.api:' weekly'));
+        add('Route',a.config.route+' · '+a.config.units+' rented CU · '+a.config.reserve+' reserved');
+        if(a.config.resident)add('Residency','Local requests only');
+      }
+      if('project' in a)add('Project',a.project);
+      if('rival' in a)add('Counterparty',game.slices.company.companies[a.rival]?.name??a.rival);
+      if('units' in a)add('Units',String(a.units));
+      if(a.op==='bid')add('Customer terms',a.discount+'% discount'+(a.exclusive?' · exclusive':''));
+      if(a.op==='finish')add('Ending',a.ending);
+      break;
+    }
     case 'set_product_terms': {
       const offer = owned(game.slices.products.offers[payload.productId]);
       if (offer?.kind === 'developer-api') {

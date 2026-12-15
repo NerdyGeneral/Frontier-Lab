@@ -1,3 +1,4 @@
+import { has } from './expansion-projects';
 import { WORLD_REGIONS, type WorldRegionId } from '../content/industry/world-regions';
 import { commodityDefinition, SUPPLY_RULES, SUPPLY_TYPES } from '../content/supply/commodities';
 import type { CommodityId, MaterialRequest, SupplyCommand, SupplySlice } from '../contracts/supply';
@@ -52,7 +53,10 @@ function inspectMaterialPurchase(state: Readonly<GameState>, command: PurchaseCo
   const definition = commodityDefinition(commodity);
   const marketStock = supply?.markets[marketKey(region, commodity)]?.stock ?? definition.marketCapacityUnits;
   const availabilityBps = supplyAvailabilityBps(state, issuedForWeek);
-  const unitCents = materialSpotPrice(region, commodity, marketStock, availabilityBps);
+  const market=state.slices.products.expansion?.markets[region];
+  const contracted=companyId===state.playerCompanyId && commodity==='kits' && market?.supplierSize && market.supplierUntil>=issuedForWeek && quantity>=market.supplierSize;
+  const discount=contracted?(market.supplierSize>=12?0.8:0.9)*(has(state.slices.products.expansion,'supplier',issuedForWeek,region)?.8:1):1;
+  const unitCents = Math.ceil(materialSpotPrice(region, commodity, marketStock, availabilityBps)*discount);
   const reservedUnits = reservedMarketUnits(state, region, commodity, id);
   const validQuantity = Number.isSafeInteger(quantity) && quantity > 0 && quantity <= SUPPLY_RULES.maxPurchaseUnits;
   const feeCents = validQuantity ? checkedInteger(unitCents * quantity, 'Material purchase cost') : 0;

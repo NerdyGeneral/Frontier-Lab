@@ -1,3 +1,4 @@
+import { assertExpansion } from './expansion-validation';
 import { GOALS, POSITIONS } from '../contracts/strategy';
 import { validRules } from '../contracts/operations';
 import { REVIEW_LIMIT } from '../modules/offer-results';
@@ -59,6 +60,7 @@ export function assertUsageMeter(usage: WeeklyUsage): UsageMeter {
  * with the other saved records of that week, never with a re-run of today's formulas. */
 export function assertWave2MarketState(state: GameState, content: GameContent): void {
   const { company, models, products, markets } = state.slices;
+  if(products.expansion!==undefined)assertExpansion(state,products.expansion);
   const strategy=products.strategy;
   if (strategy!==undefined) {
     record(strategy,'Company strategy');
@@ -94,7 +96,9 @@ export function assertWave2MarketState(state: GameState, content: GameContent): 
     if (t.hold!==undefined) note(t.hold);
   }
   const policy = products.operatingRules;
-  if (policy !== undefined) check(validRules(policy) && Number.isSafeInteger(policy.quiet) && policy.quiet >= 0 && policy.quiet <= 3
+  if (policy !== undefined) check(validRules(policy)
+    && (policy.baselineCU===undefined || Number.isSafeInteger(policy.baselineCU) && policy.baselineCU>=0)
+    && (policy.rentSavedCents===undefined || Number.isSafeInteger(policy.rentSavedCents)) && Number.isSafeInteger(policy.quiet) && policy.quiet >= 0 && policy.quiet <= 3
     && typeof policy.note === 'string' && policy.note.length < 400, 'Invalid capacity policy.');
   if (markets.audience !== undefined) record(markets.audience, 'Audience history');
   const exits = new Map<string, number>();
@@ -142,7 +146,7 @@ export function assertWave2MarketState(state: GameState, content: GameContent): 
     for (const r of markets.reviews) {
       checkedInteger(r.start); checkedInteger(r.startCash); checkedInteger(r.through);
       check(typeof r.commandId === 'string' && r.commandId.length > 0 && r.commandId.length <= 200 && !seen.has(r.commandId)
-        && products.offers[r.offerId]?.companyId === state.playerCompanyId && [2, 4, 8].includes(r.weeks)
+        && products.offers[r.offerId]?.companyId === state.playerCompanyId && [2, 4, 8, 13].includes(r.weeks)
         && r.start <= state.week && r.through === Math.min(state.week, r.start + r.weeks), 'Invalid forecast period.');
       seen.add(r.commandId);
       for (const totals of [r.actual, r.projected]) {

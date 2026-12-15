@@ -1,3 +1,4 @@
+import { expansionRequests } from './global-markets';
 import { positionLabels, strategyReach } from './company-strategy';
 import { signupsOpen } from './customer-retention';
 import type { AudienceWeek } from '../contracts/operations';
@@ -199,14 +200,16 @@ export function offerTrialSlots(state: Readonly<GameState>, content: GameContent
   if (limit <= 0) return 0;
   const demand = productDemand(state, p, content, ctx.week + 1);
   const serving = standardServingRequests(state, content, ctx.week + 1, p.companyId);
+  const protectedWork=expansionRequests(state,ctx.week+1,p.companyId).filter(r=>r.priority<99);
+  const commercial=commercialCapacityRequests(state,p.companyId);
+  const pilot=p.companyId===state.playerCompanyId?pilotFollowOnRequests(state,ctx.week+1):[];
   const fits = (extra: number) => {
     // New trials remain with the incumbent while the candidate keeps its
     // real work, resident memory and allocator priority in the forecast.
     const requests: WorkRequest[] = serving.map(request => request.id === 'serve:' + p.id ? { ...request,
       normalizedWorkCUw: request.normalizedWorkCUw + extra * segment.trialExchanges * demand.meter.work,
       memoryMU: request.memoryMU + extra * (demand.meter.sessionMemory + (activeEfficiency(state, p.id, 'prefix-cache') ? PREFIX_CACHE.tenantMemoryMU : 0)) } : request);
-    requests.push(...commercialCapacityRequests(state, p.companyId));
-    if (p.companyId === state.playerCompanyId) requests.push(...pilotFollowOnRequests(state, ctx.week + 1));
+    requests.push(...commercial,...pilot,...protectedWork);
     const forecast = compute.grantResources!(state, { ...ctx, resources: { requests, computeGrants: [], staffGrants: ctx.resources.staffGrants } });
     return requests.every(request => { const grant = forecast.computeGrants?.find(item => item.requestId === request.id); return grant && grant.hardwareEffectiveCUw === request.normalizedWorkCUw && grant.memoryMU >= request.memoryMU; });
   };

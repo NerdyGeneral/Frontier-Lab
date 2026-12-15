@@ -54,7 +54,7 @@ function assertWorkPool(state: GameState, pool: ComputePool, project: FacilitySp
   check(pool.trainingBps <= MAX_WORK_MULTIPLIER_BPS && pool.servingBps <= MAX_WORK_MULTIPLIER_BPS && (pool.trainingBps > 0 || pool.servingBps > 0),
     'Qualification changed its owned hardware, location or conversion.');
   if (pool.ownership === 'cloud') check(pool.id === 'general-cloud' && pool.location === 'cloud' && pool.hardwareId === 'general'
-    && pool.trainingBps === 10000 && pool.servingBps === 10000 && pool.variableCentsPerCUw === 0, 'Qualification changed the general cloud hardware.');
+    && (pool.trainingBps === 10000 || pool.trainingBps===12500 && project.companyId===state.playerCompanyId && state.slices.products.expansion?.assets.some(a=>a.project==='cluster'&&a.ready<=week&&!a.sold)) && pool.servingBps === 10000 && pool.variableCentsPerCUw === 0, 'Qualification changed the general cloud hardware.');
   else check(pool.id === `owned:${pool.location}:${pool.hardwareId}`
     && (pool.location === 'colocation' || state.slices.compute.facilities[pool.location]?.companyId === project.companyId),
   'Qualification changed its owned hardware, location or conversion.');

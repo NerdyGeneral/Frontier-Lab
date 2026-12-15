@@ -108,9 +108,9 @@ export function AutomationPart({ game, canAct, onQueue, plans }: Omit<Props,'off
         <fieldset disabled={!canAct} className="op-rules">
           <div className="offer-choices" role="group" aria-label="Operating preset">{(Object.keys(PRESETS) as (keyof typeof PRESETS)[]).map(id=>
             <button key={id} aria-pressed={id===key} type="button" onClick={()=>{pick(id);setRent(true);setRelease(true);setProtect(true);}}>{PRESETS[id].label}</button>)}</div>
-          <p className="small-note">Target {preset.target}% utilization after expansion. Choose a preset to enable all three rules, then adjust as needed.</p>
-          <label><input type="checkbox" checked={rent} onChange={e=>setRent(e.target.checked)}/> Add serving capacity above {preset.busy}% projected load</label>
-          <label><input type="checkbox" checked={release} onChange={e=>setRelease(e.target.checked)}/> Return unused rentals after {preset.wait} weeks below {preset.release}%</label>
+          <p className="small-note">Compare extra rent with {key==='growth'?13:key==='conservative'?4:8} weeks of projected billing from new subscribers. Paid demand comes first.</p>
+          <label><input type="checkbox" checked={rent} onChange={e=>setRent(e.target.checked)}/> Use idle capacity before renting for service or profitable intake</label>
+          <label><input type="checkbox" checked={release} onChange={e=>setRelease(e.target.checked)}/> Return unused rentals after {preset.wait} weeks of spare capacity</label>
           <label><input type="checkbox" checked={protect} onChange={e=>setProtect(e.target.checked)}/> Hold new trials on offers below 98% paid service</label>
           <div className="op-inputs"><label>Rental ceiling (CU)<input type="number" min="1" max="128" value={cap} onChange={e=>setCap(e.target.value)} /></label>
             <label>Cash reserve ($)<input type="number" min="0" max="10000000" value={cash} onChange={e=>setCash(e.target.value)} /></label></div>
@@ -120,6 +120,7 @@ export function AutomationPart({ game, canAct, onQueue, plans }: Omit<Props,'off
           emptyReason={invalid ? 'Use 1–128 CU and a reserve up to $10 million.' : 'Change a rule to schedule an update.'}/>
       </section>
       <section><h4>Capacity decision</h4>
+        {saved?.baselineCU !== undefined && <p>Rental savings vs keeping {formatUnits(saved.baselineCU)} CU since activation · <strong>{formatMoney(saved.rentSavedCents??0)}</strong> · excludes changes in sales.</p>}
         <p>{!queued && saved?.note.startsWith('Queued') ? 'Capacity plan withdrawn. Demand will be checked again next week.' : saved?.note ?? 'Rentals, serving allocations and signups remain under your control.'}</p>
         <p>{formatUnits(fleet.cloudCU)} CU rented · {formatUnits(fleet.allocation.serving)} CU serving · {paid.length ? (Math.min(...paid.map(u=>weakestServiceBps(u)))/100).toFixed(1) + '% weakest paid plan' : 'No paid usage'}</p>
         {queued && <p className="bottleneck">A capacity plan is in the queue. Withdraw it there to override the next change.</p>}

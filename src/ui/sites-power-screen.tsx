@@ -466,6 +466,7 @@ export function SitesPowerScreen(props: StudioSectionScreenProps) {
     </ScreenTabs>
     <section className="sites-section" {...screenPanel(sitesTabPanel('map'), tab === 'map')}>
       <h3 id="sites-map-heading" className="visually-hidden">Map &amp; regions</h3>
+      {props.onMarkets&&<button className="offer-link-button" type="button" onClick={()=>props.onMarkets?.(state.region)}>Global markets · {summary.name} ↗</button>}
       <div className="sites-map-layout">
         <SitesRegionMap summaries={summaries} overlay={state.overlay} region={state.region} lawOpen={lawOpen}
           onOverlay={overlay => setState(current => withOverlay(current, overlay))} onRegion={region => setState(current => withRegion(current, region))} />

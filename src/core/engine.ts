@@ -1,3 +1,4 @@
+import { queueSupply } from '../modules/supplier-agreements';
 import { settleTransitions, recordQuarter } from '../modules/company-strategy';
 import { enterVacantMarket } from './wave2-state';
 import { planCapacity } from '../modules/operating-rules';
@@ -20,7 +21,7 @@ import { emptyIndustrySlice } from '../modules/industry-state';
 import { createInitialWorld } from '../modules/world-state';
 import { CONTENT } from '../content/catalog';
 import { validateContent } from '../content/validate';
-import { canonicalStateHash, cloneFrozenPlain, freezeDeep, canonicalEqual } from './canonical';
+import { adoptSlice, canonicalStateHash, cloneFrozenPlain, freezeDeep, canonicalEqual } from './canonical';
 import { createDefaultModules } from './foundation-modules';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
 import { isConditionalLoanPayoff, settledLoanFacts } from './finance';
@@ -96,7 +97,7 @@ function checkModules(modules: readonly DomainModule[]): void {
 }
 function validatePayload(payload: CommandPayload): Rejection | undefined {
   if (!payload || typeof payload !== 'object' || !COMMAND_KINDS.includes(payload.kind)) return { code: 'INVALID_COMMAND', message: 'This command is not available.' };
-  if (payload.kind === 'buy_materials' || payload.kind === 'dispatch_freight') {
+  if (payload.kind === 'expand_lab' || payload.kind === 'buy_materials' || payload.kind === 'dispatch_freight') {
     try { assertCommandShape(payload); }
     catch (error) { return { code: 'INVALID_COMMAND', message: reason(error).message }; }
   }
@@ -217,12 +218,12 @@ function event(state: GameState, category: GameState['journal'][number]['categor
   const id = 'event-' + state.nextId; state.nextId = checkedAdd(state.nextId, 1);
   state.journal.push({ id, week: state.week, category, message }); state.journal = state.journal.slice(-120);
 }
-function applyResult(state: GameState, module: DomainModule, result: DomainResult, facts: LedgerFact[], allowFacts = true, freezeWrites = false): void {
+function applyResult(state: GameState, module: DomainModule, result: DomainResult, facts: LedgerFact[], allowFacts = true, freezeWrites = false, owned = false): void {
   assertSerializableStateValue(result);
   if (result.updates) for (const key of Object.keys(result.updates) as SliceKey[]) {
     if (!module.owns.includes(key)) throw new EngineError('FOREIGN_SLICE_WRITE', `${module.id} cannot update ${key}.`);
     const value = result.updates[key]!;
-    Object.assign(state.slices, { [key]: (freezeWrites ? cloneFrozenPlain(value) : undefined) ?? structuredClone(value) });
+    Object.assign(state.slices, { [key]: (owned ? adoptSlice(value) : freezeWrites ? cloneFrozenPlain(value) : undefined) ?? structuredClone(value) });
   }
   for (const f of result.facts ?? []) {
     if (!allowFacts) throw new EngineError('INVALID_FACT', 'Facts cannot be added after settlement.');
@@ -333,7 +334,10 @@ function failedCommandReceipt(command: GameCommand, week: number, detail?: strin
 function receipt(state: GameState, value: GameState['commandReceipts'][string]): void { state.commandReceipts = { ...state.commandReceipts, [value.id]: value }; }
 const commandName = (command: GameCommand) => command.payload.kind.replaceAll('_', ' ');
 
-function runWeek(state: GameState, content: GameContent, modules: readonly DomainModule[], drop: DueCommandDrop, dropped: string[]): GameState {
+// Static production content is shared as an immutable plain copy. Custom
+// catalogs and extension modules retain their original isolation boundary.
+let catalogView:Readonly<GameContent>|undefined;
+function runWeek(state: GameState, content: GameContent, modules: readonly DomainModule[], drop: DueCommandDrop, dropped: string[], owned: boolean): GameState {
     // Until automation, modules only see snapshots and can only replace owned slices.
     // Take one mutable copy at that boundary instead of cloning each intermediate write twice.
     const next: GameState = { ...structuredClone({ ...state, slices: undefined }), slices: { ...state.slices } };
@@ -342,8 +346,8 @@ function runWeek(state: GameState, content: GameContent, modules: readonly Domai
     const resources: ResourceFrame = { requests: [], computeGrants: [], staffGrants: [] };
     // Catalog values are constant for the week. Plain immutable data can be
     // shared across module contexts while facts and resource grants evolve.
-    const contentCopy = freezeDeep(structuredClone(content));
-    const sharedContent = canReuseReadSnapshot(contentCopy) ? contentCopy : undefined;
+    const contentCopy = owned ? catalogView ??= cloneFrozenPlain(content) : freezeDeep(structuredClone(content));
+    const sharedContent = contentCopy && canReuseReadSnapshot(contentCopy) ? contentCopy : undefined;
     // Frame entries are owned copies. Share frozen entry views between modules;
     // the coordinator still builds a new array whenever a grant or fact is added.
     const frameEntries = new WeakMap<object, object>();
@@ -376,7 +380,7 @@ function runWeek(state: GameState, content: GameContent, modules: readonly Domai
           const ctx = contextFor(m, phase);
           result = handler(snapshot, ctx);
           collectResourceResult(resources, m, result, phase === 'reserve' ? 'request' : 'closed', next, content);
-          applyResult(next, m, result, facts, phase !== 'market' && phase !== 'plan', true);
+          applyResult(next, m, result, facts, phase !== 'market' && phase !== 'plan', true, owned);
         } catch (error) { throw failedIn(error, m.id, phase); }
         if (result.commands?.length) {
           if (phase !== 'plan' || !m.owns.includes('markets')) throw new EngineError('FOREIGN_SLICE_WRITE', 'Only the market planner may propose rival commands.');
@@ -398,7 +402,7 @@ function runWeek(state: GameState, content: GameContent, modules: readonly Domai
           try {
             const result = m.grantResources!(readSnapshot(next), contextFor(m, phase));
             collectResourceResult(resources, m, result, 'grant', next, content);
-            applyResult(next, m, result, facts, true, true);
+            applyResult(next, m, result, facts, true, true, owned);
           } catch (error) { throw failedIn(error, m.id, phase); }
         }
       }
@@ -448,7 +452,7 @@ function runWeek(state: GameState, content: GameContent, modules: readonly Domai
               const cost = (result.facts ?? []).filter(f => f.kind === 'expense').reduce((sum, f) => checkedAdd(sum, f.amountCents), 0);
               if (cost !== action.quote.upfrontCostCents) throw new EngineError('INVALID_FACT', 'The command charge does not match its validated quote.');
               collectResourceResult(resources, owner, result, 'closed', candidate, content);
-              applyResult(candidate, owner, result, facts, true, true);
+              applyResult(candidate, owner, result, facts, true, true, owned);
             }
             next.slices = candidate.slices; next.journal = candidate.journal; next.scheduled = candidate.scheduled; next.nextId = candidate.nextId;
             for (const action of assessment.evaluationBatch ?? []) receipt(next, { id: action.command.id, week: next.week, status: 'accepted' });
@@ -479,6 +483,7 @@ function runWeek(state: GameState, content: GameContent, modules: readonly Domai
     recordQuarter(state,next,message=>event(next,'market',message));
     const entry = enterVacantMarket(next, content);
     if (entry) event(next, 'market', entry);
+    queueSupply(next,command=>assessCommand(next,command,content,modules));
     planCapacity(next, content, command => assessCommand(next, command, content, modules));
     const newlyPosted = next.slices.company.ledger.filter(f => !Object.hasOwn(state.slices.company.postedFacts, f.id));
     next.lastTick = { week: next.week, phases, chargedCents: newlyPosted.filter(f => f.kind === 'expense').reduce((a, f) => a + f.amountCents, 0), receivedCents: newlyPosted.filter(f => f.kind === 'receipt').reduce((a, f) => a + f.amountCents, 0), scheduledCount: next.scheduled.length };
@@ -491,7 +496,9 @@ export interface AdvanceOptions {
    * when FRONTIER_ENGINE_STRICT=1 so tests see the original failure. */
   recover?: boolean;
 }
-export function advanceWeek(state: GameState, content: GameContent = CONTENT, modules: readonly DomainModule[] = createDefaultModules(content), options: AdvanceOptions = {}): TickResult {
+export function advanceWeek(state: GameState, content: GameContent = CONTENT, customModules?: readonly DomainModule[], options: AdvanceOptions = {}): TickResult {
+  const modules=customModules ?? createDefaultModules(content);
+  const owned=!customModules && !strictEngine() && content===CONTENT;
   let failure: unknown;
   try {
     const invalid = knownValid(state, content) ? [] : validateState(state, content); if (invalid.length) return { state, accepted: false, reason: invalid[0] };
@@ -507,7 +514,7 @@ export function advanceWeek(state: GameState, content: GameContent = CONTENT, mo
     for (const drop of passes) {
       const dropped: string[] = [];
       try {
-        const next = runWeek(state, content, modules, drop, dropped);
+        const next = runWeek(state, content, modules, drop, dropped, owned);
         return drop === 'none' ? { state: next, accepted: true } : { state: next, accepted: true, recovered: { cancelledCommandIds: dropped, cause: reason(failure) } };
       } catch (error) { failure ??= error; }
     }

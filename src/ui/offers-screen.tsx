@@ -451,6 +451,8 @@ function FeedbackPart(props: OfferPartProps) {
 function SelectedOffer(props: PanelProps & { onOpenAutomation?:()=>void; row: OfferRow; tab: OfferTab; onTab: (tab: OfferTab) => void; candidateId: string | null; onCandidate: (id: string | null) => void; onOpenPanel: (panel: StudioPanelId) => void; belowPx?: number }) {
   const { row, tab, onTab } = props;
   const { offer, details } = row;
+  const [visited,remember]=useState<OfferTab[]>([]);
+  if((tab==='plans'||tab==='settings')&&!visited.includes(tab))remember([...visited,tab]);
   const primary=primaryFor(tab);
   const tabId = (id: OfferTab) => offer.id + '-tab-' + id;
   if (offer.retiredWeek !== undefined) return <div className="offer-selected" id={OFFERS_PART_ANCHOR.selected} data-selected-offer={offer.id}>
@@ -476,8 +478,8 @@ function SelectedOffer(props: PanelProps & { onOpenAutomation?:()=>void; row: Of
       {tab === 'profit' && <ProfitPart {...props} offer={offer} />}
       {tab === 'retention' && <RetentionPart {...props} offer={offer} />}
       {tab === 'overview' && <OverviewPart {...props} />}
-      {tab === 'plans' && <PlansPart {...props} />}
-      {tab === 'settings' && <SettingsPart {...props} />}
+      {visited.includes('plans')&&<div hidden={tab!=='plans'}><PlansPart {...props}/></div>}
+      {visited.includes('settings')&&<div hidden={tab!=='settings'}><SettingsPart {...props}/></div>}
       {tab === 'billing' && <BillingPart {...props} />}
       {tab === 'model' && <ModelPart {...props} />}
       {tab === 'efficiency' && <EfficiencyPart {...props} />}
@@ -540,7 +542,7 @@ export function OffersScreen(props: StudioSectionScreenProps) {
   const { game, canAct, onQueue, requestedPanel, intent, requestId, onOpenPanel } = props;
   const launch = useStudioLaunchSelection();
   const application = useStudioResearchApplicationSelection();
-  const initial = offersRequestFor(game, requestedPanel, intent);
+  const initial=props.focusOffer?{offerId:props.focusOffer,tab:'overview' as const,part:'selected' as const,candidateId:null,newKind:'basic-chat' as const}:offersRequestFor(game,requestedPanel,intent);
   const [selectedId, setSelectedId] = useState<string | null>(() => initial?.offerId ?? liveOfKind(game)[0]?.id ?? null);
   const [tab, setTab] = useState<OfferTab>(initial?.tab ?? 'overview');
   const [newKind, setNewKind] = useState<PlayerProductKind>(initial?.newKind ?? 'basic-chat');
@@ -574,7 +576,7 @@ export function OffersScreen(props: StudioSectionScreenProps) {
   };
   if (requestId !== seenRequest) {
     setSeenRequest(requestId);
-    const request = offersRequestFor(game, requestedPanel, intent);
+    const request = initial;
     // A plain visit opens the first tab and leaves the page at the top.
     if (request) apply(request); else { setTarget(null); setJump(value => value + 1); }
   }
@@ -632,7 +634,7 @@ export function OffersScreen(props: StudioSectionScreenProps) {
   return <section className="offers-screen" aria-labelledby="offers-title">
     <h2 id="offers-title" className="visually-hidden">Offers</h2>
     <ScreenTabs label="Offers" tabs={OFFERS_TABS} value={screenTab} onChange={setScreenTab} panelId={id => OFFERS_PART_ANCHOR[id]}>
-      <p className="offers-tabs-note">Est. margin includes compute, staffing and outreach. Next week assumes no further changes.</p>
+      <p className="offers-tabs-note">Est. margin includes compute, staffing and outreach. Next week assumes no further changes. {props.onMarkets&&<button className="offer-link-button" type="button" onClick={()=>props.onMarkets?.()}>Global markets ↗</button>}</p>
     </ScreenTabs>
     {unknownLaunchTarget && <p className="workload-warning" role="status">The requested offer is no longer available. Choose an offer below.</p>}
     {handoffProblem && <p className="workload-warning" role="status">{handoffProblem}</p>}

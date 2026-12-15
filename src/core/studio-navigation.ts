@@ -23,6 +23,7 @@ export type StudioScreen = StudioCanonicalScreen | 'release' | 'campus' | 'marke
 
 export interface StudioNavigationTarget {
   screen: StudioCanonicalScreen;
+  marketRegion?: import('../contracts/expansion').Region;
   panel: StudioPanelId | null;
   intent?: StudioIntent;
 }
@@ -155,6 +156,10 @@ export function resolveStudioHash(hash: string): StudioNavigationTarget | null {
   catch { return null; }
   if (id === 'research') return { screen: 'research', panel: null };
   if (id === 'business/loans') return { screen: 'company', panel: 'business', intent: { kind: 'task', task: 'raise-capital' } };
+  if (id.startsWith('global-markets/')) {
+    const market = WORLD_REGIONS.find(row => id === 'global-markets/' + row.id);
+    return market ? { screen:'products', panel:'customer-briefs', marketRegion:market.id } : null;
+  }
   const region = /^world-map\/([^/]+)$/.exec(id);
   if (region) return { screen: getStudioDestinationForPanel('world-map'), panel: 'world-map', intent: { kind: 'world-region', regionId: region[1] } };
   const jurisdiction = /^world-governments\/([^/]+)$/.exec(id);

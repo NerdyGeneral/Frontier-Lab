@@ -26,12 +26,12 @@ export function servingComparisonChange(game: GameState, rent: boolean): Command
     : null;
 }
 
-export type Horizon = 2 | 4 | 8;
+export type Horizon = 2 | 4 | 8 | 13;
 export interface ForecastInput { offerId: string; change: CommandPayload; weeks: Horizon }
 
 /** Compare the two paths from exactly the same boundary. Keep simulated states local. */
 export async function forecastPaths(game: GameState, { offerId, change, weeks }: ForecastInput, signal?: AbortSignal) {
-  if (![2, 4, 8].includes(weeks)) throw new Error('Choose a 2, 4 or 8 week comparison.');
+  if (![2, 4, 8, 13].includes(weeks)) throw new Error('Choose a 2, 4, 8 or 13 week comparison.');
   const queued = submitCommand(game, change, CONTENT);
   if (!queued.accepted) throw new Error(queued.reason?.message ?? 'This change could not be scheduled.');
   const commandId = queued.commandId;

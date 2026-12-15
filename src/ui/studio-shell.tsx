@@ -181,7 +181,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   const [navigationMessage, setNavigationMessage] = useState('');
   // Every navigation into a section is a new request for a registered section
   // screen, carrying the deep-link intent that caused it, if any.
-  const [sectionRequest, setSectionRequest] = useState<{ automation?:boolean; id: number; intent: StudioIntent | null }>({ id: 0, intent: null });
+  const [sectionRequest, setSectionRequest] = useState<{ automation?:boolean; focusOffer?:string; region?:import('../contracts/expansion').Region; id: number; intent: StudioIntent | null }>({ id: 0, intent: null });
   const pendingSectionIntent = useRef<StudioIntent | null>(null);
   const requestSection = useCallback(() => {
     const intent = pendingSectionIntent.current;
@@ -306,6 +306,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     setSceneVisible(stored.sceneVisible !== false);
     setPinned(Array.isArray(stored.pinned) ? stored.pinned.filter((id): id is string => typeof id === 'string').slice(0, 4) : []);
     const initialTarget = resolveStudioHash(window.location.hash);
+    if(initialTarget?.marketRegion)setSectionRequest(previous=>({...previous,region:initialTarget.marketRegion}));
     if (initialTarget) { setPanel(initialTarget.panel); setScreen(initialTarget.screen); initialCapacityRoute.current = initialTarget.panel === 'capacity'; initialNavigationIntent.current = initialTarget.intent ?? null; }
     setPrefsReady(true);
     const onPreferenceChange = (event: MediaQueryListEvent) => { if (event.matches) setReducedMotion(true); };
@@ -655,6 +656,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   useEffect(() => {
     const followHash = () => {
       const target = resolveStudioHash(window.location.hash);
+      if(target?.marketRegion&&!forceSaveOpen&&!submitting){openMarkets(target.marketRegion);return;}
       if (!target || forceSaveOpen || submitting) return;
       if (target.intent) openNavigationIntent(target.intent);
       else if (target.screen === 'research' && target.panel === null) openResearchTree();
@@ -1080,6 +1082,10 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     resetModelDesign: () => actionHandlers.current.resetModelDesign?.(),
   }), []);
 
+  function openMarkets(region:import('../contracts/expansion').Region='north-america'){
+    openPanel('customer-briefs'); setSectionRequest(r=>({...r,region}));
+  }
+
   function inspectProject(project: StudioProject) {
     if (forceSaveOpen || submitting) return;
     setEntryTask(null);
@@ -1100,6 +1106,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     if (!anchor) return;
     const id = anchor.getAttribute('href')?.slice(1) ?? '';
     const target = resolveStudioHash(id);
+    if(target?.marketRegion){event.preventDefault();openMarkets(target.marketRegion);return;}
     if (target?.intent) { event.preventDefault(); openNavigationIntent(target.intent); return; }
     if (mode !== 'studio') return;
     if (id === 'lab') { event.preventDefault(); closePanel(); return; }
@@ -1207,7 +1214,13 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
         <StudioNavigation screen={screen} disabled={forceSaveOpen || submitting} projectCount={individualCounts.active + planCounts.active} onSelect={selectWorkspace} />
         <StudioMoreNavigation screen={screen} panel={panel} sections={sections} onSection={navigateMenuTarget} navigationDisabled={forceSaveOpen || submitting} utilitiesDisabled={forceSaveOpen || busy} unreadCount={results?.unreadCount ?? 0} menusOpen={menusOpen}
           settingsItems={preferenceItems.filter(item => item.id !== 'results' && item.id !== 'save')} onSelect={selectWorkspace} onAllMenus={menusOpen ? closeMenus : openMenus} onResults={openResults} onSave={() => openPanel('save')} />
-        <AttentionPanel game={game} disabled={forceSaveOpen || busy || submitting} onOpen={openPanel} />
+        <AttentionPanel game={game} disabled={forceSaveOpen || busy || submitting} onOpen={(target,item)=>{
+          const job=item.job&&studio.projects.find(p=>p.id===item.job);
+          if(job){inspectProject(job);setScreen('projects');setProjectTab('work');setQueueView('queued');return;}
+          if(item.region){openMarkets(item.region);return;}
+          openPanel(target);
+          if(item.offer)setSectionRequest(r=>({...r,focusOffer:item.offer}));
+        }} />
         <div className="studio-utilities" aria-label="Lab utilities"><button type="button" className="studio-all-menus-toggle" aria-expanded={menusOpen} aria-controls="studio-menu-directory" aria-keyshortcuts="Control+K Meta+K" onClick={menusOpen ? closeMenus : openMenus} disabled={forceSaveOpen || busy}><LayoutGrid size={17} />All menus</button><button type="button" className="studio-results-toggle" onClick={openResults} disabled={forceSaveOpen || busy} aria-label={'Open Results, ' + (results?.unreadCount ?? 0) + ' unreviewed'}><Inbox size={17} />Results<strong>{results?.unreadCount ?? 0}</strong></button>
           <button type="button" onClick={() => openPanel('save')}><Save size={15} />Save</button>
           <StudioContextMenu label="Settings and utilities" trigger={<button type="button" aria-label="Settings and utilities"><Settings size={15} />Settings</button>} items={preferenceItems} />
@@ -1337,6 +1350,8 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
               <div className="studio-content">{sectionScreenId && SectionScreen && location.section && <StudioSectionScreenHost screen={SectionScreen} game={game} view={gameView}
                 canAct={canAct} onQueue={onQueue} paused={paused} section={location.section} requestedPanel={panel}
                 intent={sectionRequest.intent} requestId={sectionRequest.id} automation={sectionRequest.automation}
+                key={plannerEpoch} accreditationSelection={accreditationSelection} focusOffer={sectionRequest.focusOffer}
+                region={sectionRequest.region} onMarkets={openMarkets}
                 onOpenAutomation={()=>{openPanel('compute');setSectionRequest(r=>({...r,automation:true}));}} onOpenPanel={openPanel} onApplyPlan={onApplyPlan} onWithdraw={onWithdraw} />}{children}<StudioWorkbenchPanel panelId="accreditation"><AccreditationPanel game={game} canAct={canAct} onQueue={onQueue} selection={accreditationSelection} /></StudioWorkbenchPanel></div>
             </div>
             <div hidden={!resultsOpen}>{resultsOpen && <>{resultActionError && <p className="error-message" role="alert">{resultActionError}</p>}<StudioResultsPanel results={resultEntries} flags={results?.flags ?? {}} attention={resultAttention} ready={results?.ready ?? false} persistenceNotice={results?.notice} disabled={busy || forceSaveOpen} onReview={keys => results?.markReviewed(keys)} onDismiss={key => results?.dismiss(key)} onRestore={key => results?.restore(key)} onAction={followResult} /></>}</div>

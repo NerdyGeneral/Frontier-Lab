@@ -94,6 +94,7 @@ export function LazyPanelLoadError({ section, onRetry }: { section?: string; onR
 export const SitesPowerScreen = lazyPanel<StudioSectionScreenProps>('sites-power', () => import('./sites-power-screen').then(m => m.SitesPowerScreen));
 export const SiliconScreen = lazyPanel<StudioSectionScreenProps>('silicon', () => import('./silicon-screen').then(m => m.SiliconScreen));
 /** Products → Offers: every offer, its settings and model changes, new offers and private appliances. */
+export const CommerceScreen = lazyPanel<StudioSectionScreenProps>('commerce-screen', () => import('./commerce-screen').then(m => m.CommerceScreen));
 export const OffersScreen = lazyPanel<StudioSectionScreenProps>('offers', () => import('./offers-screen').then(m => m.OffersScreen));
 /** Projects → Models: the model table, scorecard, where models work, exams and housekeeping. */
 export const ModelsScreen = lazyPanel<StudioSectionScreenProps>('models-screen', () => import('./models-screen').then(m => m.ModelsScreen));

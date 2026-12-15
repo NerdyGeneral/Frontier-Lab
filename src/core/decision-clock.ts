@@ -1,5 +1,6 @@
 import type { GameContent, GameState } from '../contracts/types';
 import { CONTENT } from '../content/catalog';
+import { REGIONS,TERRITORIES } from '../content/global-markets';
 import { BUSINESS_BY_ID } from '../content/wave3-commerce';
 import { ASSURANCE_BY_ID } from '../content/wave13-assurance';
 import { getKnownWeeklyBaseCost } from './selectors';
@@ -183,6 +184,11 @@ export const CORE_DECISION_STOP_RULES: readonly DecisionStopRule[] = [
   projectStage('evaluation-run', 1200, 'A paid evaluation finished.', '#models', state => state.slices.models.evaluationRuns),
   { id: 'deadline', order: 1300, policy: 'deadlines', check: (state, _content, _policy, { before }) => {
     const deadline = deadlineEntries(state).find(p => !p.incident && p.week > before.week && p.week <= state.week + 1);
+    for(const r of REGIONS){
+      const b=state.slices.products.expansion?.markets[r]?.buyer;
+      if(b?.owner===state.playerCompanyId&&b.through===state.week)
+        return {reason:TERRITORIES[r].buyer+' finishes service this week. Bid for the next term before advancing.',target:'#global-markets/'+r};
+    }
     const renewal = Object.values(state.slices.products.commercialContracts).find(c => c.companyId === state.playerCompanyId
       && c.status === 'active' && !c.autoRenew && !c.proposal && c.termEndsWeek === state.week + 4);
     if (!deadline && renewal) return { reason: BUSINESS_BY_ID[renewal.customerId].name + ' ends in four weeks. Review renewal terms or let the contract expire.', target: '#business-commitments' };
@@ -205,6 +211,12 @@ export const CORE_DECISION_STOP_RULES: readonly DecisionStopRule[] = [
     return service ? { reason: `${state.slices.products.offers[service.productId].name} delivered less than 95% of paid demand. Review capacity.`, target: '#capacity-forecast' } : null;
   } },
   { id: 'business-service', order: 1500, policy: 'service', check: (state, _content, _policy, { before }) => {
+    for(const r of REGIONS){
+      const current=state.slices.products.expansion?.markets[r]?.desks[state.playerCompanyId];
+      const previous=before.slices.products.expansion?.markets[r]?.desks[state.playerCompanyId];
+      if(current?.active&&current.quote<95&&(previous?.quote??100)>=95)
+        return {reason:'Regional service fell to '+current.quote+'% in '+r.replaceAll('-',' ')+'.',target:'#global-markets/'+r};
+    }
     const followOn = state.slices.campaign.pilotFollowOn, delivery = followOn?.deliveries.at(-1);
     if (delivery?.week === state.week && delivery.paidCents === 0 && before.slices.campaign.pilotFollowOn?.deliveries.at(-1)?.paidCents !== 0)
       return { reason: 'Alder & Finch missed its weekly service commitment. Review the signed model and serving capacity.', target: '#customer-briefs' };

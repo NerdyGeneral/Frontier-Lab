@@ -1,3 +1,5 @@
+import { validExpansionAction } from '../contracts/expansion';
+import { REGIONS } from '../content/global-markets';
 import { POSITIONS, GOALS } from '../contracts/strategy';
 import { validTierPolicy } from '../modules/tier-rules';
 import { productPortfolioShapeRejection, isProductWorkloadId, validProductName } from '../modules/product-workloads';
@@ -52,7 +54,7 @@ const COMMAND_KIND_TABLE: Readonly<Record<CommandPayload['kind'], true>> = {
   set_cloud_capacity: true, prepare_data: true, set_dataset_archived: true, start_training: true, evaluate_model: true, set_job_paused: true,
   rename_model: true, set_model_archived: true, set_models_archived: true, set_model_offline: true, queue_model_evaluations: true, set_model_pinned: true, set_model_housekeeping: true,
   cancel_lab_job: true, cancel_research_job: true, deploy_product: true,
-  schedule_transition: true, set_market_strategy: true, fund_distribution: true, win_back: true, set_operating_rules: true, set_offer_access: true, accept_pilot_follow_on: true, set_product_terms: true, set_product_paused: true, buy_data: true, curate_data: true, deduplicate_data: true, start_research: true,
+  expand_lab:true, schedule_transition: true, set_market_strategy: true, fund_distribution: true, win_back: true, set_operating_rules: true, set_offer_access: true, accept_pilot_follow_on: true, set_product_terms: true, set_product_paused: true, buy_data: true, curate_data: true, deduplicate_data: true, start_research: true,
   set_research_paused: true, order_rack: true, install_rack: true, set_rack_parked: true, start_facility: true, fund_facility_stage: true,
   set_facility_paused: true, set_product_features: true, upgrade_product: true, start_agent_job: true, set_agent_job_paused: true,
   review_agent_job: true, recover_agent_job: true, cancel_agent_job: true, install_retrieval: true, sign_business_contract: true,
@@ -350,6 +352,9 @@ export function assertCommandShape(payload: CommandPayload, saved = false): void
       if (Object.keys(payload).sort().join() !== 'jobId,kind') throw new Error('Choose one exact job to cancel.');
       break;
     case 'deploy_product': id(payload.modelId); number(payload.priceCents); number(payload.allowance); if (payload.name !== undefined && !validProductName(payload.name)) throw new Error('Choose a product name of 1–48 characters.'); if (payload.workload !== undefined && !isProductWorkloadId(payload.workload)) throw new Error('Choose a listed customer workload.'); break;
+    case 'expand_lab':
+      if(!validExpansionAction(payload.action,REGIONS)) throw new Error('Invalid regional decision.');
+      break;
     case 'set_market_strategy':
       if (!POSITIONS.includes(payload.position) || !GOALS.includes(payload.goal)) throw new Error('Invalid strategy.');
       break;

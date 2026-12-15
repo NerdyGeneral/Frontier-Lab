@@ -86,7 +86,7 @@ export function OfferComparison({ game, offer, canAct, onQueue, draft, title, pa
       {models.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}
     </select><span className="small-note">The forecast includes deployment downtime.</span></label>}
     </>}
-    <div role="group" aria-label="Forecast length" className="forecast-length">{([2, 4, 8] as const).map(n =>
+    <div role="group" aria-label="Forecast length" className="forecast-length">{([2, 4, 8, 13] as const).map(n =>
       <button type="button" key={n} aria-pressed={weeks === n} onClick={() => setWeeks(n)}>{n} weeks</button>)}</div>
     <button type="button" disabled={!change || !!visibleStatus?.pending} onClick={run}>Preview {duration}</button>
     </div>

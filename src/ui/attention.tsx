@@ -5,7 +5,7 @@ import { needsAttention } from '../modules/attention';
 import type { GameState } from '../contracts/types';
 import type { StudioPanelId } from '../core/studio-tasks';
 
-export function AttentionPanel({game,disabled,onOpen}:{game:GameState;disabled:boolean;onOpen:(p:StudioPanelId)=>void}){
+export function AttentionPanel({game,disabled,onOpen}:{game:GameState;disabled:boolean;onOpen:(p:StudioPanelId,item:ReturnType<typeof needsAttention>[number])=>void}){
   const items=useMemo(()=>needsAttention(game),[game]);
   const [open,toggle]=useState(false);
   const host=useRef<HTMLDivElement>(null);
@@ -23,7 +23,7 @@ export function AttentionPanel({game,disabled,onOpen}:{game:GameState;disabled:b
     {open&&!disabled&&<aside className="attention-list" aria-label="Needs attention">
       <div className="op-heading"><h3>Needs attention</h3><span>Week {game.week}</span></div>
       {!items.length && <p>No current alerts. Service, cash, projects and renewals are being monitored.</p>}
-      {items.map((item,i)=><button type="button" data-priority={item.priority} key={i} onClick={()=>{toggle(false);onOpen(item.panel);}}>
+      {items.map((item,i)=><button type="button" data-priority={item.priority} key={i} onClick={()=>{toggle(false);onOpen(item.panel,item);}}>
         <span><strong>{item.title}</strong><small>{item.detail}</small></span><ChevronRight size={16}/></button>)}
     </aside>}
   </div>;

@@ -18,7 +18,7 @@ export interface ForecastTotals {
   accounts: number; bills: number; cash: number; profit: number; trials: number;
 }
 export interface OfferExpectation {
-  offerId: string; weeks: 2 | 4 | 8; projected: ForecastTotals;
+  offerId: string; weeks: 2 | 4 | 8 | 13; projected: ForecastTotals;
 }
 export interface OfferReview extends OfferExpectation {
   commandId: string; start: number; startCash: number; actual: ForecastTotals; through: number;

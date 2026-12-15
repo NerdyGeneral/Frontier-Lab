@@ -1,3 +1,4 @@
+import { fixedCosts, regionalBills } from '../modules/expansion-projects';
 import { formatWorkPoints } from '../modules/workforce-points';
 import { isCapabilitySuite } from '../modules/evaluation-classification';
 import type { CommandPayload, GameCommand, GameContent, GameState, GameView, TrainingRun } from '../contracts/types';
@@ -19,7 +20,7 @@ export function reservedCash(state: Readonly<GameState>, companyId = state.playe
 }
 export function getWeeklyBaseCost(state: Readonly<GameState>, content: GameContent = CONTENT, companyId = state.playerCompanyId, week = state.week + 1): number {
   const rent = mulDiv(state.slices.compute.fleets[companyId].cloudCU, content.opening.rentCentsPerCUWeek, RESOURCE_SCALE);
-  return [rent, content.opening.overheadCentsPerWeek, getPayrollCents(state, companyId, content), getInfrastructureBaseCost(state, companyId, content),
+  return [rent, regionalBills(state,companyId,week), content.opening.overheadCentsPerWeek, getPayrollCents(state, companyId, content), getInfrastructureBaseCost(state, companyId, content),
     getDebtServiceCents(state, companyId, week), recurringCommitmentCents(state, companyId, week)].reduce(checkedAdd, 0);
 }
 /** Count current bills and pending increases without executing work or forecasting
@@ -39,11 +40,16 @@ export function getKnownWeeklyBaseCost(state: Readonly<GameState>, content: Game
   for (const member of members) {
     if (pendingSpecialists.has(member.role) && !getEmployeeTeamSpecialty(state, member)) salaries.set(member.id, teamSalary(salaries.get(member.id)!, 'specialist'));
   }
-  let cloudCU = fleet.cloudCU;
+  let cloudCU = fleet.cloudCU, regionalIncrease=0;
   const project = (payload: CommandPayload, id: string) => {
     if (payload.kind === 'apply_studio_plan') payload.commands.forEach((member, index) => project(member, `${id}:plan:${index}`));
     else if (payload.kind === 'set_cloud_capacity') cloudCU = Math.max(cloudCU, payload.cu);
     else if (payload.kind === 'set_batch_capacity') cloudCU = Math.max(cloudCU, payload.cloudCU);
+    else if(payload.kind==='expand_lab'&&payload.action.op==='deploy'){
+      const {region,config}=payload.action;
+      const desk=state.slices.products.expansion?.markets[region]?.desks[companyId];
+      regionalIncrease+=Math.max(0,fixedCosts(state,region,companyId,config,week)-fixedCosts(state,region,companyId,desk?.active?desk.config:undefined,week));
+    }
     else if (payload.kind === 'hire_staff') {
       const role = content.staff.find(role => role.id === payload.role);
       if (role) {
@@ -53,7 +59,7 @@ export function getKnownWeeklyBaseCost(state: Readonly<GameState>, content: Game
     }
   };
   for (const command of due) project(command.payload, command.id);
-  return checkedAdd(getWeeklyBaseCost(state, content, companyId, week), checkedAdd(rent(cloudCU) - rent(fleet.cloudCU), payroll() - currentPayroll));
+  return checkedAdd(getWeeklyBaseCost(state, content, companyId, week), checkedAdd(rent(cloudCU) - rent(fleet.cloudCU), payroll() - currentPayroll + regionalIncrease));
 }
 /** Last week's delivered recurring service, after credits. Briefs, agent jobs,
  * batch deliveries and hardware/appliance sales remain cash receipts, but their
@@ -61,7 +67,8 @@ export function getKnownWeeklyBaseCost(state: Readonly<GameState>, content: Game
  * this estimate independent of the company ledger's bounded display history. */
 export function getRecentRecurringRevenueCents(state: Readonly<GameState>, companyId = state.playerCompanyId, week = state.week): number {
   const products = state.slices.products;
-  return [...products.invoices, ...products.commercialInvoices, ...(products.assuranceInvoices ?? [])]
+  const regional=state.slices.company.ledger.reduce((sum,f)=>sum+(f.companyId===companyId&&f.week===week&&f.kind==='receipt'&&f.category==='revenue'&&f.id.startsWith('global:')?f.amountCents:0),0);
+  return regional + [...products.invoices, ...products.commercialInvoices, ...(products.assuranceInvoices ?? [])]
     .filter(invoice => invoice.companyId === companyId && invoice.week === week)
     .reduce((total, invoice) => checkedAdd(total, invoice.amountCents), 0);
 }
